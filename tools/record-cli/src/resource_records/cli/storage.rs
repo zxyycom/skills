@@ -17,7 +17,10 @@ pub(super) fn safe_relative(s: &str) -> bool {
         && !s.contains(':')
         && s.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
 }
-pub(super) fn safe_dir(root: &Path, relative: &str) -> Result<PathBuf, String> {
+pub(in crate::resource_records) fn safe_dir(
+    root: &Path,
+    relative: &str,
+) -> Result<PathBuf, String> {
     if !safe_relative(relative) {
         return Err("resources-dir must be a workspace-relative path".into());
     }
@@ -31,14 +34,17 @@ pub(super) fn safe_dir(root: &Path, relative: &str) -> Result<PathBuf, String> {
     }
     Ok(p)
 }
-pub(super) fn read_file(p: &Path) -> Result<Vec<u8>, String> {
+pub(in crate::resource_records) fn read_file(p: &Path) -> Result<Vec<u8>, String> {
     let m = fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
     if !m.is_file() || m.file_type().is_symlink() {
         return Err(format!("not a regular file: {}", p.display()));
     }
     fs::read(p).map_err(|e| format!("{}: {e}", p.display()))
 }
-pub(super) fn scan(root: &Path, dir: &str) -> Result<(Index, Vec<(String, String)>), String> {
+pub(in crate::resource_records) fn scan(
+    root: &Path,
+    dir: &str,
+) -> Result<(Index, Vec<(String, String)>), String> {
     let rd = safe_dir(root, &format!("{dir}/records"))?;
     let mut entries = Vec::new();
     let mut bodies = Vec::new();
@@ -66,10 +72,17 @@ pub(super) fn scan(root: &Path, dir: &str) -> Result<(Index, Vec<(String, String
         bodies,
     ))
 }
-pub(super) fn index_path(root: &Path, dir: &str) -> Result<PathBuf, String> {
+pub(in crate::resource_records) fn index_path(root: &Path, dir: &str) -> Result<PathBuf, String> {
     Ok(safe_dir(root, dir)?.join("resource-index.json"))
 }
-pub(super) fn load_index(root: &Path, dir: &str) -> Result<Index, String> {
+pub(in crate::resource_records) fn load_index(root: &Path, dir: &str) -> Result<Index, String> {
+    load_index_graph(root, dir).map(|(index, _)| index)
+}
+
+pub(super) fn load_index_graph(
+    root: &Path,
+    dir: &str,
+) -> Result<(Index, Vec<graph::Edge>), String> {
     let p = index_path(root, dir)?;
     let bytes = read_file(&p)?;
     let idx: Index = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -102,11 +115,10 @@ pub(super) fn load_index(root: &Path, dir: &str) -> Result<Index, String> {
             return Err("invalid index sourcePath".into());
         }
     }
-    model::record_map(&idx.records)?;
-    graph::build(&idx.records)?;
-    Ok(idx)
+    let edges = graph::build(&idx.records)?;
+    Ok((idx, edges))
 }
-pub(super) fn encode(idx: &Index) -> Result<Vec<u8>, String> {
+pub(in crate::resource_records) fn encode(idx: &Index) -> Result<Vec<u8>, String> {
     let mut b = serde_json::to_vec_pretty(idx).map_err(|e| e.to_string())?;
     b.push(b'\n');
     Ok(b)
@@ -141,25 +153,17 @@ fn read_record(p: &Path, dir: &str, name: &str) -> Result<(Entry, String), Strin
 }
 
 fn commit_index(path: &Path, bytes: &[u8], exists: bool) -> Result<(), String> {
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("no parent")?)
+        .map_err(|e| e.to_string())?;
+    tmp.write_all(bytes)
+        .and_then(|()| tmp.as_file().sync_all())
+        .map_err(|e| e.to_string())?;
     if exists {
-        let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("no parent")?)
-            .map_err(|e| e.to_string())?;
-        tmp.write_all(bytes).map_err(|e| e.to_string())?;
-        tmp.persist(path).map_err(|e| {
-            format!(
-                "replace failed: {}; previous index preserved; retry sync-index",
-                e.error
-            )
-        })?;
+        tmp.persist(path)
+            .map_err(|e| format!("replace failed: {}; previous index preserved", e.error))?;
     } else {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|e| format!("create index: {e}"))?;
-        f.write_all(bytes).map_err(|e| {
-            format!("index created but write failed: {e}; inspect and retry sync-index")
-        })?;
+        tmp.persist_noclobber(path)
+            .map_err(|e| format!("create index: {}", e.error))?;
     }
     Ok(())
 }

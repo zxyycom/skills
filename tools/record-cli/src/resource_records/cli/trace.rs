@@ -1,151 +1,251 @@
-use super::super::{
-    graph,
-    model::{self, Record, Reference},
+use super::Args;
+use crate::resource_records::projection::{
+    Edge, ExactRef, MemberTarget, ProjectedMember, RecordKind, Snapshot,
 };
-use super::args::Args;
+use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
-pub(super) fn run(a: &Args, idx: &model::Index) -> Result<Value, String> {
-    let edges = graph::build(&idx.records)?;
-    let anchor = trace_anchor(a, idx)?;
+pub(super) fn run(a: &Args, snapshot: &Snapshot) -> Result<Value, String> {
+    let anchor = &a.positionals[0];
     let types: Vec<&str> = if a.types.is_empty() {
         vec!["input", "preview-of", "version-parent"]
     } else {
         a.types.iter().map(String::as_str).collect()
     };
-    let downstream = a.direction.as_deref() == Some("downstream");
-    let resolved = edges
-        .iter()
-        .find(|edge| !types.contains(&"member") && edge.kind == "member" && edge.from == anchor)
-        .and_then(|edge| edge.to.clone())
-        .unwrap_or_else(|| anchor.clone());
-    let limits = TraceLimits {
+    let (canonical, resolved, starts) = anchors(snapshot, anchor, &types)?;
+    let limits = Limits {
         nodes: a.nodes.unwrap_or(100),
         edges: a.edges.unwrap_or(200),
         depth: a.depth.unwrap_or(1),
     };
-    let ctx = TraceContext {
-        types: &types,
-        anchor: &anchor,
-        resolved: &resolved,
-        downstream,
-        limits,
-    };
-    let walked = walk_trace(&edges, &ctx);
-    let found = walked.edges;
-    let truncated = walked.truncated;
-    let nodes = walked.nodes;
-    let max_nodes = limits.nodes;
-    let max_edges = limits.edges;
-    let depth = limits.depth;
-    let terminals = found.iter().filter(|e| e.terminal.is_some()).count();
-    Ok(
-        json!({"anchor":anchor,"resolvedAnchor":resolved,"direction":if downstream{"downstream"}else{"upstream"},"edges":found,"nodes":nodes,"truncated":truncated,"unexpandedTerminals":terminals,"freshness":"unchecked","limits":{"depth":depth,"nodes":max_nodes,"edges":max_edges}}),
-    )
-}
-
-fn trace_anchor(a: &Args, idx: &model::Index) -> Result<String, String> {
-    let id = &a.positionals[0];
-    let entry = idx
-        .records
-        .iter()
-        .find(|e| e.record.id() == id)
-        .ok_or("record not found")?;
-    let anchor = if let Some(v) = &a.version {
-        graph::key(&Reference {
-            resource: id.clone(),
-            version: v.clone(),
-            member: a.member.clone(),
-        })
-    } else {
-        id.clone()
-    };
-    if let Some(v) = &a.version {
-        match &entry.record {
-            Record::Resource { versions, .. } => {
-                let ver = versions
-                    .iter()
-                    .find(|x| &x.id == v)
-                    .ok_or("version not found")?;
-                if let Some(m) = &a.member
-                    && !ver.files.iter().any(|x| &x.id == m)
-                    && !ver.members.iter().any(|x| &x.id == m)
-                {
-                    return Err("member not found".into());
-                }
-            }
-            _ => return Err("collection has no versions".into()),
-        }
+    let mut trace = Walk::new(&snapshot.edges, &types, limits, &canonical);
+    let direction = a.direction.as_deref().unwrap_or("upstream");
+    if direction != "downstream" {
+        trace.walk(&starts, Direction::Upstream);
     }
-    Ok(anchor)
+    if direction != "upstream" {
+        trace.walk(&starts, Direction::Downstream);
+    }
+    let terminals = trace
+        .result
+        .edges
+        .iter()
+        .filter(|e| e.edge.terminal.is_some())
+        .count();
+    Ok(json!({
+        "anchor":canonical,"resolvedAnchor":resolved,"direction":direction,"edges":trace.result.edges,
+        "nodes":trace.result.nodes.len(),"truncated":trace.result.truncated,"unexpandedTerminals":terminals,
+        "limits":limits
+    }))
 }
 
-#[derive(Clone, Copy)]
-struct TraceLimits {
+fn anchors(
+    snapshot: &Snapshot,
+    input: &str,
+    types: &[&str],
+) -> Result<(String, String, Vec<String>), String> {
+    if !input.contains('@') {
+        if snapshot.record(input)?.kind != RecordKind::Collection {
+            return Err("trace a resource using its exact RESOURCE@VERSION reference".into());
+        }
+        return Ok((input.into(), input.into(), vec![input.into()]));
+    }
+    let reference = ExactRef::parse(input)?;
+    let (version, member) = reference.locate(snapshot)?;
+    let canonical = reference.to_string();
+    let resolved = resolve_anchor(snapshot, member, types)?
+        .unwrap_or_else(|| reference_key(reference, member));
+    let mut starts = vec![canonical.clone()];
+    if resolved != canonical {
+        starts.push(resolved.clone());
+    }
+    if reference.member.is_none() {
+        // Only a bare version observes sibling member facts; synthetic /main may resolve to the version key.
+        starts.extend(
+            version
+                .members
+                .iter()
+                .map(|member| format!("{canonical}/{}", member.id)),
+        );
+    }
+    Ok((canonical, resolved, starts))
+}
+
+fn reference_key(reference: ExactRef<'_>, member: Option<&ProjectedMember>) -> String {
+    if member.is_some() {
+        reference.to_string()
+    } else {
+        reference.version_ref()
+    }
+}
+
+fn resolve_anchor(
+    snapshot: &Snapshot,
+    member: Option<&ProjectedMember>,
+    types: &[&str],
+) -> Result<Option<String>, String> {
+    if types.contains(&"member") {
+        return Ok(None);
+    }
+    let Some(MemberTarget::Alias { reference, .. }) = member.map(|m| &m.target) else {
+        return Ok(None);
+    };
+    let target = ExactRef::parse(reference)?;
+    let (_, member) = target.locate(snapshot)?;
+    Ok(Some(reference_key(target, member)))
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct Limits {
     nodes: usize,
     edges: usize,
     depth: usize,
 }
-struct TraceResult<'a> {
-    edges: Vec<&'a graph::Edge>,
-    nodes: usize,
+
+#[derive(Clone, Copy)]
+enum Direction {
+    Upstream,
+    Downstream,
+}
+
+#[derive(Serialize)]
+struct MatchedEdge<'a> {
+    #[serde(flatten)]
+    edge: &'a Edge,
+    #[serde(rename = "upstreamDepth", skip_serializing_if = "Option::is_none")]
+    upstream: Option<usize>,
+    #[serde(rename = "downstreamDepth", skip_serializing_if = "Option::is_none")]
+    downstream: Option<usize>,
+    direct: bool,
+}
+
+impl MatchedEdge<'_> {
+    fn note(&mut self, direction: Direction, depth: usize) {
+        let distance = match direction {
+            Direction::Upstream => &mut self.upstream,
+            Direction::Downstream => &mut self.downstream,
+        };
+        *distance = Some(distance.map_or(depth, |previous| previous.min(depth)));
+        self.direct |= depth == 1;
+    }
+}
+
+struct Walk<'a> {
+    edges: &'a [Edge],
+    outbound: HashMap<&'a str, Vec<usize>>,
+    inbound: HashMap<&'a str, Vec<usize>>,
+    result: ResultBudget<'a>,
+}
+
+struct ResultBudget<'a> {
+    limits: Limits,
+    nodes: HashSet<String>,
+    emitted: HashMap<usize, usize>,
+    edges: Vec<MatchedEdge<'a>>,
     truncated: bool,
 }
-struct TraceContext<'a> {
-    types: &'a [&'a str],
-    anchor: &'a str,
-    resolved: &'a str,
-    downstream: bool,
-    limits: TraceLimits,
+
+struct Step<'a> {
+    index: usize,
+    edge: &'a Edge,
+    next: Option<&'a str>,
+    direction: Direction,
+    depth: usize,
 }
-fn trace_next(edge: &graph::Edge, node: &str, ctx: &TraceContext<'_>) -> Option<Option<String>> {
-    if !ctx.types.contains(&edge.kind.as_str()) {
-        return None;
-    }
-    let edge_node = if node == ctx.anchor
-        && matches!(edge.kind.as_str(), "input" | "preview-of" | "reference")
-    {
-        ctx.resolved
-    } else {
-        node
-    };
-    if ctx.downstream {
-        (edge.to.as_deref() == Some(edge_node)).then(|| Some(edge.from.clone()))
-    } else {
-        (edge.from == edge_node).then(|| edge.to.clone())
-    }
-}
-fn walk_trace<'a>(edges: &'a [graph::Edge], ctx: &TraceContext<'_>) -> TraceResult<'a> {
-    let mut visited = HashSet::from([ctx.anchor.to_string()]);
-    let mut queue = VecDeque::from([(ctx.anchor.to_string(), 0usize)]);
-    let mut found = Vec::new();
-    let mut truncated = false;
-    while let Some((node, depth)) = queue.pop_front() {
-        for edge in edges {
-            let Some(next) = trace_next(edge, &node, ctx) else {
-                continue;
-            };
-            if depth >= ctx.limits.depth || found.len() >= ctx.limits.edges {
-                truncated = true;
-                continue;
+
+impl<'a> Walk<'a> {
+    fn new(edges: &'a [Edge], types: &[&str], limits: Limits, anchor: &str) -> Self {
+        let mut walk = Self {
+            edges,
+            outbound: HashMap::new(),
+            inbound: HashMap::new(),
+            result: ResultBudget {
+                limits,
+                nodes: HashSet::from([anchor.into()]),
+                emitted: HashMap::new(),
+                edges: Vec::new(),
+                truncated: false,
+            },
+        };
+        for (i, edge) in edges.iter().enumerate() {
+            if types.contains(&edge.kind.as_str()) {
+                walk.outbound.entry(&edge.from).or_default().push(i);
+                if let Some(to) = &edge.to {
+                    walk.inbound.entry(to).or_default().push(i);
+                }
             }
-            if let Some(next) = next
-                && !visited.contains(&next)
-            {
-                if visited.len() >= ctx.limits.nodes {
-                    truncated = true;
+        }
+        for outbound in walk.outbound.values_mut() {
+            outbound.sort_by_key(|&i| edges[i].order.unwrap_or(u64::MAX));
+        }
+        walk
+    }
+
+    fn walk(&mut self, starts: &[String], direction: Direction) {
+        let mut visited: HashSet<_> = starts.iter().map(String::as_str).collect();
+        // Start order is significant for sources with explicitly ordered inputs.
+        let mut queue: VecDeque<_> = starts.iter().map(|node| (node.as_str(), 0)).collect();
+        let mut emitted = HashSet::new();
+        while let Some((node, depth)) = queue.pop_front() {
+            let next = match direction {
+                Direction::Upstream => self.outbound.get(node),
+                Direction::Downstream => self.inbound.get(node),
+            };
+            for &i in next.into_iter().flatten() {
+                if !emitted.insert(i) {
                     continue;
                 }
-                visited.insert(next.clone());
-                queue.push_back((next, depth + 1));
+                let edge = &self.edges[i];
+                let next = match direction {
+                    Direction::Upstream => edge.to.as_deref(),
+                    Direction::Downstream => Some(edge.from.as_str()),
+                };
+                let step = Step {
+                    index: i,
+                    edge,
+                    next,
+                    direction,
+                    depth: depth + 1,
+                };
+                if self.result.add(step)
+                    && let Some(next) = next
+                    && visited.insert(next)
+                {
+                    queue.push_back((next, depth + 1));
+                }
             }
-            found.push(edge);
         }
     }
-    TraceResult {
-        edges: found,
-        nodes: visited.len(),
-        truncated,
+}
+
+impl<'a> ResultBudget<'a> {
+    fn add(&mut self, step: Step<'a>) -> bool {
+        if step.depth > self.limits.depth
+            || !self.emitted.contains_key(&step.index) && self.edges.len() >= self.limits.edges
+            || step.next.is_some_and(|node| {
+                !self.nodes.contains(node) && self.nodes.len() >= self.limits.nodes
+            })
+        {
+            self.truncated = true;
+            return false;
+        }
+        if let Some(node) = step.next {
+            self.nodes.insert(node.into());
+        }
+        let index = self.emitted.entry(step.index).or_insert_with(|| {
+            self.edges.push(MatchedEdge {
+                edge: step.edge,
+                upstream: None,
+                downstream: None,
+                direct: false,
+            });
+            self.edges.len() - 1
+        });
+        self.edges[*index].note(step.direction, step.depth);
+        true
     }
 }
+
+#[cfg(test)]
+mod tests;

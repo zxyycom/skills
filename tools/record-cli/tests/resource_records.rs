@@ -123,6 +123,8 @@ fn write(root: &Path, name: &str, text: &str) {
 }
 #[path = "resource_records/cli_regressions.rs"]
 mod cli_regressions;
+#[path = "resource_records/daily.rs"]
+mod daily;
 #[path = "resource_records/lineage.rs"]
 mod lineage;
 #[path = "resource_records/logical_entries.rs"]

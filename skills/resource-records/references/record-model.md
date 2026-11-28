@@ -1,10 +1,12 @@
-# 资源记录模型
+# Markdown 资源记录模型
 
-本页定义记录语义和跨字段约束；机器结构见[记录 schema](resource-record.schema.json)及[索引 schema](resource-index.schema.json)，实际记录、引用和图的一致性由 CLI 校验。组织判断见[资源组织与用途选择](organization.md)。
+本页定义 Markdown 卡与其索引的字段、引用和跨字段约束；机器结构见[记录 schema](resource-record.schema.json)及[索引 schema](resource-index.schema.json)。Eagle 库的条目不是这些 Markdown 文件。这里描述可读记录的结构，不把每个字段宣称为 YAML 可写；具体写入范围见 [YAML 请求](batch-requests.md#静态预检与应用)。两种存储的操作入口见[CLI 契约](cli-operations.md)。
 
 ## 存放、身份与字段
 
-记录默认放在工作区 `resources/records/` 的直接普通 Markdown 文件中；指定 `--resources-dir` 时位于该目录的 `records/` 下。YAML frontmatter 保存结构，正文解释用途、判断和限制；文件名不是身份。`schemaVersion: 1`；集合和资源 ID 全局唯一，ID、版本和成员键区分大小写，只允许字母、数字、`-_.`。中文可用于标题和标签。
+记录默认放在工作区 `resources/records/` 的直接普通 Markdown 文件中；指定 `--resources-dir` 时位于该目录的 `records/` 下。YAML frontmatter 保存结构，正文解释用途、判断和限制；文件名不是身份。`schemaVersion: 1`；集合和资源 ID 全局唯一，ID、版本和成员键区分大小写，只允许字母、数字、`-_.`。中文可用于标题和标签。索引的 `sourceRevision` 是整张卡片 UTF-8 文本换行归一化后的 `sha256:<小写十六进制>`，用于对照源卡，不是媒体 SHA-256。
+
+阅读或起草源卡可参考[集合](../templates/collection.md)、[文件资源](../templates/resource.md)和[逻辑入口模板](../templates/logical-resource.md)。模板不授予建卡、改卡或重建索引的权限。
 
 - 集合可有一个 `parent`、标签和 `selections`；资源恰归属一个集合并有至少一个版本。
 - 版本分为逻辑入口与文件／图包两种：有 `entries` 时其数组非空，`files` 和 `members` 均为空；没有 `entries` 时，`files` 和 `members` 至少一个非空。同一版本的 `files` 与 `members` 共享 ID 命名空间，彼此不得重名；`entries` 没有 ID，不属于该命名空间。版本 `parents` 表示制作沿革，不代表现行用途。

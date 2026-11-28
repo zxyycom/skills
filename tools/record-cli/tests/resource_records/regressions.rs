@@ -17,9 +17,9 @@ fn deep_specs_never_publish_an_unreadable_index() {
         ),
     )
     .unwrap();
-    let (out, result) = run(p, &["sync-index"]);
+    let (out, result) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     if out.status.success() {
-        let (checked, diagnostic) = run(p, &["check"]);
+        let (checked, diagnostic) = run(p, &["maintenance", "check-index"]);
         assert!(
             checked.status.success(),
             "published index must be readable: {diagnostic}"
@@ -34,7 +34,12 @@ fn deep_specs_never_publish_an_unreadable_index() {
 fn index_path_and_external_location_shape_are_enforced() {
     let d = fixture();
     let p = d.path();
-    assert!(run(p, &["sync-index"]).0.status.success());
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
     let path = p.join("resources/resource-index.json");
     let mut index: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let entry = index["records"]
@@ -70,7 +75,7 @@ fn external_location_rejects_nul() {
         1,
     );
     fs::write(base, invalid).unwrap();
-    let (out, result) = run(p, &["sync-index"]);
+    let (out, result) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -82,16 +87,17 @@ fn external_location_rejects_nul() {
 fn downstream_selection_of_pack_member_keeps_original_anchor() {
     let d = fixture();
     let p = d.path();
-    assert!(run(p, &["sync-index"]).0.status.success());
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
     let (out, v) = run(
         p,
         &[
             "trace",
-            "pack",
-            "--version",
-            "v1",
-            "--member",
-            "frame",
+            "pack@v1/frame",
             "--type",
             "selection",
             "--direction",
@@ -99,13 +105,13 @@ fn downstream_selection_of_pack_member_keeps_original_anchor() {
         ],
     );
     assert!(out.status.success(), "{v}");
-    assert_eq!(v["result"]["anchor"], "pack@v1#frame");
+    assert_eq!(v["result"]["anchor"], "pack@v1/frame");
     assert!(
         v["result"]["edges"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|e| e["type"] == "selection" && e["from"] == "root" && e["to"] == "pack@v1#frame"),
+            .any(|e| e["type"] == "selection" && e["from"] == "root" && e["to"] == "pack@v1/frame"),
         "{v}"
     );
 }
@@ -129,7 +135,7 @@ fn deep_valid_version_chain_has_bounded_trace_without_stack_overflow() {
     }
     record.push_str("---\n");
     write(p, "chain", &record);
-    let (out, v) = run(p, &["sync-index"]);
+    let (out, v) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     assert!(
         out.status.success(),
         "valid chain must sync without overflow: status {:?}, {v}",
@@ -137,16 +143,7 @@ fn deep_valid_version_chain_has_bounded_trace_without_stack_overflow() {
     );
     let (out, v) = run(
         p,
-        &[
-            "trace",
-            "chain",
-            "--version",
-            "v9999",
-            "--depth",
-            "1",
-            "--max-nodes",
-            "2",
-        ],
+        &["trace", "chain@v9999", "--depth", "1", "--max-nodes", "2"],
     );
     assert!(out.status.success(), "{v}");
     assert_eq!(v["result"]["nodes"], 2);

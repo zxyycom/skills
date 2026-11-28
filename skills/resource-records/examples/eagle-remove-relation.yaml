@@ -1,0 +1,5 @@
+# Intentional unlinking in the isolated example; does not delete either image.
+library_id: demo-eagle
+operations:
+  - action: relation-remove
+    id: demo-edit-input

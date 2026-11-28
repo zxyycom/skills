@@ -80,15 +80,28 @@ try {
     "resource-records"
   ]) {
     assert.equal(run(binary(name), ["--version"]).trim(), `${name} ${version}`);
+    const help = run(binary(name), ["--help"]);
     assert.match(
-      run(binary(name), ["--help"]),
-      name === "resource-records" ? /resource-records <list/ : /Usage:/
+      help,
+      name === "resource-records"
+        ? /resource-records <show\|trace\|fetch\|batch>/
+        : /Usage:/
     );
+    if (name === "resource-records") {
+      assert.match(
+        help,
+        /maintenance reconcile-batch --recovery-dir .* --journal .* --operation /
+      );
+      assert.match(
+        help,
+        /--apply --confirmation-value .* --operator .* --reason /
+      );
+    }
   }
   fs.mkdirSync(path.join(root, "resources", "records"), { recursive: true });
-  cli("resource-records", ["sync-index"]);
-  cli("resource-records", ["check"]);
-  cli("resource-records", ["list"]);
+  cli("resource-records", ["maintenance", "rebuild-index", "--apply"]);
+  cli("resource-records", ["maintenance", "check-index"]);
+  cli("resource-records", ["show"]);
   cli("resource-records", ["show", "missing"], 1);
   const created = cli("decision-records", [
     "new",

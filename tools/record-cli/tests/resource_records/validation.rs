@@ -14,14 +14,26 @@ fn membership_must_reference_a_file_and_selection_stays_in_scope() {
         ),
     )
     .unwrap();
-    assert_eq!(run(p, &["sync-index"]).0.status.code(), Some(1));
+    assert_eq!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .code(),
+        Some(1)
+    );
     fs::write(&pack, t).unwrap();
     write(
         p,
         "other",
         "---\nschemaVersion: 1\nkind: collection\nid: other\ntitle: 其他\nselections:\n  - slot: bad\n    target: {resource: base, version: v1}\n    basis: agent-provisional\n    scope: other\n    evidence: {path: note.md}\n---\n",
     );
-    assert_eq!(run(p, &["sync-index"]).0.status.code(), Some(1));
+    assert_eq!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .code(),
+        Some(1)
+    );
 }
 #[test]
 fn three_frame_pack_preserves_order_and_exact_versions() {
@@ -60,8 +72,13 @@ versions:
 ---
 "#,
     );
-    assert!(run(p, &["sync-index"]).0.status.success());
-    let show = run(p, &["show", "states", "--version", "v3"]).1;
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
+    let show = run(p, &["show", "states@v3"]).1;
     let members = show["result"]["selected"]["version"]["members"]
         .as_array()
         .unwrap();
@@ -76,11 +93,7 @@ versions:
         show["result"]["selected"]["version"]["files"][0]["id"],
         "preview"
     );
-    let member = run(
-        p,
-        &["show", "states", "--version", "v3", "--member", "charge"],
-    )
-    .1;
+    let member = run(p, &["show", "states@v3/charge"]).1;
     assert_eq!(
         member["result"]["selected"]["member"]["target"]["resource"],
         "charge"
@@ -98,12 +111,13 @@ fn multiple_locations_preserve_content_identity_without_media_access() {
         t.replacen("sha256: null\n        locations: []", replacement, 1),
     )
     .unwrap();
-    assert!(run(p, &["sync-index"]).0.status.success());
-    let v = run(
-        p,
-        &["show", "base", "--version", "v1", "--member", "original"],
-    )
-    .1;
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
+    let v = run(p, &["show", "base@v1/original"]).1;
     let f = &v["result"]["selected"]["file"];
     assert_eq!(f["locations"].as_array().unwrap().len(), 2);
     assert_eq!(f["sha256"], "a".repeat(64));
@@ -153,7 +167,7 @@ fn invalid_graph_and_identity_matrix() {
         ),
     ] {
         fs::write(&base, original.replacen(from, to, 1)).unwrap();
-        let (output, result) = run(p, &["sync-index"]);
+        let (output, result) = run(p, &["maintenance", "rebuild-index", "--apply"]);
         assert_eq!(output.status.code(), Some(1), "{result}");
         let message = result["error"]["message"].as_str().unwrap();
         assert!(
@@ -192,7 +206,7 @@ fn invalid_graph_and_identity_matrix() {
         ),
     ] {
         fs::write(&collection, collection_original.replacen(from, to, 1)).unwrap();
-        let (output, result) = run(p, &["sync-index"]);
+        let (output, result) = run(p, &["maintenance", "rebuild-index", "--apply"]);
         assert_eq!(output.status.code(), Some(1), "{result}");
         let message = result["error"]["message"].as_str().unwrap();
         assert!(
@@ -207,7 +221,7 @@ fn invalid_graph_and_identity_matrix() {
         original.replace("    files:\n", "    parents: [{resource: base, version: v1}]\n    files:\n"),
         original.replace("member: original", "member: absent"),
     ] {
-        fs::write(&base,invalid).unwrap();let (out,result)=run(p,&["sync-index"]);assert_eq!(out.status.code(),Some(1),"{result}");
+        fs::write(&base,invalid).unwrap();let (out,result)=run(p,&["maintenance", "rebuild-index", "--apply"]);assert_eq!(out.status.code(),Some(1),"{result}");
     }
     fs::write(&base, original).unwrap();
     let text = fs::read_to_string(&collection).unwrap();
@@ -217,7 +231,13 @@ fn invalid_graph_and_identity_matrix() {
         text.replace("---\n集合正文", &format!("{second}---\n集合正文")),
     )
     .unwrap();
-    assert_eq!(run(p, &["sync-index"]).0.status.code(), Some(1));
+    assert_eq!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .code(),
+        Some(1)
+    );
 }
 #[test]
 fn empty_collection_and_create_conflict() {
@@ -225,12 +245,17 @@ fn empty_collection_and_create_conflict() {
     let p = d.path();
     fs::create_dir_all(p.join("resources/records")).unwrap();
     fs::create_dir(p.join("resources/resource-index.json")).unwrap();
-    let (out, v) = run(p, &["sync-index"]);
+    let (out, v) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     assert_eq!(out.status.code(), Some(1), "{v}");
     fs::remove_dir(p.join("resources/resource-index.json")).unwrap();
-    assert!(run(p, &["sync-index"]).0.status.success());
-    assert_eq!(run(p, &["list"]).1["result"]["total"], 0);
-    assert!(run(p, &["check"]).0.status.success());
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
+    assert_eq!(run(p, &["show"]).1["result"]["total"], 0);
+    assert!(run(p, &["maintenance", "check-index"]).0.status.success());
 }
 #[test]
 fn cli_help_text_channels_and_parameter_failures() {
@@ -243,14 +268,13 @@ fn cli_help_text_channels_and_parameter_failures() {
     assert!(help.status.success());
     let text = String::from_utf8_lossy(&help.stdout);
     assert!(text.contains("--max-nodes"));
-    assert!(text.lines().any(|line| {
-        line.trim_start().starts_with("list:")
-            && line.contains("--brief")
-            && line.contains("--tree")
-    }));
+    assert!(
+        text.lines()
+            .any(|line| { line.contains("--brief") && line.contains("--tree") })
+    );
     assert!(help.stderr.is_empty());
     let err = Command::new(env!("CARGO_BIN_EXE_resource-records"))
-        .args(["show", "--root"])
+        .args(["fetch", "--root"])
         .arg(p)
         .output()
         .unwrap();
@@ -259,9 +283,13 @@ fn cli_help_text_channels_and_parameter_failures() {
     assert!(!err.stderr.is_empty());
     for args in [
         vec!["trace", "base", "--type", "wrong"],
-        vec!["check", "--offset", "0"],
-        vec!["list", "--kind", "resource", "--kind", "collection"],
-        vec!["list", "--descendants"],
+        vec!["maintenance", "rebuild-index"],
+        vec!["sync-index"],
+        vec!["list"],
+        vec!["search", "底图"],
+        vec!["maintenance", "check-index", "--offset", "0"],
+        vec!["show", "--kind", "resource", "--kind", "collection"],
+        vec!["show", "--descendants"],
     ] {
         let (output, error) = run(p, &args);
         assert_eq!(output.status.code(), Some(2));
@@ -277,7 +305,12 @@ fn cli_help_text_channels_and_parameter_failures() {
 fn replace_failure_preserves_previous_index() {
     let d = fixture();
     let p = d.path();
-    assert!(run(p, &["sync-index"]).0.status.success());
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
     let index = p.join("resources/resource-index.json");
     let before = fs::read(&index).unwrap();
     let source = p.join("resources/records/base.md");
@@ -287,7 +320,7 @@ fn replace_failure_preserves_previous_index() {
     let mut read_only = original_permissions.clone();
     read_only.set_readonly(true);
     fs::set_permissions(&index, read_only).unwrap();
-    let (output, result) = run(p, &["sync-index"]);
+    let (output, result) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     fs::set_permissions(&index, original_permissions).unwrap();
     assert_eq!(output.status.code(), Some(1), "{result}");
     assert_eq!(before, fs::read(index).unwrap());
