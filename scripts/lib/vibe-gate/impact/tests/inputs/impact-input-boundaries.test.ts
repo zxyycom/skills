@@ -5,7 +5,6 @@ import test from "node:test";
 import { createGateDefinition } from "../../../definition.ts";
 import { baseGateCheckIds, prepareGateActivation } from "../../impact.ts";
 import {
-  captureFixtureCommand,
   prepareFixtureActivation,
   publishFixtureReceipts,
   withImpactFixture,
@@ -28,7 +27,11 @@ test("incremental Gate refuses invalid Git paths and exhausted input budgets", a
         async captureCommand(command, args, cwd) {
           return command === "git" && args[0] === "ls-files"
             ? output
-            : await captureFixtureCommand(command, args, cwd);
+            : await fixture.captureDependencies.captureCommand(
+                command,
+                args,
+                cwd
+              );
         }
       });
       assert.equal(plan.kind, "fallback");

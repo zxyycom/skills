@@ -4,7 +4,6 @@ import path from "node:path";
 import test from "node:test";
 import { baseGateCheckIds } from "../impact.ts";
 import {
-  captureFixtureCommand,
   prepareFixtureActivation,
   publishFixtureReceipts,
   publishInitialFixtureReceipts,
@@ -43,7 +42,11 @@ test("incremental Gate fingerprints environment and toolchain identity", async (
       async captureCommand(command, arguments_, cwd) {
         return command === "bun" && arguments_[0] === "--version"
           ? Buffer.from("different Bun version")
-          : await captureFixtureCommand(command, arguments_, cwd);
+          : await fixture.captureDependencies.captureCommand(
+              command,
+              arguments_,
+              cwd
+            );
       },
       environment: changedEnvironment
     });
@@ -61,7 +64,11 @@ test("incremental Gate falls back when the toolchain snapshot is unavailable", a
       ...fixture.captureDependencies,
       async captureCommand(command, arguments_, cwd) {
         if (command === "scc") throw new Error("scc probe failed");
-        return await captureFixtureCommand(command, arguments_, cwd);
+        return await fixture.captureDependencies.captureCommand(
+          command,
+          arguments_,
+          cwd
+        );
       }
     });
     assert.equal(unavailable.kind, "fallback");
@@ -105,7 +112,11 @@ test("incremental Gate rejects unavailable, drifting, and unwritable publication
         ...fixture.captureDependencies,
         async captureCommand(command, arguments_, cwd) {
           if (command === "scc") throw new Error("final scc probe failed");
-          return await captureFixtureCommand(command, arguments_, cwd);
+          return await fixture.captureDependencies.captureCommand(
+            command,
+            arguments_,
+            cwd
+          );
         }
       }
     );

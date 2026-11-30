@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { captureCommand as captureGateCommand } from "../impact-toolchain.ts";
 import {
   baseGateCheckIds,
   prepareGateActivation,
@@ -39,21 +40,14 @@ function runGit(directory: string, arguments_: readonly string[]): void {
   );
 }
 
-export async function captureFixtureCommand(
-  command: string,
-  arguments_: readonly string[],
-  cwd: string
-): Promise<Buffer> {
-  if (command !== "git") {
-    return Buffer.from(JSON.stringify([command, arguments_]));
-  }
-  const result = spawnSync(command, arguments_, { cwd, windowsHide: true });
-  if (result.status !== 0 || result.stdout === null) {
-    throw new Error(
-      `git ${arguments_.join(" ")} failed: ${String(result.stderr)}`
-    );
-  }
-  return result.stdout;
+function isFixedGitIdentityProbe(args: readonly string[]): boolean {
+  return (
+    (args.length === 1 && args[0] === "--version") ||
+    (args.length === 3 &&
+      args[0] === "config" &&
+      args[1] === "--null" &&
+      args[2] === "--list")
+  );
 }
 
 export async function writeImpactFixture(
@@ -72,6 +66,10 @@ export async function withImpactFixture(
   const directory = await fs.mkdtemp(
     path.join(os.tmpdir(), "skills-gate-impact-")
   );
+  const gitCaptures: Promise<Buffer>[] = [];
+  // Version and bootstrap config are fixed for this private Git fixture.
+  // Index, worktree and membership queries must read Git on every snapshot.
+  const gitIdentity = new Map<string, Buffer>();
   try {
     await writeImpactFixture(directory, ".gitignore", ".log/\n");
     await writeImpactFixture(directory, "package.json", '{"private":true}\n');
@@ -93,11 +91,31 @@ export async function withImpactFixture(
     runGit(directory, ["commit", "--quiet", "--message", "fixture"]);
     await operation({
       cacheDirectory: path.join(directory, ".log", "gate-cache"),
-      captureDependencies: { captureCommand: captureFixtureCommand },
+      captureDependencies: {
+        async captureCommand(command, arguments_, cwd) {
+          if (command !== "git")
+            return Buffer.from(JSON.stringify([command, arguments_]));
+          const identityKey = isFixedGitIdentityProbe(arguments_)
+            ? JSON.stringify([cwd, arguments_])
+            : undefined;
+          const saved =
+            identityKey === undefined
+              ? undefined
+              : gitIdentity.get(identityKey);
+          if (saved !== undefined) return saved;
+          const capture = captureGateCommand(command, arguments_, cwd);
+          gitCaptures.push(capture);
+          const result = await capture;
+          if (identityKey !== undefined) gitIdentity.set(identityKey, result);
+          return result;
+        }
+      },
       directory,
       passedCheckIds: new Set(baseGateCheckIds)
     });
   } finally {
+    // A failed snapshot can settle before other probes release this directory.
+    await Promise.allSettled(gitCaptures);
     await fs.rm(directory, { force: true, recursive: true });
   }
 }
@@ -146,12 +164,35 @@ export async function prepareChangedFixtureActivation(
   fixture: ImpactTestFixture,
   input: string
 ): Promise<GateActivationPlan> {
-  await writeImpactFixture(fixture.directory, input, "initial input\n");
+  await prepareFixtureInputBaseline(fixture, [input]);
+  await writeImpactFixture(fixture.directory, input, "changed input\n");
+  return await prepareFixtureActivation(fixture);
+}
+
+/** Publish one real baseline for independent content changes in a private fixture. */
+export async function prepareFixtureInputBaseline(
+  fixture: ImpactTestFixture,
+  inputs: readonly string[]
+): Promise<void> {
+  for (const input of inputs)
+    await writeImpactFixture(fixture.directory, input, "initial input\n");
   const baseline = await prepareFixtureActivation(fixture);
   assert.equal(
     (await publishFixtureReceipts(fixture, baseline)).published,
     true
   );
+}
+
+/** Observe one changed file, then restore the published baseline for the next sample. */
+export async function observeFixtureInputChange(
+  fixture: ImpactTestFixture,
+  input: string,
+  observe: (plan: GateActivationPlan) => void | Promise<void>
+): Promise<void> {
   await writeImpactFixture(fixture.directory, input, "changed input\n");
-  return await prepareFixtureActivation(fixture);
+  try {
+    await observe(await prepareFixtureActivation(fixture));
+  } finally {
+    await writeImpactFixture(fixture.directory, input, "initial input\n");
+  }
 }

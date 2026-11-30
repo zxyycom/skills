@@ -3,8 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import {
-  prepareChangedFixtureActivation,
+  observeFixtureInputChange,
   prepareFixtureActivation,
+  prepareFixtureInputBaseline,
   publishFixtureReceipts,
   withImpactFixture,
   writeImpactFixture
@@ -13,7 +14,7 @@ import {
 // These are project subscription assertions, not tests of native pattern matching.
 test("incremental Gate validates repository structure without consuming unrelated implementation bytes", async () => {
   await withImpactFixture(async (fixture) => {
-    for (const [input, action] of [
+    const inputs = [
       ["skills/example/SKILL.md", "execute"],
       ["tools/skill-validator/src/validation.ts", "execute"],
       ["scripts/validators/project-config.ts", "execute"],
@@ -25,14 +26,20 @@ test("incremental Gate validates repository structure without consuming unrelate
       ],
       ["docs/example.md", "reuse"],
       ["skills/example/scripts/nested.fixture", "reuse"]
-    ] as const) {
-      const plan = await prepareChangedFixtureActivation(fixture, input);
-      assert.equal(
-        plan.decisions.find(({ checkId }) => checkId === "script:validate")
-          ?.action,
-        action,
-        input
-      );
+    ] as const;
+    await prepareFixtureInputBaseline(
+      fixture,
+      inputs.map(([input]) => input)
+    );
+    for (const [input, action] of inputs) {
+      await observeFixtureInputChange(fixture, input, (plan) => {
+        assert.equal(
+          plan.decisions.find(({ checkId }) => checkId === "script:validate")
+            ?.action,
+          action,
+          input
+        );
+      });
     }
   });
 });
@@ -40,7 +47,7 @@ test("incremental Gate validates repository structure without consuming unrelate
 test("incremental Gate keeps public runtime tests with their actual owner instead of every domain", async () => {
   await withImpactFixture(async (fixture) => {
     const fileSearch = "script:test:file-text-search";
-    for (const [input, consumer] of [
+    const inputs = [
       [
         "tools/shared/tests/file-text-search/file-text-search-matching.test.ts",
         fileSearch
@@ -85,21 +92,27 @@ test("incremental Gate keeps public runtime tests with their actual owner instea
         "tools/skill-updater/tests/installation.test.ts",
         "script:test:skill-updater"
       ]
-    ] as const) {
-      const plan = await prepareChangedFixtureActivation(fixture, input);
-      assert.ok(plan.activeCheckIds.includes(consumer), input);
-      assert.ok(plan.activeCheckIds.includes("script:test:check"), input);
-      for (const unrelated of [
-        "script:validate",
-        "script:test:generated-file",
-        "test:change-plan:lifecycle-finalize"
-      ]) {
-        assert.equal(
-          plan.decisions.find(({ checkId }) => checkId === unrelated)?.action,
-          "reuse",
-          `${input}: ${unrelated}`
-        );
-      }
+    ] as const;
+    await prepareFixtureInputBaseline(
+      fixture,
+      inputs.map(([input]) => input)
+    );
+    for (const [input, consumer] of inputs) {
+      await observeFixtureInputChange(fixture, input, (plan) => {
+        assert.ok(plan.activeCheckIds.includes(consumer), input);
+        assert.ok(plan.activeCheckIds.includes("script:test:check"), input);
+        for (const unrelated of [
+          "script:validate",
+          "script:test:generated-file",
+          "test:change-plan:lifecycle-finalize"
+        ]) {
+          assert.equal(
+            plan.decisions.find(({ checkId }) => checkId === unrelated)?.action,
+            "reuse",
+            `${input}: ${unrelated}`
+          );
+        }
+      });
     }
   });
 });

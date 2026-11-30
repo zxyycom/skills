@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { gateToolScopes } from "../../impact-tools.ts";
 import {
+  observeFixtureInputChange,
   prepareChangedFixtureActivation,
   prepareFixtureActivation,
+  prepareFixtureInputBaseline,
   publishFixtureReceipts,
   withImpactFixture,
   writeImpactFixture
@@ -16,7 +20,7 @@ test("incremental Gate closes video source resources and distribution inputs und
       ".gitignore",
       ".log/\n*.fixture\n"
     );
-    for (const input of [
+    const inputs = [
       "tools/video-understanding/src/video.ts",
       "tools/video-understanding/resources/scripts/media.py",
       "tools/video-understanding/resources/scripts/runtime.env",
@@ -32,46 +36,53 @@ test("incremental Gate closes video source resources and distribution inputs und
       "skills/video-understanding/runtime/prepare-ocr.py",
       "skills/video-understanding/package.json",
       "skills/video-understanding/pnpm-lock.yaml"
-    ]) {
-      const plan = await prepareChangedFixtureActivation(fixture, input);
-      assert.equal(plan.kind, "incremental");
-      assert.deepEqual(plan.snapshot.unclassifiedPaths, [], input);
-      assert.ok(plan.activeToolIds.includes("video-understanding"), input);
-      for (const checkId of [
-        "test:video-understanding:source-contracts",
-        "test:video-understanding:source-cli",
-        "test:video-understanding:public-distribution",
-        "script:check:skill-updaters"
-      ]) {
+    ];
+    await prepareFixtureInputBaseline(fixture, inputs);
+    const receiptPath = path.join(fixture.cacheDirectory, "receipts.json");
+    const baselineReceipt = await fs.readFile(receiptPath);
+    for (const input of inputs) {
+      await observeFixtureInputChange(fixture, input, async (plan) => {
+        assert.equal(plan.kind, "incremental");
+        assert.deepEqual(plan.snapshot.unclassifiedPaths, [], input);
+        assert.ok(plan.activeToolIds.includes("video-understanding"), input);
+        for (const checkId of [
+          "test:video-understanding:source-contracts",
+          "test:video-understanding:source-cli",
+          "test:video-understanding:public-distribution",
+          "script:check:skill-updaters"
+        ]) {
+          assert.equal(
+            plan.decisions.find((decision) => decision.checkId === checkId)
+              ?.action,
+            "execute",
+            `${input}: ${checkId}`
+          );
+        }
+        for (const checkId of [
+          ...(input.startsWith("scripts/")
+            ? []
+            : ["test:novel-cards:card-and-query-contract"]),
+          "script:test:index-runtime"
+        ]) {
+          assert.equal(
+            plan.decisions.find((decision) => decision.checkId === checkId)
+              ?.action,
+            "reuse",
+            `${input}: ${checkId}`
+          );
+        }
         assert.equal(
-          plan.decisions.find((decision) => decision.checkId === checkId)
-            ?.action,
-          "execute",
-          `${input}: ${checkId}`
+          (await publishFixtureReceipts(fixture, plan)).published,
+          true
         );
-      }
-      for (const checkId of [
-        ...(input.startsWith("scripts/")
-          ? []
-          : ["test:novel-cards:card-and-query-contract"]),
-        "script:test:index-runtime"
-      ]) {
         assert.equal(
-          plan.decisions.find((decision) => decision.checkId === checkId)
-            ?.action,
-          "reuse",
-          `${input}: ${checkId}`
+          (await prepareFixtureActivation(fixture)).activeCheckIds.length,
+          0,
+          input
         );
-      }
-      assert.equal(
-        (await publishFixtureReceipts(fixture, plan)).published,
-        true
-      );
-      assert.equal(
-        (await prepareFixtureActivation(fixture)).activeCheckIds.length,
-        0,
-        input
-      );
+      });
+      // Each sample still publishes and reads back its own changed receipt.
+      await fs.writeFile(receiptPath, baselineReceipt);
     }
   });
 });

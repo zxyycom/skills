@@ -5,7 +5,9 @@ import path from "node:path";
 import test from "node:test";
 import { baseGateCheckIds, captureGateWorkspaceSnapshot } from "../impact.ts";
 import {
+  observeFixtureInputChange,
   prepareFixtureActivation,
+  prepareFixtureInputBaseline,
   publishFixtureReceipts,
   publishInitialFixtureReceipts,
   withImpactFixture,
@@ -14,7 +16,7 @@ import {
 
 test("incremental Gate invalidates Novel Cards consumers for representative shared and distributed inputs", async () => {
   await withImpactFixture(async (fixture) => {
-    for (const source of [
+    const inputs = [
       "tools/index-runtime/src/value.ts",
       "tools/shared/src/node/filesystem.ts",
       "scripts/lib/generation/generated-file.ts",
@@ -27,17 +29,9 @@ test("incremental Gate invalidates Novel Cards consumers for representative shar
       "skills/novel-cards/package.json",
       "skills/novel-cards/pnpm-lock.yaml",
       "tools/novel-cards/tests/fixtures/input.log"
-    ]) {
-      await writeImpactFixture(fixture.directory, source, "initial input\n");
-      assert.equal(
-        (
-          await publishFixtureReceipts(
-            fixture,
-            await prepareFixtureActivation(fixture)
-          )
-        ).published,
-        true
-      );
+    ];
+    await prepareFixtureInputBaseline(fixture, inputs);
+    for (const source of inputs) {
       const warm = await prepareFixtureActivation(fixture);
       for (const checkId of [
         "script:check:skill-updaters",
@@ -49,21 +43,21 @@ test("incremental Gate invalidates Novel Cards consumers for representative shar
           source
         );
       }
-      await writeImpactFixture(fixture.directory, source, "changed input\n");
-      const changed = await prepareFixtureActivation(fixture);
-      for (const checkId of [
-        "script:check:skill-updaters",
-        "test:novel-cards:card-and-query-contract"
-      ]) {
-        assert.equal(
-          changed.decisions.find((item) => item.checkId === checkId)?.action,
-          checkId === "test:novel-cards:card-and-query-contract" &&
-            source.startsWith("scripts/")
-            ? "reuse"
-            : "execute",
-          `${source}: ${checkId}`
-        );
-      }
+      await observeFixtureInputChange(fixture, source, (changed) => {
+        for (const checkId of [
+          "script:check:skill-updaters",
+          "test:novel-cards:card-and-query-contract"
+        ]) {
+          assert.equal(
+            changed.decisions.find((item) => item.checkId === checkId)?.action,
+            checkId === "test:novel-cards:card-and-query-contract" &&
+              source.startsWith("scripts/")
+              ? "reuse"
+              : "execute",
+            `${source}: ${checkId}`
+          );
+        }
+      });
     }
   });
 });
