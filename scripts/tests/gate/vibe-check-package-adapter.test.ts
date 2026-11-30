@@ -16,7 +16,10 @@ test("package and semantic Checks configure native command argv, inherited envir
     assert.deepEqual(check.options.arguments, ["run", script]);
     assert.equal(check.options.environment.mode, "inherit");
     assert.equal(check.options.output.mode, "transcript");
-    assert.equal(check.options.timeoutMs, 120_000);
+    assert.equal(
+      check.options.timeoutMs,
+      script === "test:check" ? 240_000 : 120_000
+    );
     assert.equal(check.options.outputByteLimit, 16 * 1024 * 1024);
   }
   for (const semantic of semanticGateChecks) {
@@ -25,5 +28,10 @@ test("package and semantic Checks configure native command argv, inherited envir
     assert.deepEqual(check.options.arguments, semantic.command.args);
     assert.equal(check.options.environment.mode, "inherit");
     assert.equal(check.options.output.mode, "transcript");
+    assert.equal(
+      check.options.timeoutMs,
+      semantic.checkId === "test:record-rust:cargo" ? 360_000 : 120_000
+    );
+    assert.equal(check.options.outputByteLimit, 16 * 1024 * 1024);
   }
 });

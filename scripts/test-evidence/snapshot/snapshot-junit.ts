@@ -1,7 +1,11 @@
 import fs from "node:fs/promises";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import type { RegisteredTest, TestCommand } from "./snapshot-types.ts";
-import { runSnapshotCommand, snapshotFailure } from "./snapshot-files.ts";
+import {
+  commandDiagnostic,
+  runSnapshotCommand,
+  snapshotFailure
+} from "./snapshot-files.ts";
 
 function attribute(
   record: Record<string, unknown>,
@@ -202,7 +206,7 @@ export async function collectRegistration(
   );
   if (result.exitCode !== 0) {
     throw snapshotFailure(
-      `Bun registration failed for ${command.scriptName} (${command.original}): ${result.output.trim()}`
+      `Bun registration failed for ${command.scriptName} (${command.original}): ${commandDiagnostic(result)}`
     );
   }
   let report: string;

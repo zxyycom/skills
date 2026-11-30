@@ -132,7 +132,7 @@ async function captureExpectedSource(
 }
 
 async function captureFile(filePath: string): Promise<SourceFile> {
-  const stat = await fs.lstat(filePath);
+  const stat = await fs.lstat(filePath, { bigint: true });
   if (!stat.isFile() || stat.isSymbolicLink()) {
     throw new MigrationError(`${filePath} is not a regular file`);
   }
@@ -140,7 +140,7 @@ async function captureFile(filePath: string): Promise<SourceFile> {
     bytes: await fs.readFile(filePath),
     dev: stat.dev,
     ino: stat.ino,
-    mode: stat.mode & 0o777,
+    mode: Number(stat.mode & 0o777n),
     path: filePath
   };
 }

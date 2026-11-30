@@ -32,7 +32,8 @@ export type RegisteredTest = Readonly<{
 
 export type CommandResult = Readonly<{
   exitCode: number | null;
-  output: string;
+  stdout: string;
+  stderr: string;
 }>;
 
 export type AstGrepMatch = Readonly<{

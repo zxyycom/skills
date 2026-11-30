@@ -4,10 +4,11 @@ import path from "node:path";
 import * as v from "valibot";
 import type { RepositoryTestSource } from "./snapshot-types.ts";
 import {
+  commandDiagnostic,
   isWithin,
   posixRelative,
+  probeAstGrep,
   requireRegularProjectFile,
-  resolveAstGrep,
   runSnapshotCommand,
   snapshotFailure
 } from "./snapshot-files.ts";
@@ -16,47 +17,93 @@ import {
   repositoryTestScopeId
 } from "./snapshot-types.ts";
 
+export async function snapshotGitEnvironment(
+  workspaceRoot: string
+): Promise<NodeJS.ProcessEnv> {
+  const environment: NodeJS.ProcessEnv = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !/^GIT_TRACE/iu.test(name))
+    ),
+    // Explicitly disable Trace2 targets inherited from system/global config.
+    GIT_TRACE2: "0",
+    GIT_TRACE2_EVENT: "0",
+    GIT_TRACE2_PERF: "0"
+  };
+  // Like the repository hooks, let Git name the local overrides that must
+  // not follow a subprocess into the explicitly selected worktree.
+  const local = await runSnapshotCommand(
+    "git",
+    ["rev-parse", "--local-env-vars"],
+    workspaceRoot,
+    environment
+  );
+  if (local.exitCode !== 0 || local.stdout.trim() === "")
+    throw snapshotFailure(
+      `could not discover Git local environment keys: ${commandDiagnostic(local)}`
+    );
+  const localNames = new Set(local.stdout.trim().split(/\r?\n/u));
+  for (const name of Object.keys(environment)) {
+    if (localNames.has(name.toUpperCase())) delete environment[name];
+  }
+  return environment;
+}
+
 async function listGitSourceFiles(
   workspaceRoot: string,
-  args: readonly string[]
+  args: readonly string[],
+  environment: NodeJS.ProcessEnv,
+  runCommand: typeof runSnapshotCommand
 ): Promise<readonly string[]> {
-  const result = await runSnapshotCommand(
+  const result = await runCommand(
     "git",
-    ["ls-files", "-z", "--exclude-standard", ...args],
-    workspaceRoot
+    [
+      // Git for Windows may traverse excluded Cargo build directories before
+      // applying pathspecs. Long-path support is local to this invocation.
+      ...(process.platform === "win32" ? ["-c", "core.longpaths=true"] : []),
+      "ls-files",
+      "-z",
+      "--exclude-standard",
+      ...args
+    ],
+    workspaceRoot,
+    environment
   );
-  if (result.exitCode !== 0) {
+  if (result.exitCode !== 0 || result.stderr.trim().length > 0) {
     throw snapshotFailure(
-      `git ls-files failed while fingerprinting source inputs: ${result.output.trim()}`
+      `git ls-files failed while fingerprinting source inputs: ${result.stderr.trim() || commandDiagnostic(result)}`
     );
   }
-  return result.output.split("\0").filter(Boolean);
+  return result.stdout.split("\0").filter(Boolean);
 }
 
 async function repositorySourceFiles(
   workspaceRoot: string,
-  excludedSourcePaths: ReadonlySet<string>
+  excludedSourcePaths: ReadonlySet<string>,
+  runCommand: typeof runSnapshotCommand
 ): Promise<readonly string[]> {
+  const environment = await snapshotGitEnvironment(workspaceRoot);
   const [visible, ignoredCargo] = await Promise.all([
-    listGitSourceFiles(workspaceRoot, [
-      "--cached",
-      "--others",
-      "--",
-      "scripts",
-      "tools",
-      "skills",
-      ".cargo"
-    ]),
+    listGitSourceFiles(
+      workspaceRoot,
+      ["--cached", "--others", "--", "scripts", "tools", "skills", ".cargo"],
+      environment,
+      runCommand
+    ),
     // Cargo can use source ignored by Git. Build output and delivery tooling
     // are not part of this extra Cargo-only source projection.
-    listGitSourceFiles(workspaceRoot, [
-      "--others",
-      "--ignored",
-      "--",
-      "tools/record-cli",
-      ":(exclude)tools/record-cli/target",
-      ":(exclude)tools/record-cli/delivery"
-    ])
+    listGitSourceFiles(
+      workspaceRoot,
+      [
+        "--others",
+        "--ignored",
+        "--",
+        "tools/record-cli",
+        ":(exclude)tools/record-cli/target",
+        ":(exclude)tools/record-cli/delivery"
+      ],
+      environment,
+      runCommand
+    )
   ]);
   return [
     ...visible.filter(
@@ -109,9 +156,30 @@ async function digestSourceFile(
   digest.update("\0");
 }
 
+async function requiredToolVersion(
+  command: string,
+  args: readonly string[],
+  cwd: string,
+  runCommand: typeof runSnapshotCommand
+): Promise<string> {
+  const result = await runCommand(command, args, cwd);
+  if (result.exitCode !== 0) {
+    throw snapshotFailure(
+      `could not fingerprint ${command} version: ${commandDiagnostic(result)}`
+    );
+  }
+  const version = result.stdout.trim();
+  if (version === "")
+    throw snapshotFailure(
+      `could not fingerprint ${command} version: empty stdout`
+    );
+  return version;
+}
+
 export async function sourceFingerprint(
   workspaceRoot: string,
-  excludedSourcePaths: ReadonlySet<string> = new Set()
+  excludedSourcePaths: ReadonlySet<string> = new Set(),
+  runCommand = runSnapshotCommand
 ): Promise<RepositoryTestSource> {
   const fixedInputs = new Set([
     "package.json",
@@ -122,38 +190,22 @@ export async function sourceFingerprint(
   const sources = [
     ...new Set([
       ...fixedInputs,
-      ...(await repositorySourceFiles(workspaceRoot, excludedSourcePaths))
+      ...(await repositorySourceFiles(
+        workspaceRoot,
+        excludedSourcePaths,
+        runCommand
+      ))
     ])
   ].sort();
   const digest = createHash("sha256");
   for (const relativePath of sources) {
     await digestSourceFile(digest, workspaceRoot, relativePath, fixedInputs);
   }
-  const astGrep = await resolveAstGrep(workspaceRoot);
-  const astVersion = await runSnapshotCommand(
-    astGrep,
-    ["--version"],
-    workspaceRoot
-  );
-  const bunVersion = await runSnapshotCommand(
-    "bun",
-    ["--version"],
-    workspaceRoot
-  );
-  const nodeVersion = await runSnapshotCommand(
-    "node",
-    ["--version"],
-    workspaceRoot
-  );
-  if (
-    astVersion.exitCode !== 0 ||
-    bunVersion.exitCode !== 0 ||
-    nodeVersion.exitCode !== 0
-  ) {
-    throw snapshotFailure(
-      "could not fingerprint required Bun, Node, and ast-grep versions"
-    );
-  }
+  const [{ version: astVersion }, bunVersion, nodeVersion] = await Promise.all([
+    probeAstGrep(workspaceRoot, runCommand),
+    requiredToolVersion("bun", ["--version"], workspaceRoot, runCommand),
+    requiredToolVersion("node", ["--version"], workspaceRoot, runCommand)
+  ]);
   const manifest = v.parse(
     v.object({ scripts: v.optional(v.record(v.string(), v.unknown())) }),
     JSON.parse(
@@ -164,20 +216,16 @@ export async function sourceFingerprint(
   let cargoVersion = "";
   let rustVersion = "";
   if (cargoEnabled) {
-    const cargo = await runSnapshotCommand(
-      "cargo",
-      ["+1.98.1", "--version"],
-      path.join(workspaceRoot, "tools/record-cli")
-    );
-    const rust = await runSnapshotCommand(
-      "rustc",
-      ["+1.98.1", "-Vv"],
-      path.join(workspaceRoot, "tools/record-cli")
-    );
-    if (cargo.exitCode !== 0 || rust.exitCode !== 0)
-      throw snapshotFailure("could not fingerprint Rust toolchain");
-    cargoVersion = cargo.output.trim();
-    rustVersion = rust.output.trim();
+    const cargoRoot = path.join(workspaceRoot, "tools/record-cli");
+    [cargoVersion, rustVersion] = await Promise.all([
+      requiredToolVersion(
+        "cargo",
+        ["+1.98.1", "--version"],
+        cargoRoot,
+        runCommand
+      ),
+      requiredToolVersion("rustc", ["+1.98.1", "-Vv"], cargoRoot, runCommand)
+    ]);
   }
   digest.update(
     JSON.stringify({
@@ -195,9 +243,9 @@ export async function sourceFingerprint(
           )
         : null,
       arch: process.arch,
-      astGrep: astVersion.output.trim(),
-      bun: bunVersion.output.trim(),
-      node: nodeVersion.output.trim(),
+      astGrep: astVersion,
+      bun: bunVersion,
+      node: nodeVersion,
       platform: process.platform
     })
   );

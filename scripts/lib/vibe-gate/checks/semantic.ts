@@ -1,12 +1,14 @@
 import { commandCheck } from "@zxyycom/vibe-check";
 import {
-  externalProcessClaim,
   gateCheckDeclaration,
   projectActivationCondition,
   type GateCheckConfiguration,
   type GateTag
 } from "../contracts.ts";
-import { gateCommandPolicy, type GateCommand } from "../command-runner.ts";
+import {
+  gateCommandExecutionPolicy,
+  type GateCommand
+} from "../command-runner.ts";
 import type { GateToolSubscription } from "../impact/impact-tools.ts";
 import type { GatePackageScriptCheckId } from "./package-script.ts";
 
@@ -384,18 +386,21 @@ export function createSemanticGateCheck(
   check: SemanticGateCheck,
   configuration: GateCheckConfiguration = {}
 ) {
+  const { resourceClaims, ...commandPolicy } = gateCommandExecutionPolicy(
+    check.checkId
+  );
   return commandCheck({
     checkId: check.checkId,
     displayName: check.displayName,
     ...gateCheckDeclaration(
       check.checkId,
       configuration,
-      externalProcessClaim,
+      resourceClaims,
       check.dependsOn,
       check.requiredTag ??
         projectActivationCondition(check.toolIds, configuration)
     ),
-    ...gateCommandPolicy,
+    ...commandPolicy,
     executable: check.command.command,
     arguments: check.command.args
   });

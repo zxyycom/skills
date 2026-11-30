@@ -17,10 +17,16 @@ import {
   testEvidenceSearchResultSchema,
   testEvidenceStageResultSchema
 } from "../src/core-schemas.ts";
-import { exec, fixture, fs, path, temporaryRoot } from "./core-test-support.ts";
+import { fixture, fs, path, temporaryRoot } from "./core-test-support.ts";
+import {
+  fixtureGit,
+  integrationBudget,
+  withDiskFixture,
+  withGitFixture
+} from "./core-integration-test-support.ts";
 
-test("list and tags only load the index while show reads only its selected Case", async () => {
-  const root = await fixture();
+test("list and tags only load the index while show reads only its selected Case", async (context) => {
+  const root = await fixture(context);
   await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
   await fs.rm(path.join(root, "docs/test-evidence/cases/second.md"));
   assert.equal(
@@ -46,23 +52,35 @@ test("list and tags only load the index while show reads only its selected Case"
 });
 test(
   "search includes matches after the index query page boundary",
-  { timeout: 20_000 },
-  async () => {
-    const root = await temporaryRoot("test-evidence-search-");
+  integrationBudget.largeCatalog,
+  withDiskFixture(async (root) => {
     const cases = path.join(root, "docs/test-evidence/cases");
     await fs.mkdir(cases, { recursive: true });
-    for (let index = 0; index <= 1000; index += 1) {
-      const id = String(index).padStart(3, "0");
-      const body = index === 1000 ? "needle" : "filler";
-      await fs.writeFile(
-        path.join(cases, `candidate-${id}.md`),
-        `### Case SEARCH-${String(index).padStart(4, "0")}-CANDIDATE-001: candidate ${id}\n\nTests:\n- \`test:search-${id}\`\n\nContract:\n- ${body}\n\nProves:\n- search scans every matching Case\n`
+    const count = 1001;
+    const batchSize = 32;
+    for (let start = 0; start < count; start += batchSize) {
+      await Promise.all(
+        Array.from(
+          { length: Math.min(batchSize, count - start) },
+          (_, offset) => {
+            const id = String(start + offset).padStart(4, "0");
+            const body = start + offset === count - 1 ? "needle" : "filler";
+            return fs.writeFile(
+              path.join(cases, `candidate-${id}.md`),
+              `### Case SEARCH-${id}-CANDIDATE-001: candidate ${id}\n\nTests:\n- \`test:search-${id}\`\n\nContract:\n- ${body}\n\nProves:\n- search scans every matching Case\n`
+            );
+          }
+        )
       );
     }
+    const synced = await syncTestEvidenceIndex({
+      workspaceRoot: root,
+      mode: "write"
+    });
     assert.equal(
-      (await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" }))
-        .status,
-      "ok"
+      synced.status,
+      "ok",
+      JSON.stringify(synced.diagnostics.slice(0, 5))
     );
     const result = await searchTestEvidence({
       workspaceRoot: root,
@@ -72,11 +90,11 @@ test(
       result.cases.map((entry) => entry.id),
       ["SEARCH-1000-CANDIDATE-001"]
     );
-  }
+  })
 );
 
-test("search rejects invalid API paging with default empty results", async () => {
-  const root = await fixture();
+test("search rejects invalid API paging with default empty results", async (context) => {
+  const root = await fixture(context);
   await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
   for (const options of [
     { limit: 0 },
@@ -102,8 +120,8 @@ test("search rejects invalid API paging with default empty results", async () =>
   }
 });
 
-test("search rejects stale Case indexes through its API and CLI", async () => {
-  const root = await fixture();
+test("search rejects stale Case indexes through its API and CLI", async (context) => {
+  const root = await fixture(context);
   await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
   await fs.appendFile(
     path.join(root, "docs/test-evidence/cases/access.md"),
@@ -142,8 +160,8 @@ test("search rejects stale Case indexes through its API and CLI", async () => {
   );
 });
 
-test("snapshot validation reports malformed input, source mismatch, and unknown selection", async () => {
-  const root = await fixture();
+test("snapshot validation reports malformed input, source mismatch, and unknown selection", async (context) => {
+  const root = await fixture(context);
   const source = {
     projectId: "skills",
     scopeId: "registered-tests",
@@ -190,8 +208,8 @@ test("snapshot validation reports malformed input, source mismatch, and unknown 
     "case-invalid"
   );
 });
-test("CLI writes domain failures as JSON stdout with a nonzero exit", async () => {
-  const root = await fixture();
+test("CLI writes domain failures as JSON stdout with a nonzero exit", async (context) => {
+  const root = await fixture(context);
   const invoke = async (snapshot: string) => {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -232,8 +250,8 @@ test("CLI writes domain failures as JSON stdout with a nonzero exit", async () =
   await fs.truncate(oversized, 64 * 1024 * 1024 + 1);
   await invoke("oversized.json");
 });
-test("search blocks a Case body above the shared text-search resource limit", async () => {
-  const root = await temporaryRoot("test-evidence-resource-");
+test("search blocks a Case body above the shared text-search resource limit", async (context) => {
+  const root = await temporaryRoot(context, "test-evidence-resource-");
   const cases = path.join(root, "docs/test-evidence/cases");
   await fs.mkdir(cases, { recursive: true });
   await fs.writeFile(
@@ -253,46 +271,41 @@ test("search blocks a Case body above the shared text-search resource limit", as
     result.diagnostics.some((entry) => entry.code === "search.resource-limit")
   );
 });
-test("selected staging uses the existing Git index boundary", async () => {
-  const root = await fixture();
-  await exec("git", ["init"], { cwd: root });
-  await exec("git", ["config", "user.email", "test@example.invalid"], {
-    cwd: root
-  });
-  await exec("git", ["config", "user.name", "Test"], { cwd: root });
-  await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
-  await exec("git", ["add", "."], { cwd: root });
-  await exec("git", ["commit", "-m", "baseline"], { cwd: root });
-  await fs.writeFile(path.join(root, "unrelated.txt"), "already staged\n");
-  await exec("git", ["add", "unrelated.txt"], { cwd: root });
-  const pendingUnrelated = await exec("git", ["show", ":unrelated.txt"], {
-    cwd: root
-  });
-  await fs.appendFile(
-    path.join(root, "docs/test-evidence/cases/access.md"),
-    "\n"
-  );
-  await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
-  const staged = await stageTestEvidenceIndex({
-    workspaceRoot: root,
-    caseIds: ["AUTH-ROLE-ACCESS-001"]
-  });
-  assert.equal(staged.status, "ok");
-  assert.ok(v.safeParse(testEvidenceStageResultSchema, staged).success);
-  const { stdout } = await exec("git", ["diff", "--cached", "--name-only"], {
-    cwd: root
-  });
-  assert.deepEqual(stdout.trim().split("\n"), [
-    "docs/test-evidence/test-evidence-index.json",
-    "unrelated.txt"
-  ]);
-  assert.equal(
-    (await exec("git", ["show", ":unrelated.txt"], { cwd: root })).stdout,
-    pendingUnrelated.stdout
-  );
-});
-test("Case hard-link identity conflicts are rejected", async () => {
-  const root = await fixture();
+test(
+  "selected staging uses the existing Git index boundary",
+  integrationBudget.git,
+  withGitFixture(async (root) => {
+    await fs.writeFile(path.join(root, "unrelated.txt"), "already staged\n");
+    await fixtureGit(root, ["add", "unrelated.txt"]);
+    const pendingUnrelated = await fixtureGit(root, ["show", ":unrelated.txt"]);
+    await fs.appendFile(
+      path.join(root, "docs/test-evidence/cases/access.md"),
+      "\n"
+    );
+    await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
+    const staged = await stageTestEvidenceIndex({
+      workspaceRoot: root,
+      caseIds: ["AUTH-ROLE-ACCESS-001"]
+    });
+    assert.equal(staged.status, "ok", JSON.stringify(staged));
+    assert.ok(v.safeParse(testEvidenceStageResultSchema, staged).success);
+    const { stdout } = await fixtureGit(root, [
+      "diff",
+      "--cached",
+      "--name-only"
+    ]);
+    assert.deepEqual(stdout.trim().split(/\r?\n/u), [
+      "docs/test-evidence/test-evidence-index.json",
+      "unrelated.txt"
+    ]);
+    assert.equal(
+      (await fixtureGit(root, ["show", ":unrelated.txt"])).stdout,
+      pendingUnrelated.stdout
+    );
+  })
+);
+test("Case hard-link identity conflicts are rejected", async (context) => {
+  const root = await fixture(context);
   await fs.link(
     path.join(root, "docs/test-evidence/cases/access.md"),
     path.join(root, "docs/test-evidence/cases/linked.md")
@@ -303,9 +316,10 @@ test("Case hard-link identity conflicts are rejected", async () => {
   );
 });
 test("search rejects a Case source that changes during the authoritative read", async (context) => {
-  const root = await fixture();
+  const root = await fixture(context);
   await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
-  const target = path.join(root, "docs/test-evidence/cases/access.md");
+  const evidence = await fs.realpath(path.join(root, "docs/test-evidence"));
+  const target = path.join(evidence, "cases/access.md");
   const originalOpen = fs.open;
   let changed = false;
   const open = context.mock.method(
@@ -330,7 +344,7 @@ test("search rejects a Case source that changes during the authoritative read", 
       workspaceRoot: root,
       text: "permission"
     });
-    assert.equal(changed, true, "search did not open the authoritative source");
+    assert.equal(changed, true, JSON.stringify(result));
     assert.deepEqual(
       result.diagnostics.map((entry) => entry.code),
       ["state-index.source-changed"],
@@ -341,8 +355,8 @@ test("search rejects a Case source that changes during the authoritative read", 
   }
 });
 
-test("index synchronization distinguishes missing, written, and current snapshots", async () => {
-  const root = await fixture();
+test("index synchronization distinguishes missing, written, and current snapshots", async (context) => {
+  const root = await fixture(context);
   const missing = await syncTestEvidenceIndex({
     workspaceRoot: root,
     mode: "check"
@@ -364,8 +378,8 @@ test("index synchronization distinguishes missing, written, and current snapshot
   assert.equal(current.changed, false);
 });
 
-test("unreadable indexes block list and show without a source fallback", async () => {
-  const root = await fixture();
+test("unreadable indexes block list and show without a source fallback", async (context) => {
+  const root = await fixture(context);
   await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
   await fs.writeFile(
     path.join(root, "docs/test-evidence/test-evidence-index.json"),
@@ -387,8 +401,8 @@ test("unreadable indexes block list and show without a source fallback", async (
     );
 });
 
-test("source CLI rejects unknown, missing, repeated, and malformed usage through stderr", async () => {
-  const root = await fixture();
+test("source CLI rejects unknown, missing, repeated, and malformed usage through stderr", async (context) => {
+  const root = await fixture(context);
   for (const [args, diagnostic] of [
     [["--json", "list", "--unknown"], /unknown option '--unknown'/u],
     [["--json", "show"], /missing required argument 'case-id'/u],

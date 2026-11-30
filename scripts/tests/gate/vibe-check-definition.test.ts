@@ -96,6 +96,7 @@ test("gate Definition keeps scheduler, output, and release DAG contracts", () =>
 });
 
 test("gate Definition projects semantic prerequisites and independent command resources", () => {
+  const base = createGateDefinition();
   const release = createGateDefinition(["release"]);
   assert.deepEqual(
     release.checks.find(
@@ -103,6 +104,30 @@ test("gate Definition projects semantic prerequisites and independent command re
     )?.dependsOn,
     [gateEnvironmentCheckId, "script:check:skill-updaters"]
   );
+  const expectedProcessClaims = new Map([
+    ["script:test:check", 3],
+    ["test:record-rust:cargo", 3],
+    ["test:test-evidence:case-runtime", 2],
+    ["test:test-evidence:project-snapshot", 2],
+    ["test:test-evidence:project-reference-check", 2]
+  ]);
+  assert.deepEqual(
+    base.checks
+      .filter((check) => (check.resourceClaims?.["external-process"] ?? 0) > 1)
+      .map(({ checkId, resourceClaims }) => [
+        checkId,
+        resourceClaims?.["external-process"]
+      ]),
+    [...expectedProcessClaims]
+  );
+  for (const check of base.checks) {
+    if (expectedProcessClaims.has(check.checkId))
+      assert.deepEqual(
+        check.dependsOn,
+        [gateEnvironmentCheckId],
+        check.checkId
+      );
+  }
   for (const check of release.checks) {
     assert.equal(check.observes, undefined, check.checkId);
     assert.equal(
@@ -116,11 +141,17 @@ test("gate Definition projects semantic prerequisites and independent command re
     )
       assert.equal(
         check.resourceClaims?.["external-process"],
-        1,
+        expectedProcessClaims.get(check.checkId) ?? 1,
         check.checkId
       );
     const expected = expectedSemanticPrerequisites.get(check.checkId);
-    if (expected !== undefined)
+    if (expectedProcessClaims.has(check.checkId))
+      assert.deepEqual(
+        check.dependsOn,
+        [gateEnvironmentCheckId],
+        check.checkId
+      );
+    else if (expected !== undefined)
       assert.deepEqual(check.dependsOn, [gateEnvironmentCheckId, ...expected]);
   }
 });

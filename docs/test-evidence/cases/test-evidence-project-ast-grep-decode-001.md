@@ -14,4 +14,4 @@ Contract:
 Proves:
 - 省略 metaVariables、空 metaVariables 与空 single 都得到空变量集合；NAME capture 文本按原值保留。
 - 非数组、非对象 match、空文件、expected source 外文件及非法 metaVariables、single、capture 被拒绝，诊断区分出失败的结构或变量。
-- scan 返回未知 ruleId 时以 unexpected rule ID 拒绝；scan 非零退出即使输出空数组，也以 scan failed 阻断快照发布。
+- 扫描层遇到未知 `ruleId` 报 `unexpected rule ID`；进程非零退出时即便输出空数组也报 `scan failed`。这两个断言检查扫描结果，不观测快照发布。

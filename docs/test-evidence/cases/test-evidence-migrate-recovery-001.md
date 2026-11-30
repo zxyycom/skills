@@ -7,7 +7,7 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- 写入失败时只恢复仍可确认属于本事务的旧字节和权限；并发产生的未知文件必须保留现场。
+- 写入失败时只恢复仍可确认为本事务所有的文件内容与平台可读的 mode 位；保留并发写入的外来文件。
 
 Proves:
-- 测试在清理 `access-control` 旧目录的准确 `rmdir` 调用前注入外来文件；迁移拒绝后旧 Case 与索引恢复其原始字节和权限，新增 cases 目录移除，且外来文件保持不变。
+- 在移除旧目录 `access-control` 前插入外来文件。迁移中止后，旧 Case 和索引的字节、mode 与迁移前相同，新建的 `cases` 目录已撤回，外来文件仍在。POSIX 夹具使用 `0640`；Windows 比对文件系统实际返回的 mode，不验证 ACL。

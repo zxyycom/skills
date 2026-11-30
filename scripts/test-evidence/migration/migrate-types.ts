@@ -26,8 +26,8 @@ export type ConvertedCase = Readonly<{
 
 export type SourceFile = Readonly<{
   bytes: Uint8Array;
-  dev: number;
-  ino: number;
+  dev: bigint;
+  ino: bigint;
   mode: number;
   path: string;
 }>;

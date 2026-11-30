@@ -1,4 +1,10 @@
 .githooks/* text eol=lf
+# Match the source paths and LF policy used by format:check on every checkout.
+scripts/**/*.ts text eol=lf
+scripts/**/*.js text eol=lf
+tools/**/*.ts text eol=lf
+# Report publication compares this generated index with its canonical bytes.
+docs/investigations/investigation-index.json text eol=lf
 docs/task-graph/task-graph-index.json text eol=lf
 tools/task-graph/references/runtime/package.json text eol=lf
 tools/task-graph/references/runtime/package-lock.json text eol=lf

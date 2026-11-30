@@ -14,4 +14,5 @@ Contract:
 - 实体快照须识别真实原生 target 与节点，来源指纹须覆盖原生测试 fixture，并拒绝不完整或畸形输入。
 
 Proves:
-- 私有 Cargo package 和坏消息验证节点、ignored、selector 与元数据；独立 fixture 变化更新 revision，无关 Markdown 不改变 revision；隔离子进程核对版本探测使用固定工具链参数，不证明 rustup 的实现。
+- 私有 Cargo package 和畸形消息覆盖节点、ignored、selector 与元数据。修改独立 fixture 会改变指纹，修改无关 Markdown 不改变指纹。
+- 分别观测到 `cargo +1.98.1 --version` 与 `rustc +1.98.1 -Vv`，不限定两次调用的先后。为两个子进程设置不存在的 `RUSTUP_TOOLCHAIN` 后，真实探测仍得到与基线相同的指纹。

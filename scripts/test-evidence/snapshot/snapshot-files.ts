@@ -65,32 +65,38 @@ export function posixRelative(workspaceRoot: string, filePath: string): string {
 export async function runSnapshotCommand(
   executable: string,
   args: readonly string[],
-  workspaceRoot: string
+  workspaceRoot: string,
+  environment: NodeJS.ProcessEnv = process.env
 ): Promise<CommandResult> {
   return await new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
       cwd: workspaceRoot,
-      env: { ...process.env, NO_COLOR: "1" },
+      env: { ...environment, NO_COLOR: "1" },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true
     });
-    let output = "";
+    let stdout = "";
+    let stderr = "";
     let outputBytes = 0;
     let outputExceededLimit = false;
-    const appendOutput = (chunk: string): void => {
-      if (outputExceededLimit) return;
+    const countOutput = (chunk: string): boolean => {
+      if (outputExceededLimit) return false;
       outputBytes += Buffer.byteLength(chunk);
       if (outputBytes > commandOutputByteLimit) {
         outputExceededLimit = true;
         child.kill();
-        return;
+        return false;
       }
-      output += chunk;
+      return true;
     };
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
-    child.stdout.on("data", appendOutput);
-    child.stderr.on("data", appendOutput);
+    child.stdout.on("data", (chunk: string) => {
+      if (countOutput(chunk)) stdout += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      if (countOutput(chunk)) stderr += chunk;
+    });
     child.once("error", reject);
     child.once("close", (exitCode) => {
       if (outputExceededLimit) {
@@ -99,12 +105,21 @@ export async function runSnapshotCommand(
         );
         return;
       }
-      resolve({ exitCode, output });
+      resolve({ exitCode, stdout, stderr });
     });
   });
 }
 
-export async function resolveAstGrep(workspaceRoot: string): Promise<string> {
+export function commandDiagnostic(result: CommandResult): string {
+  return (
+    [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n") ||
+    `exit ${result.exitCode}`
+  );
+}
+
+export async function requireAstGrepExecutable(
+  workspaceRoot: string
+): Promise<string> {
   // ast-grep owns this native Windows binary through its package postinstall.
   // A .cmd shim cannot preserve the multiline --inline-rules argument.
   const executable = path.join(
@@ -114,23 +129,27 @@ export async function resolveAstGrep(workspaceRoot: string): Promise<string> {
       ? ["@ast-grep", "cli", "ast-grep.exe"]
       : [".bin", "ast-grep"])
   );
-  await requireRegularProjectFile(
+  return await requireRegularProjectFile(
     workspaceRoot,
     path.relative(workspaceRoot, executable),
     "project-local ast-grep executable"
   );
-  const version = await runSnapshotCommand(
-    executable,
-    ["--version"],
-    workspaceRoot
-  );
+}
+
+export async function probeAstGrep(
+  workspaceRoot: string,
+  runCommand = runSnapshotCommand
+): Promise<{ executable: string; version: string }> {
+  const executable = await requireAstGrepExecutable(workspaceRoot);
+  const result = await runCommand(executable, ["--version"], workspaceRoot);
+  const version = result.stdout.trim();
   if (
-    version.exitCode !== 0 ||
-    version.output.trim() !== `ast-grep ${repositoryAstGrepVersion}`
+    result.exitCode !== 0 ||
+    version !== `ast-grep ${repositoryAstGrepVersion}`
   ) {
     throw snapshotFailure(
-      `project-local ast-grep must be ${repositoryAstGrepVersion}; received ${version.output.trim() || `exit ${version.exitCode}`}`
+      `project-local ast-grep must be ${repositoryAstGrepVersion}; received ${commandDiagnostic(result)}`
     );
   }
-  return executable;
+  return { executable, version };
 }

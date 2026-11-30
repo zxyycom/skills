@@ -175,7 +175,8 @@ async function readRegularCaseMember(
   relative: string
 ): Promise<ParsedMember> {
   const absolute = path.join(casesRoot, member);
-  const stat = await fs.lstat(absolute);
+  // Windows file identities can exceed Number.MAX_SAFE_INTEGER.
+  const stat = await fs.lstat(absolute, { bigint: true });
   if (stat.isSymbolicLink() || !stat.isFile()) throw new Error("invalid");
   const markdown = new TextDecoder("utf-8", { fatal: true }).decode(
     await fs.readFile(absolute)
