@@ -38,8 +38,8 @@ fn validate_command(a: &Args, seen: &HashSet<String>) -> Result<(), String> {
             validate_read(a)
         }
         "trace" => {
-            validate_trace(a)?;
-            validate_read(a)
+            validate_read(a)?;
+            validate_trace(a)
         }
         "fetch" => validate_read(a),
         "batch" => validate_batch(a),
@@ -65,6 +65,7 @@ fn command_options(a: &Args) -> &'static [&'static str] {
         "show" if a.positionals.is_empty() => SHOW_LIST,
         "trace" => &[
             "--type",
+            "--include-members",
             "--direction",
             "--depth",
             "--max-nodes",
@@ -167,8 +168,8 @@ fn validate_view(a: &Args, seen: &HashSet<String>) -> Result<(), String> {
     if seen.contains("--brief") && seen.contains("--tree") {
         return Err("--brief and --tree are mutually exclusive".into());
     }
-    if a.eagle && (a.view.is_some() || a.body) {
-        return Err("--brief, --tree and --body are Markdown-only".into());
+    if a.eagle && a.view.is_some() {
+        return Err("--brief and --tree are Markdown-only".into());
     }
     if a.body && a.query.is_none() {
         return Err("--body requires --query".into());
@@ -177,6 +178,11 @@ fn validate_view(a: &Args, seen: &HashSet<String>) -> Result<(), String> {
 }
 
 fn validate_trace(a: &Args) -> Result<(), String> {
+    if a.include_members
+        && !ExactRef::parse(&a.positionals[0]).is_ok_and(|reference| reference.member.is_none())
+    {
+        return Err("--include-members requires a whole-version anchor (RESOURCE@VERSION)".into());
+    }
     if a.direction
         .as_deref()
         .is_some_and(|s| !matches!(s, "upstream" | "downstream" | "both"))

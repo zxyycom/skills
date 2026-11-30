@@ -4,23 +4,14 @@ use crate::resource_records::projection::{Object, ProjectedRecord, ProjectedVers
 #[test]
 fn downstream_main_is_exact_while_bare_version_includes_sibling_member_users() {
     let snapshot = pack_with_separate_main_and_mask();
-    for (input, anchor, resolved, expected) in [
-        (
-            "R@v1#main",
-            "R@v1/main",
-            "R@v1/main",
-            json!(["P@v1/base-second"]),
-        ),
-        (
-            "R@v1/mask",
-            "R@v1/mask",
-            "R@v1/mask",
-            json!(["P@v1/mask-first"]),
-        ),
+    for (input, anchor, include_members, expected) in [
+        ("R@v1#main", "R@v1/main", false, json!(["P@v1/base-second"])),
+        ("R@v1/mask", "R@v1/mask", false, json!(["P@v1/mask-first"])),
+        ("R@v1", "R@v1", false, json!(["P@v1/whole"])),
         (
             "R@v1",
             "R@v1",
-            "R@v1",
+            true,
             json!(["P@v1/whole", "P@v1/mask-first", "P@v1/base-second"]),
         ),
     ] {
@@ -28,6 +19,7 @@ fn downstream_main_is_exact_while_bare_version_includes_sibling_member_users() {
             positionals: vec![input.into()],
             direction: Some("downstream".into()),
             types: vec!["member".into()],
+            include_members,
             ..Default::default()
         };
         let result = run(&args, &snapshot).unwrap();
@@ -39,7 +31,7 @@ fn downstream_main_is_exact_while_bare_version_includes_sibling_member_users() {
             .collect();
         assert_eq!(json!(users), expected, "{input}: {result}");
         assert_eq!(result["anchor"], anchor, "{input}: {result}");
-        assert_eq!(result["resolvedAnchor"], resolved, "{input}: {result}");
+        assert_eq!(result["resolvedAnchor"], anchor, "{input}: {result}");
     }
 }
 
@@ -59,6 +51,7 @@ fn pack_with_separate_main_and_mask() -> Snapshot {
                 target: MemberTarget::Alias {
                     reference: target.into(),
                     sha256: None,
+                    role: None,
                 },
             })
             .collect(),
@@ -104,6 +97,7 @@ fn record(id: &str, file: Option<Object>, members: Vec<ProjectedMember>) -> Proj
     ProjectedRecord {
         id: id.into(),
         title: None,
+        indexed_body: None,
         kind: RecordKind::Resource,
         tags: Vec::new(),
         collections: Vec::new(),

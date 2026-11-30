@@ -166,27 +166,30 @@ fn markdown_main_member_reverse_trace_excludes_sibling_users() {
     let whole = detail["references"][0]["ref"].as_str().unwrap();
     let main = detail["references"][0]["members"][0].as_str().unwrap();
     assert_eq!((whole, main), ("base@v1", "base@v1/main"));
-    let reverse = |anchor| {
-        successful_result(
-            p,
-            &[
-                "trace",
-                anchor,
-                "--direction",
-                "downstream",
-                "--type",
-                "preview-of",
-                "--type",
-                "member",
-            ],
-        )
+    let reverse = |anchor, include_members| {
+        let mut args = vec![
+            "trace",
+            anchor,
+            "--direction",
+            "downstream",
+            "--type",
+            "preview-of",
+            "--type",
+            "member",
+        ];
+        if include_members {
+            args.push("--include-members");
+        }
+        successful_result(p, &args)
     };
-    let exact = reverse(main);
+    let exact = reverse(main, false);
     assert_eq!(exact["resolvedAnchor"], main);
     assert_eq!(exact["edges"].as_array().unwrap().len(), 1, "{exact}");
     assert_eq!(exact["edges"][0]["from"], "base@v1/crop");
     assert_eq!(exact["edges"][0]["to"], main);
-    let version = reverse(whole);
+    let default_version = reverse(whole, false);
+    assert_eq!(default_version["edges"], serde_json::json!([]));
+    let version = reverse(whole, true);
     assert!(
         version["edges"]
             .as_array()

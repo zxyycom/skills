@@ -5,6 +5,7 @@ use super::*;
 pub(super) fn create_pack<'a>(
     manifest: &mut Value,
     reference: &str,
+    title: Option<&str>,
     members: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> Result<(), String> {
     let reference = ExactRef::parse(reference)?;
@@ -17,7 +18,7 @@ pub(super) fn create_pack<'a>(
     if members.is_empty() {
         return Err("Eagle INVALID_REFERENCE: empty pack".into());
     }
-    let resource = resource_mut(manifest, reference.resource, true)?;
+    let (resource, _) = definition_resource(manifest, reference.resource, title)?;
     if resource["kind"] == "collection" {
         return Err("Eagle UNSUPPORTED: collections cannot own packs".into());
     }
@@ -25,7 +26,7 @@ pub(super) fn create_pack<'a>(
         .iter()
         .find(|v| v["id"] == reference.version);
     if let Some(version) = existing {
-        if same_pack(array(version, "pack"), &members) {
+        if same_alias_only_version(version, &members) {
             return Ok(());
         }
         return Err("Eagle PRECONDITION_FAILED: existing pack or version cannot be changed".into());
@@ -43,6 +44,12 @@ fn freeze_member(manifest: &Value, id: &str, target: &str) -> Result<Value, Stri
     Ok(json!({
         "id":id, "target":storage_ref(&reference.to_string()), "sha256":required(file,"sha256")?
     }))
+}
+
+fn same_alias_only_version(version: &Value, members: &[Value]) -> bool {
+    version.get("file").is_none()
+        && array(version, "members").is_empty()
+        && same_pack(array(version, "pack"), members)
 }
 
 fn same_pack(old: &[Value], new: &[Value]) -> bool {

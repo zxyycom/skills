@@ -28,6 +28,7 @@ pub(super) struct Snapshot {
 pub(super) struct ProjectedRecord {
     pub id: String,
     pub title: Option<String>,
+    pub indexed_body: Option<String>,
     pub kind: RecordKind,
     pub tags: Vec<String>,
     pub collections: Vec<String>,
@@ -76,6 +77,7 @@ pub(super) enum MemberTarget {
     Alias {
         reference: String,
         sha256: Option<String>,
+        role: Option<String>,
     },
 }
 

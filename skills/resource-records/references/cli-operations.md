@@ -15,11 +15,11 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 
 ### Eagle 当前索引
 
-使用固定 ID 读取时，除上表的库路径和库 ID 外，还须在启动 CLI 的进程环境中设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID`，值为库维护方确认的 **Eagle 索引条目 ID**，不是库 ID 或索引修订号。未设置时，只走历史索引的兼容读取，不会自动发现固定索引，也不能据此执行旧式发布或改库。
+Eagle 的 `show`、`trace`、`fetch` 和 `batch --apply` 除库路径与库 ID 外，还须在 CLI 进程环境设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID`，值为库维护方确认的 **Eagle 固定索引条目 ID**，不是库 ID 或索引修订号。未绑定时拒绝，不会发现或回退到历史指针。
 
 固定 ID 路径读取整份当前索引，校验库身份、索引身份和完整性后才更新库外本机副本；本次查询使用同一份已校验内容。索引缺失、身份有歧义或有限重试后仍无法刷新时明确报错，保留原来的好缓存，不以旧缓存冒充本次结果。刷新对库只读，不创建或修复索引，不扫描旧候选索引。
 
-首次准备由库维护方单独处理：核对活动库、逻辑库 ID 和唯一的固定索引条目。现行普通路径的 `maintenance initialize-index` 用于检查，不负责创建或迁移固定索引；详见[显式维护](#显式维护恢复与旧归档)。
+日常加载要求索引内每条资源及集合都有[有效的正式 `title`](batch-requests.md#eagle-资源标题)。缺失或无效时报 `MIGRATION_REQUIRED` 并指出记录 ID，保留本机好副本；不以 ID、文件名或 Eagle 显示名补标题。索引准备和历史诊断交[库维护方](#显式维护恢复与旧归档)。
 
 ### Eagle 写入启用门槛
 
@@ -52,14 +52,22 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 | 任务 | 参数 |
 | --- | --- |
 | 浏览候选 | `show`，可加 `--collection ID [--descendants]`、`--kind collection` 或 `--kind resource`、重复的 `--tag TAG`、`--slot SLOT` 及 `--offset N --limit N`。多个条件取交集，多个标签必须全部精确匹配。 |
-| 按线索查找 | `show --query TEXT` 可与候选筛选组合。关键词按忽略大小写的字面子串匹配，不是模糊搜索。Markdown 可加 `--body`，额外查索引覆盖且通过筛选的源卡正文。 |
+| 按线索查找 | `show --query TEXT` 可与候选筛选组合。关键词按忽略大小写的字面子串匹配，不是模糊搜索；正文覆盖见下方适配器说明。 |
 | 核对一个候选 | `show ID` 查记录；`show 'ID@VERSION[/MEMBER]'` 查指定版本或成员（方括号内表示可选部分）。不要同时传列表、筛选或搜索参数。将查询返回的确切引用原样传给接受该粒度的命令或 YAML 字段，不手工改写分隔符，也不把整版引用当作指定主文件。 |
 
 - 结果 `records` 是候选摘要，`hits` 中的 `id`、`ref` 和 `fields` 说明具体命中；无关键词时 `fields` 为空，不支持反推命中原因。按记录 ID 排序，`offset` 默认 0、`limit` 默认 50；分页单位是记录而不是 `hits` 中的版本或成员。看 `total` 与 `truncated` 判断是否需下一页。机器结果的 `coverage` 为 `index` 或 `index-and-markdown-body`。
-- 索引搜索覆盖其投影的 ID、标题、标签、集合、用途、版本、成员以及有值的文件名。Eagle 的 `title` 与 `filename` 分别匹配；旧记录未保存标题时不会拿文件名或显示名补标题。Markdown 还匹配卡片结构中的索引字符串值，例如已登记的逻辑入口路径；`--body` 不递归搜索目录或被引用文档。Eagle 不支持正文搜索，`--body` 会拒绝；只在备注、未索引文件名或未登记 Eagle 条目里的线索不属于索引查询覆盖。不能把拒绝、工具不可用、索引过期或仅查了第一页说成“没有资源”。报告实际适配器、范围和未覆盖线索；必要时在授权内补查已知 ID 或权威来源。
+- 索引搜索覆盖其投影的 ID、标题、标签、集合、用途、版本、成员以及有值的文件名。Eagle 的 `title`（资源名）与 `filename`（原件文件名）分别匹配。
+- Eagle 用本次已校验索引的 `body` 匹配正文命中，`fields` 可同时标明 `body` 和命中的结构字段；不逐条读取原件或 Eagle 备注。加 `--body` 与默认查询等效，`coverage` 仍为 `index`。Markdown 还匹配卡片结构中的索引字符串值，例如逻辑入口路径；`--body` 另读当前源卡正文，不递归搜索目录或被引用文档。两种适配器的 `--body` 都须与 `--query` 一起使用。
+- 仅在索引未收录的字段或条目中的线索不属于索引查询覆盖。不要把拒绝、工具不可用、索引过期或仅查了第一页说成“没有资源”；报告实际适配器、范围和未覆盖线索。
 - Markdown 的 `--slot` 匹配声明该 slot 的集合；Eagle 匹配索引投影中的用途值，不表示项目选用。Markdown 的 `--brief` 与 `--tree` 是互斥的文本视图，`--json` 仍返回机器结果；树中的上下文祖先不计入分页命中。Eagle 拒绝这两个视图。
 - 取确切引用：从 `result.hits[].ref` 读取命中的引用；需要选定文件时，用 ID 查详情，从 `result.references[]` 的 `ref`（版本）和 `members[]`（成员引用字符串）选取。Markdown 仅在源卡与索引一致时提供 `references`；`freshness: unchecked` 的候选需先回读源卡。Eagle 单文件版本也可返回 `/main` 成员；照用返回值。
 - 查询 JSON 附 `adapter`、`libraryId` 和 `revision`。Markdown 详情用 `record`、`body`、`sourcePath`、`sourceRevision`、`indexedSourceRevision` 与 `freshness` 核对源卡；Eagle 详情用 `resource`、`relations` 核对库内记录。指定确切引用的详情另含 `selected`。项目正式选用另见[组织与选择](organization.md)。
+
+### Eagle 图包成员与选用
+
+- **查成员。** 索引中的一个版本可同时含 `file`（主文件）、`members`（自有成员）及 `pack`（有序冻结别名）。详情保留原件摘要和别名的 `id/target/sha256`；从 `references[].members` 选确切引用。别名指向原件，不另存副本，也不改变取件的逐字节验真。
+- **查别名目标。** 用 `trace <别名引用> --type member`。别名 ID 不与自有成员或保留的 `main` 冲突，必须锁到摘要匹配的确切原件，不能再指向别名。已有显式 `member` 边须与锁定目标相同，吻合则保留而不重复派生。存储分隔符 `#` 与 `/` 等价，但整版与 `/main` 是不同端点；端点或摘要冲突会拒绝索引或写入候选。
+- **查集合选用。** 用 `show <集合 ID>` 回读索引中的 `selections`；Eagle 不从此字段派生 `selection` 边，空追溯不能证明没有选用。
 
 ## trace：按方向追溯同一修订
 
@@ -75,6 +83,8 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 
 上表是可筛选类型，实际边取决于适配器与记录。用 `--depth`、`--max-nodes`、`--max-edges` 限定深度、节点数、边数，默认 1、100、200，均须为正整数。核对 `anchor`、`resolvedAnchor` 和 `direction`；`nodes` 是节点数，`truncated` 或 `unexpandedTerminals` 表明不能按完整图交付。
 
+两种适配器均默认只从请求的确切引用开始。整版起点不会自动加入成员；直接指向整版的 `preview-of` 仍可从整版反查。只在起点为 `ID@VERSION` 时可加 `--include-members`，把该版的成员及可用的 `/main` 一同作为起点；不展开之后到达的版本，不改变方向、类型和上限。集合或确切成员不接受此选项。
+
 边返回方向深度（`upstreamDepth` / `downstreamDepth`）和 `direct`。按 `type`、`evidence` 核对关系，按返回的 `role`、`order` 核对输入角色与顺序。Eagle 的终点边返回 `to: null` 和 `terminal: {target: ...}`，不是已登记的下一个节点。图包成员在未显式查 `member` 边时可解析到确切目标；别名不是另一份原件。
 
 ## fetch：取得一个确切文件
@@ -86,8 +96,8 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 ## 显式维护、恢复与旧归档
 
 - **Markdown 索引：** `maintenance check-index --root <工作区>` 对照源卡和派生索引，只读。经针对该索引的维护授权，执行 `maintenance rebuild-index --root <工作区> --apply`，只是从有效源卡重建派生索引；再运行检查和详情回读。不要手改索引，也不要在普通查询失败时顺便重建。找不到可用程序或索引时，可在获准范围内直接读 Markdown；明确实际读到哪些源卡，不能等同于全索引查询或媒体验真。
-- **Eagle 索引：** 库维护方可对明确绑定的目标运行 `maintenance initialize-index` 检查；没有固定 ID 时只检查历史状态。普通路径不会创建固定索引，不能用 `--apply` 升级历史索引。
-- **旧版 CLI：** 维护旧 Markdown 卡才使用项目固定的旧程序（顶层 `list`、`search`、`check`、`sync-index`）。这和现行 CLI 的 Eagle 历史索引只读兼容是两回事；旧程序成功不证明新版已登记。
+- **Eagle 索引：** 库维护方以已核对的活动库和逻辑库 ID 运行 `maintenance initialize-index`。指定固定 ID 就检查该条目，否则检查历史指针或快照。索引结构可读但标题缺失或非法时，回执给出 `untitledRecordIds`。这是只读诊断，不刷新日用副本；普通路径不能用 `--apply` 创建或升级索引。由维护方用可信源恢复标题、另行验证固定索引后，再交给日常入口。
+- **旧版 CLI：** 维护旧 Markdown 卡才使用项目固定的旧程序（顶层 `list`、`search`、`check`、`sync-index`）。这和现行 CLI 的 Eagle 显式维护是两回事；旧程序成功不证明新版已登记。
 
 ## 机器输出
 

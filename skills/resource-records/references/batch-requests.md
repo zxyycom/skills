@@ -10,14 +10,20 @@ resource-records batch --request-file edit.yaml --json
 
 请求文件使用 UTF-8，最多 1 MiB（1,048,576 字节）。此上限只针对 YAML，不限制所引用原件的大小。
 
-预检只读请求和登记原件。通过时返回 `static-passed`、库 ID、按序的一基操作编号及适用的原件路径和 SHA-256；`unchecked` 列出未查的库身份、能力、库内现状、冲突和授权。仅在适配器已启用且写入获得授权后，才按同版帮助显式绑定目标并加 `--apply`，绑定的库 ID 必须与请求一致。Markdown 绑定工作区；Eagle 绑定活动库，不以本地缓存代替库。
+预检只读请求和登记原件。通过时返回 `static-passed`、库 ID、按序的一基操作编号及适用的原件路径和 SHA-256；`unchecked` 列出未查的库身份、能力、库内现状、冲突和授权。静态预检不知道资源是否已存在，省略 `title` 时也不推断是新建还是增版。仅在适配器已启用且写入获得授权后，才按同版帮助显式绑定目标并加 `--apply`，绑定的库 ID 必须与请求一致。Markdown 绑定工作区；Eagle 绑定活动库，不以本地缓存代替库。
 
 | 适配器 | 应用范围 |
 | --- | --- |
 | Markdown | 只对已有资源卡做 `metadata-update`，且 `expected`、`set` 均只含 `tags`。可无损更新时保留无关字段、正文与用途选择，并更新派生索引。现有索引及源卡必须通过前置核对；其他操作或字段（包括 `title`）整批在首项写入前拒绝，不自动转换成手编卡。 |
 | Eagle | 固定 ID 写入默认关闭。登记、元数据（含备注）、关系编辑与冻结图包须满足[写入门槛](cli-operations.md#eagle-写入启用门槛)，并显式[绑定后台伴随插件](cli-operations.md#绑定-windows-后台伴随插件)后才能应用；静态预检不需要插件。 |
 
-能力检查在首项写入前拒绝已知不支持的操作；后续逐项检查旧值等库内前提，后项冲突不会抹掉已生效前项。Eagle 元数据写的是受管资源记录，不同步任意条目的原生标签或注释。`title` 属于资源，`filename` 来自各原件；只改标题不会改文件名或字节。对于没有旧标题的记录，不能用空串、`null` 或文件名伪装旧值。应用后用新进程回读预期变化。
+能力检查在首项写入前拒绝已知不支持的操作；需要实际库状态的前提随后逐项检查。Eagle 元数据写的是受管资源记录，不同步条目的原生标签或注释。应用后用新进程回读预期变化。
+
+### Eagle 资源标题
+
+`title` 属于资源，不是原件的 `filename`；改名不改文件名或字节。用 `register` 或 `pack-create` **首次建立资源 ID** 时必填正式标题；对已有资源 ID 新增版本、成员或图包，可省略标题以沿用现值，若填写则必须完全相同。标题是字符串，不得为空、全为 Unicode 空白或包含 NUL；不会修剪后再存。
+
+省略标题的请求可过静态预检；应用时如果该资源 ID 尚不存在，则该项在写库副作用前以 `TITLE_REQUIRED` 拒绝，前面已生效的项仍保留。改名用 `metadata-update` 提交真实旧值和新值；旧索引缺标题时走[显式维护](cli-operations.md#显式维护恢复与旧归档)。
 
 ### 锁定登记字节
 
@@ -31,14 +37,14 @@ resource-records batch --request-file edit.yaml --json
 
 | `action` | 字段及语义 |
 | --- | --- |
-| `register` | `ref`（确切原件身份）、`source`（本地原件相对路径）；可选 `expected_sha256`（见[锁定登记字节](#锁定登记字节)）、非空 `title`、`tags`、`collections`、`uses`、`body`，均与 `ref`、`source` 同层。内容变化应另用版本。 |
+| `register` | `ref`（确切原件身份）、`source`（本地原件相对路径）；另可填 `expected_sha256`（见[锁定登记字节](#锁定登记字节)）、`title`（见[标题规则](#eagle-资源标题)）、`tags`、`collections`、`uses`、`body`，均与 `ref`、`source` 同层。内容变化应另用版本。 |
 | `metadata-update` | `id`（资源 ID，不带版本）、`expected`（要比对的旧值）、`set`（新值）。两者须显式填写同一组非空字段集，可选字段为 `title`、`tags`、`collections`、`uses`、`body`；`title` 的新旧值都必须非空。列表为无重复字符串，替换整个所填字段。备注用 `body` 字符串，不是 `annotation`。明确清空列表或备注时可用空列表或空字符串，不用 `null`。 |
 | `relation-add` | `id`（关系 ID）、`from`、`to`、`type`，可选 `role`、`order`、`terminal`、`evidence`。一般端点须是确切引用；带 `terminal: true` 时，`to` 是终点描述而非进一步可展开的引用，仅静态接受于 `input`、`reference`、`evidence`。实际输入必须给 `role` 和正整数 `order`；其他类型不填 `order`。证据填可回查的实际记录定位，不从图像相似推定输入。 |
 | `relation-update` | `id`、至少一个 `to` 或 `role`；这不是重命名、改类型、改顺序或覆盖整条关系的接口。 |
 | `relation-remove` | `id`。解除关系，不删除原件；先回读确认关系身份和影响。 |
-| `pack-create` | `ref` 为新的图包版本、`members` 为按用途排列的非空列表；每项 `{id, target}`。别名唯一且不是 `main`，目标是确切的已登记原件，不能是嵌套图包。变更成员、指向或顺序时创建新版本。 |
+| `pack-create` | `ref` 为图包版本；`title` 与 `ref` 同层（见[标题规则](#eagle-资源标题)）；`members` 为按用途排列的非空列表，每项 `{id, target}`。别名唯一且不是 `main`，目标是确切的已登记原件，不能指向别名。此入口创建仅含别名的图包；同版只有别名、顺序、确切目标和摘要完全一致时才接受重复声明，变更须创建新版本。 |
 
-`relation-add` 静态认可的类型为 `input`、`reference`、`version-parent`、`preview-of`、`member`、`selection`、`evidence`、`collection`、`parent`；这不是适配器的写能力清单。图包用 `pack-create`，项目确认用途由[用途选择](organization.md#关系与当前选择)承接，不能用标签或随意添一条关系替代。
+`relation-add` 静态认可的类型为 `input`、`reference`、`version-parent`、`preview-of`、`member`、`selection`、`evidence`、`collection`、`parent`；这不是适配器的写能力清单。图包用 `pack-create`；关系编辑不能改绑[冻结别名的锁定端点](cli-operations.md#eagle-图包成员与选用)。项目确认用途按[用途选择](organization.md#关系与当前选择)记录。
 
 ## 恢复与对账
 

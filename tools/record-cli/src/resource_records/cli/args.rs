@@ -30,6 +30,7 @@ pub(super) struct Args {
     pub offset: usize,
     pub limit: Option<usize>,
     pub types: Vec<String>,
+    pub include_members: bool,
     pub direction: Option<String>,
     pub depth: Option<usize>,
     pub nodes: Option<usize>,
@@ -47,8 +48,10 @@ pub(super) const HELP: &str = concat!(
     "  show [<id|id@version[/member]>] | [--query <text> [--body]]\n",
     "       [--collection <id> [--descendants]] [--kind <collection|resource>] [--tag <tag> ...]\n",
     "       [--slot <slot>] [--offset <n>] [--limit <n>] [--brief|--tree (Markdown)]\n",
+    "       Eagle searches indexed body by default; Markdown source body requires --body.\n",
     "  trace <id@version[/member]|collection-id> [--direction <upstream|downstream|both>]\n",
     "        [--type <type> ...] [--depth <n>] [--max-nodes <n>] [--max-edges <n>]\n",
+    "        [--include-members] Add member starts to a whole-version anchor only.\n",
     "  fetch <id@version[/member]> --cache-dir <path>\n",
     "  batch --request-file <edit.yaml> [--apply]\n",
     "  maintenance check-index (Markdown, read-only)\n",
@@ -132,6 +135,7 @@ impl Scan {
             "--json" => &mut a.json,
             "--descendants" => &mut a.descendants,
             "--body" => &mut a.body,
+            "--include-members" => &mut a.include_members,
             "--apply" => &mut a.apply,
             "--brief" => {
                 a.view = Some(ListView::Brief);

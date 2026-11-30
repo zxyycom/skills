@@ -1,4 +1,7 @@
-use super::{add_adapter, args::Args, library_path, markdown, open_eagle, resources_dir, storage};
+use super::{
+    IndexAccess, add_adapter, args::Args, library_path, markdown, open_eagle, resources_dir,
+    storage,
+};
 use serde_json::{Value, json};
 
 pub(super) fn run(a: &Args) -> Result<Value, String> {
@@ -15,7 +18,9 @@ fn index(a: &Args, action: &str) -> Result<Value, String> {
     match action {
         "check-index" => markdown::check(&path, dir),
         "rebuild-index" => storage::sync(&path, dir),
-        "initialize-index" => open_eagle(a, &path)?.initialize_current_index(a.apply),
+        "initialize-index" => {
+            open_eagle(a, &path, IndexAccess::Maintenance)?.initialize_current_index(a.apply)
+        }
         _ => Err("unsupported maintenance action".into()),
     }
 }

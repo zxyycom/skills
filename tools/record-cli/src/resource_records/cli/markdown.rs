@@ -235,6 +235,7 @@ fn project(record: &Record) -> ProjectedRecord {
         } => ProjectedRecord {
             id: id.clone(),
             title: Some(title.clone()),
+            indexed_body: None,
             kind: RecordKind::Collection,
             tags: tags.clone(),
             collections: parent.iter().cloned().collect(),
@@ -251,6 +252,7 @@ fn project(record: &Record) -> ProjectedRecord {
         } => ProjectedRecord {
             id: id.clone(),
             title: Some(title.clone()),
+            indexed_body: None,
             kind: RecordKind::Resource,
             tags: tags.clone(),
             collections: vec![collection.clone()],
@@ -274,6 +276,7 @@ fn project_version(version: &model::Version) -> ProjectedVersion {
         target: MemberTarget::Alias {
             reference: normalize_edge_ref(&graph::key(&member.target)),
             sha256: None,
+            role: None,
         },
     }));
     let sole_file =

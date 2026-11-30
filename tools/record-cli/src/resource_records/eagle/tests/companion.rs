@@ -8,7 +8,7 @@ use std::process::{Child, Command};
 
 const REGISTER: &str = "library_id: fixture
 operations:
-  - {action: register, ref: R@v1, source: unique-file-name.png, tags: [original]}
+  - {action: register, ref: R@v1, source: unique-file-name.png, title: Original, tags: [original]}
   - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [updated]}}
 ";
 

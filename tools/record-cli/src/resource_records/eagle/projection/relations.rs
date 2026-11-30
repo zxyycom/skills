@@ -62,19 +62,34 @@ fn append_members(edges: &mut Vec<Edge>, records: &[ProjectedRecord]) -> Result<
     let originals = direct_fingerprints(records);
     let by_source = stored_members(edges);
     let mut derived = Vec::new();
-    for (from, target, digest) in members {
+    for FrozenMember {
+        from,
+        target,
+        digest,
+        role,
+    } in members
+    {
         if originals.get(target).copied() != Some(digest) {
             return Err(format!(
-                "Eagle INVALID_INDEX: frozen member {from} does not match an exact original at {target}"
+                "Eagle INVALID_INDEX: frozen member {from} does not match a direct original and fingerprint at {target} (alias targets cannot be aliases)"
             ));
         }
-        if !by_source.contains(&(from.as_str(), target)) {
+        if let Some(stored) = by_source.get(from.as_str()) {
+            for to in stored {
+                if *to != Some(target) {
+                    return Err(format!(
+                        "Eagle INVALID_INDEX: frozen member {from} requires target {target}; stored member edge points to {}",
+                        to.unwrap_or("<terminal>")
+                    ));
+                }
+            }
+        } else {
             derived.push(Edge {
                 id: None,
                 from,
                 to: Some(target.into()),
                 kind: "member".into(),
-                role: None,
+                role: role.map(str::to_owned),
                 order: None,
                 evidence: None,
                 terminal: None,
@@ -85,15 +100,25 @@ fn append_members(edges: &mut Vec<Edge>, records: &[ProjectedRecord]) -> Result<
     Ok(())
 }
 
-fn stored_members(edges: &[Edge]) -> HashSet<(&str, &str)> {
-    edges
-        .iter()
-        .filter(|edge| edge.kind == "member")
-        .filter_map(|edge| edge.to.as_deref().map(|to| (edge.from.as_str(), to)))
-        .collect()
+fn stored_members(edges: &[Edge]) -> HashMap<&str, Vec<Option<&str>>> {
+    let mut by_source = HashMap::<_, Vec<_>>::new();
+    for edge in edges.iter().filter(|edge| edge.kind == "member") {
+        by_source
+            .entry(edge.from.as_str())
+            .or_default()
+            .push(edge.to.as_deref());
+    }
+    by_source
 }
 
-fn frozen_members(records: &[ProjectedRecord]) -> impl Iterator<Item = (String, &str, &str)> {
+struct FrozenMember<'a> {
+    from: String,
+    target: &'a str,
+    digest: &'a str,
+    role: Option<&'a str>,
+}
+
+fn frozen_members(records: &[ProjectedRecord]) -> impl Iterator<Item = FrozenMember<'_>> {
     records.iter().flat_map(|record| {
         record.versions.iter().flat_map(|version| {
             version
@@ -103,11 +128,13 @@ fn frozen_members(records: &[ProjectedRecord]) -> impl Iterator<Item = (String, 
                     MemberTarget::Alias {
                         reference,
                         sha256: Some(sha256),
-                    } => Some((
-                        format!("{}@{}/{}", record.id, version.id, member.id),
-                        reference.as_str(),
-                        sha256.as_str(),
-                    )),
+                        role,
+                    } => Some(FrozenMember {
+                        from: format!("{}@{}/{}", record.id, version.id, member.id),
+                        target: reference,
+                        digest: sha256,
+                        role: role.as_deref(),
+                    }),
                     _ => None,
                 })
         })

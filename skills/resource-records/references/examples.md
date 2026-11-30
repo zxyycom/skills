@@ -176,7 +176,7 @@ resource-records fetch 'demo-pack@v1/main-view' --root . --cache-dir ../cache --
 
 | 请求文件 | 验证什么 |
 | --- | --- |
-| [eagle-register-pack.yaml](../examples/eagle-register-pack.yaml) | 登记两份原件、输入关系和有序图包。 |
+| [eagle-register-pack.yaml](../examples/eagle-register-pack.yaml) | 两项原件登记、一条实际输入和一个有序图包。示例假设三个资源 ID 均为首次建立，因此三个定义各自填写 `title`。 |
 | [eagle-edit.yaml](../examples/eagle-edit.yaml) | 编辑资源字段和关系角色。 |
 | [eagle-remove-relation.yaml](../examples/eagle-remove-relation.yaml) | 按 ID 解除关系；不删除原件。 |
 
@@ -194,4 +194,4 @@ New-Item -ItemType Directory originals | Out-Null
 
 ### 这些 Eagle 示例只做预检
 
-这三个预检无需库绑定或插件。它们核对请求形状和登记字节；库内操作能力、旧值和回读须在获准的目标上另按[写入门槛及绑定说明](cli-operations.md#eagle-写入启用门槛)验证。
+这三个预检无需库绑定或插件。它们核对请求形状和登记字节，不判定目标 ID 是否已存在。对已命名 ID 追加版本不必重填标题；改名和首次建立用[各自的标题规则](batch-requests.md#eagle-资源标题)。库内能力、旧值和写后可见性须在获准目标上另验，见[写入门槛](cli-operations.md#eagle-写入启用门槛)。

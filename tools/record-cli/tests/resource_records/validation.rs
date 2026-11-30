@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn eagle_daily_commands_require_the_fixed_id_before_binding_a_transport() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path();
+    fs::write(
+        root.join("request.yaml"),
+        "library_id: fixture\noperations:\n  - {action: metadata-update, id: R, expected: {tags: []}, set: {tags: [next]}}\n",
+    )
+    .unwrap();
+    for args in [
+        vec!["show"],
+        vec!["batch", "--request-file", "request.yaml", "--apply"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_resource-records"))
+            .current_dir(root)
+            .env_remove("RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID")
+            .env_remove("RESOURCE_RECORDS_EAGLE_TRIAL_LIBRARY")
+            // Even without the early guard, companion construction refuses a missing ID
+            // before using the official transport. This fixture never contacts Eagle.
+            .env("RESOURCE_RECORDS_EAGLE_SERVICE_DIR", root.join("mailbox"))
+            .args([
+                "--json",
+                "--adapter",
+                "eagle",
+                "--library",
+                ".",
+                "--library-id",
+                "fixture",
+            ])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
+        let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(envelope["error"]["code"], "index-required", "{envelope}");
+    }
+}
+
+#[test]
 fn membership_must_reference_a_file_and_selection_stays_in_scope() {
     let d = fixture();
     let p = d.path();
@@ -268,6 +307,7 @@ fn cli_help_text_channels_and_parameter_failures() {
     assert!(help.status.success());
     let text = String::from_utf8_lossy(&help.stdout);
     assert!(text.contains("--max-nodes"));
+    assert!(text.contains("--include-members"));
     assert!(
         text.lines()
             .any(|line| { line.contains("--brief") && line.contains("--tree") })
@@ -283,6 +323,9 @@ fn cli_help_text_channels_and_parameter_failures() {
     assert!(!err.stderr.is_empty());
     for args in [
         vec!["trace", "base", "--type", "wrong"],
+        vec!["trace", "root", "--include-members"],
+        vec!["trace", "base@v1/main", "--include-members"],
+        vec!["show", "--include-members"],
         vec!["maintenance", "rebuild-index"],
         vec!["sync-index"],
         vec!["list"],

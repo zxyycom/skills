@@ -1,5 +1,5 @@
 //! Test-only compatibility harness for old pointer fixtures.
-//! Production can read historical pointers but cannot create or advance them.
+//! Production inspects historical pointers only through explicit maintenance.
 
 use super::{
     publication::{PendingPublication, SLOT_PREFIX},

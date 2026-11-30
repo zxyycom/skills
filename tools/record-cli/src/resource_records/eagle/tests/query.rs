@@ -2,13 +2,124 @@
 
 use super::*;
 
+#[test]
+fn show_matches_pinned_body_and_structured_fields_without_original_lookups() {
+    let f = Fixture::writable_fixed(json!([
+        {"id":"collection", "kind":"collection", "title":"Examples", "body":"正文独有词"},
+        {"id":"clip", "title":"Shared clue", "body":"正文独有词 Shared clue",
+            "tags":["shared clue"], "versions":[{"id":"v1","file":{
+                "ref":"clip@v1","objectId":"UNAVAILABLE","sha256":"a".repeat(64),
+                "registrationKey":"original","filename":"actual-original.mp4"
+            }}]
+        },
+        {"id":"older","title":"Older resource","versions":[{"id":"v1"}]}
+    ]));
+    let adapter = f.reopen_fixed();
+    let body = eagle_query_probe(&adapter, &["show", "--query", "正文独有词"]).unwrap();
+    assert_eq!(body["total"], 2, "{body}");
+    assert_eq!(body["coverage"], "index");
+    assert_eq!(body["freshness"], "current-index");
+    assert_eq!(
+        body["hits"],
+        json!([
+            {"id":"clip","ref":"clip@v1","fields":["body"]},
+            {"id":"collection","ref":"collection","fields":["body"]}
+        ])
+    );
+    assert_eq!(
+        eagle_query_probe(&adapter, &["show", "--query", "正文独有词", "--body"]).unwrap(),
+        body
+    );
+    let combined = show_probe(&adapter, "SHARED CLUE").unwrap();
+    assert_eq!(
+        combined["hits"],
+        json!([
+            {"id":"clip","ref":"clip@v1","fields":["body","tags","title"]}
+        ])
+    );
+    assert_eq!(
+        show_probe(&adapter, "actual-original.mp4").unwrap()["hits"],
+        json!([{"id":"clip","ref":"clip@v1","fields":["filename"]}])
+    );
+    let p = f.probe.borrow();
+    assert!(!p.gets.is_empty());
+    assert!(
+        p.gets.iter().all(|get| get["ids"] == json!(["FIXED"])),
+        "{:?}",
+        p.gets
+    );
+}
+
+#[test]
+fn corrected_version_trace_keeps_direct_lineage_separate_from_preview_member_inputs() {
+    let f = Fixture::new();
+    f.fixed(&json!({
+        "schemaVersion":1,"libraryId":"fixture",
+        "resources":[
+            {"id":"take","title":"Recorded take","versions":[{"id":"raw"},{"id":"corrected","members":[
+                {"id":"preview-1","ref":"take@corrected#preview-1","objectId":"FRAME",
+                    "sha256":"a".repeat(64),"registrationKey":"frame"}
+            ]}]},
+            {"id":"derived-preview","title":"Derived preview","versions":[{"id":"v1"}]}
+        ],
+        "relations":[
+            {"id":"correction-parent","from":"take@corrected","to":"take@raw","type":"version-parent"},
+            {"id":"correction-input","from":"take@corrected","to":"take@raw","type":"input","role":"footage","order":1},
+            {"id":"frame-input","from":"take@corrected#preview-1","to":"take@raw","type":"input","role":"footage","order":1},
+            {"id":"direct-preview","from":"derived-preview@v1","to":"take@corrected","type":"preview-of"}
+        ]
+    }));
+    let adapter = f.reopen_fixed();
+    let trace = |args: &[&str]| eagle_query_probe(&adapter, args).unwrap();
+    let ids = |result: Value| -> Vec<String> {
+        result["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|edge| edge["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        ids(trace(&["trace", "take@corrected"])),
+        ["correction-input", "correction-parent"]
+    );
+    assert_eq!(
+        ids(trace(&[
+            "trace",
+            "take@corrected",
+            "--type",
+            "version-parent"
+        ])),
+        ["correction-parent"]
+    );
+    assert_eq!(
+        ids(trace(&["trace", "take@corrected", "--include-members"])),
+        ["correction-input", "correction-parent", "frame-input"]
+    );
+    assert_eq!(
+        ids(trace(&[
+            "trace",
+            "take@corrected/preview-1",
+            "--type",
+            "input"
+        ])),
+        ["frame-input"]
+    );
+    let downstream = trace(&["trace", "take@corrected", "--direction", "downstream"]);
+    assert_eq!(ids(downstream.clone()), ["direct-preview"]);
+    assert_eq!(downstream["edges"][0]["downstreamDepth"], 1);
+    assert_eq!(downstream["edges"][0]["to"], "take@corrected");
+}
+
 fn register(reference: &str, filename: &str) -> Operation {
     serde_json::from_value(json!({"action":"register","ref":reference,"source":filename})).unwrap()
 }
 
 #[test]
 fn existing_version_without_a_member_declaration_cannot_be_extended() {
-    let f = Fixture::writable_fixed(json!([{"id":"R","versions":[{"id":"v1"}]}]));
+    let f = Fixture::writable_fixed(
+        json!([{"id":"R","title":"Owned images","versions":[{"id":"v1"}]}]),
+    );
     let mut adapter = f.reopen_fixed();
     let revision = adapter.current().unwrap().revision;
     let source = f.source();
@@ -61,7 +172,10 @@ fn member_filename_hit_is_exact_even_when_main_and_member_bytes_match() {
         ("R@v1", "unique-file-name.png", &main),
         ("R@v1/mask", "matte-only.png", &mask),
     ] {
-        let op = register(reference, filename);
+        let mut op = register(reference, filename);
+        if let Operation::Register { metadata, .. } = &mut op {
+            metadata.title = Some("Owned images".into());
+        }
         let plan = adapter.prepare(&op, Some(source)).unwrap();
         adapter.commit(&op, &plan).unwrap();
     }
@@ -100,11 +214,17 @@ fn frozen_pack_fixture() -> (Fixture, Source) {
     let mut adapter = f.reopen_fixed();
     let source = f.source();
     for reference in ["R@v1", "R@v1/mask"] {
-        let op = register(reference, "unique-file-name.png");
+        let mut op = register(reference, "unique-file-name.png");
+        if let Operation::Register { metadata, .. } = &mut op {
+            metadata.title = Some("Owned images".into());
+        }
         let plan = adapter.prepare(&op, Some(&source)).unwrap();
         adapter.commit(&op, &plan).unwrap();
     }
-    let op = pack("P@v1");
+    let mut op = pack("P@v1");
+    if let Operation::PackCreate { title, .. } = &mut op {
+        *title = Some("Frozen images".into());
+    }
     let plan = adapter.prepare(&op, None).unwrap();
     adapter.commit(&op, &plan).unwrap();
     (f, source)
@@ -124,7 +244,9 @@ fn frozen_pack_preserves_member_order_and_verifies_target_originals() {
     ]) {
         assert_eq!(member.id, expected_id);
         match &member.target {
-            MemberTarget::Alias { reference, sha256 } => {
+            MemberTarget::Alias {
+                reference, sha256, ..
+            } => {
                 assert_eq!(reference, expected_target);
                 assert_eq!(sha256.as_deref(), Some(source.sha256.as_str()));
             }
@@ -216,12 +338,12 @@ fn stored_edges_and_frozen_members_keep_an_explicit_main_endpoint() {
     let digest = "a".repeat(64);
     let manifest = json!({
         "resources": [
-            {"id":"R","versions":[{"id":"v1",
+            {"id":"R","title":"Owned images","versions":[{"id":"v1",
                 "file":{"ref":"R@v1","objectId":"ORIGINAL","sha256":digest,"registrationKey":"main"},
                 "members":[{"id":"mask","ref":"R@v1#mask","objectId":"MASK",
                     "sha256":"b".repeat(64),"registrationKey":"mask"}]
             }]},
-            {"id":"P","versions":[{"id":"v1","pack":[{"id":"frame","target":"R@v1#main","sha256":digest}]}]}
+            {"id":"P","title":"Frozen images","versions":[{"id":"v1","pack":[{"id":"frame","target":"R@v1#main","sha256":digest}]}]}
         ],
         "relations": [
             {"id":"from-main","from":"R@v1#main","to":"R@v1/mask","type":"reference"},

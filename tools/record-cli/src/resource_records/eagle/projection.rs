@@ -1,13 +1,16 @@
 //! Projection of a pinned Eagle manifest without interpreting its private paths.
 
+mod objects;
 mod relations;
 
 use super::{index::Loaded, *};
 use crate::resource_records::projection::{
-    ExactRef, MemberTarget, Object, ProjectedMember, ProjectedRecord, ProjectedVersion,
-    ReadAdapter, RecordKind, Snapshot, component,
+    MemberTarget, Object, ProjectedMember, ProjectedRecord, ProjectedVersion, ReadAdapter,
+    RecordKind, Snapshot, component,
 };
-use std::collections::{HashMap, HashSet};
+pub(super) use objects::canonical_ref;
+use objects::{Originals, frozen_alias};
+use std::collections::HashSet;
 
 impl ReadAdapter for Eagle {
     fn current(&self) -> Result<Snapshot, String> {
@@ -168,73 +171,31 @@ fn strings(value: &Value, field: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 
-pub(super) fn canonical_ref(text: &str) -> Result<String, String> {
-    let mut reference = ExactRef::parse(text)?;
-    if reference.member == Some("main") {
-        reference.member = None;
-    }
-    Ok(reference.to_string())
-}
-
-fn object(
-    value: &Value,
-    expected: &str,
-    digests: &mut HashMap<String, String>,
-) -> Result<Object, String> {
-    let (id, hash) = object_identity(value, expected)?;
-    if let Some(prior) = digests.insert(id.into(), hash.into())
-        && prior != hash
-    {
-        return Err(format!(
-            "Eagle INVALID_OBJECT: conflicting fingerprints for {id}"
-        ));
-    }
-    Ok(Object {
-        locator: id.into(),
-        sha256: hash.into(),
-        filename: optional(value, "filename")?,
-    })
-}
-
-fn object_identity<'a>(value: &'a Value, expected: &str) -> Result<(&'a str, &'a str), String> {
-    let id = required(value, "objectId")?;
-    let hash = required(value, "sha256")?;
-    required(value, "registrationKey")?;
-    if !valid_item_id(id)
-        || !valid_hash(hash)
-        || canonical_ref(required(value, "ref")?)? != expected
-        || value.get("itemId").is_some_and(|item| item != id)
-    {
-        return Err(format!(
-            "Eagle INVALID_OBJECT: invalid object identity for {expected}"
-        ));
-    }
-    Ok((id, hash))
-}
-
 fn version(
     value: &Value,
     record: &str,
     id: &str,
-    digests: &mut HashMap<String, String>,
+    originals: &mut Originals,
 ) -> Result<ProjectedVersion, String> {
     let reference = format!("{record}@{id}");
     let file = value
         .get("file")
-        .map(|f| object(f, &reference, digests))
+        .map(|f| originals.project(f, &reference))
         .transpose()?;
     let pack = field_list(value, "pack")?;
     let owned = field_list(value, "members")?;
-    if value.get("pack").is_some() && (pack.is_empty() || file.is_some() || !owned.is_empty()) {
-        return Err("Eagle INVALID_INDEX: inconsistent frozen pack".into());
+    if value.get("pack").is_some() && pack.is_empty() {
+        return Err("Eagle INVALID_INDEX: empty frozen pack".into());
     }
-    let members = if pack.is_empty() {
-        project_members(owned, |member, id| {
-            object(member, &format!("{reference}/{id}"), digests).map(MemberTarget::Object)
-        })
-    } else {
-        project_members(pack, |member, _| alias(member))
-    }?;
+    let mut ids = HashSet::new();
+    let mut members = project_members(owned, &mut ids, |member, id| {
+        originals
+            .project(member, &format!("{reference}/{id}"))
+            .map(MemberTarget::Object)
+    })?;
+    members.extend(project_members(pack, &mut ids, |member, _| {
+        frozen_alias(member)
+    })?);
     Ok(ProjectedVersion {
         id: id.into(),
         file,
@@ -243,11 +204,11 @@ fn version(
     })
 }
 
-fn project_members(
-    entries: &[Value],
+fn project_members<'a>(
+    entries: &'a [Value],
+    ids: &mut HashSet<&'a str>,
     mut target: impl FnMut(&Value, &str) -> Result<MemberTarget, String>,
 ) -> Result<Vec<ProjectedMember>, String> {
-    let mut ids = HashSet::new();
     entries
         .iter()
         .map(|member| {
@@ -263,22 +224,39 @@ fn project_members(
         .collect()
 }
 
-fn alias(member: &Value) -> Result<MemberTarget, String> {
-    let hash = required(member, "sha256")?;
-    if !valid_hash(hash) {
-        return Err("Eagle INVALID_INDEX: invalid pack fingerprint".into());
-    }
-    Ok(MemberTarget::Alias {
-        reference: ExactRef::parse(required(member, "target")?)?.to_string(),
-        sha256: Some(hash.into()),
-    })
-}
-
 pub(super) fn project_manifest(
     manifest: &Value,
     library_id: &str,
     revision: &str,
 ) -> Result<Snapshot, String> {
+    let snapshot = project_index(manifest, library_id, revision)?;
+    if let Some(record) = snapshot
+        .records
+        .iter()
+        .find(|record| record.title.is_none())
+    {
+        return Err(format!(
+            "Eagle MIGRATION_REQUIRED: missing or invalid non-empty title for {}; restore the formal title through one-time library maintenance and publish a verified fixed index",
+            record.id
+        ));
+    }
+    Ok(snapshot)
+}
+
+pub(super) fn inspect_untitled_ids(
+    loaded: &Loaded,
+    library_id: &str,
+) -> Result<Vec<String>, String> {
+    let snapshot = project_index(&loaded.manifest, library_id, &loaded.revision)?;
+    Ok(snapshot
+        .records
+        .into_iter()
+        .filter_map(|record| record.title.is_none().then_some(record.id))
+        .collect())
+}
+
+// Only the daily entry point can return a snapshot to a consumer.
+fn project_index(manifest: &Value, library_id: &str, revision: &str) -> Result<Snapshot, String> {
     let records = project_records(resources(manifest)?)?;
     let edges = relations::project(field_list(manifest, "relations")?, &records)?;
     Ok(Snapshot {
@@ -291,7 +269,7 @@ pub(super) fn project_manifest(
 
 fn project_records(values: &[Value]) -> Result<Vec<ProjectedRecord>, String> {
     let mut ids = HashSet::new();
-    let mut digests = HashMap::new();
+    let mut originals = Originals::default();
     values
         .iter()
         .map(|value| {
@@ -299,20 +277,20 @@ fn project_records(values: &[Value]) -> Result<Vec<ProjectedRecord>, String> {
             if !ids.insert(id) {
                 return Err("Eagle INVALID_INDEX: duplicate resource ID".into());
             }
-            record(value, id, &mut digests)
+            record(value, id, &mut originals)
         })
         .collect()
 }
 
-fn record(
-    value: &Value,
-    id: &str,
-    digests: &mut HashMap<String, String>,
-) -> Result<ProjectedRecord, String> {
-    let versions = project_versions(field_list(value, "versions")?, id, digests)?;
+fn record(value: &Value, id: &str, originals: &mut Originals) -> Result<ProjectedRecord, String> {
+    let versions = project_versions(field_list(value, "versions")?, id, originals)?;
     Ok(ProjectedRecord {
         id: id.into(),
-        title: optional(value, "title")?,
+        title: value["title"]
+            .as_str()
+            .filter(|title| !title.trim().is_empty() && !title.contains('\0'))
+            .map(str::to_owned),
+        indexed_body: optional(value, "body")?,
         kind: record_kind(value, versions.is_empty())?,
         tags: strings(value, "tags")?,
         collections: strings(value, "collections")?,
@@ -324,7 +302,7 @@ fn record(
 fn project_versions(
     entries: &[Value],
     id: &str,
-    digests: &mut HashMap<String, String>,
+    originals: &mut Originals,
 ) -> Result<Vec<ProjectedVersion>, String> {
     let mut ids = HashSet::new();
     entries
@@ -334,15 +312,18 @@ fn project_versions(
             if !ids.insert(version_id) {
                 return Err("Eagle INVALID_INDEX: duplicate version ID".into());
             }
-            version(entry, id, version_id, digests)
+            version(entry, id, version_id, originals)
         })
         .collect()
 }
 
 fn record_kind(value: &Value, no_versions: bool) -> Result<RecordKind, String> {
-    match value.get("kind").and_then(Value::as_str) {
-        None | Some("resource") => Ok(RecordKind::Resource),
-        Some("collection") if no_versions => Ok(RecordKind::Collection),
+    match value.get("kind") {
+        None => Ok(RecordKind::Resource),
+        Some(Value::String(kind)) if kind == "resource" => Ok(RecordKind::Resource),
+        Some(Value::String(kind)) if kind == "collection" && no_versions => {
+            Ok(RecordKind::Collection)
+        }
         _ => Err("Eagle INVALID_INDEX: invalid record kind or collection versions".into()),
     }
 }

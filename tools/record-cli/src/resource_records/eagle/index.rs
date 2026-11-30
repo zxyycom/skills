@@ -193,9 +193,13 @@ impl Eagle {
                     .into(),
             );
         }
-        self.check_path()?;
-        let anchor = self.anchor()?.ok_or(INDEX_REQUIRED)?;
-        self.load_from_anchor(&anchor)
+        #[cfg(test)]
+        if self.transport.can_publish_legacy_fixture() {
+            self.check_path()?;
+            let anchor = self.anchor()?.ok_or(INDEX_REQUIRED)?;
+            return self.load_from_anchor(&anchor);
+        }
+        Err(INDEX_REQUIRED.into())
     }
 
     fn load_from_anchor(&self, anchor: &Anchor) -> Result<Loaded, String> {
@@ -211,9 +215,14 @@ impl Eagle {
         if let Some(id) = &self.fixed_index_id {
             return self.check_fixed_revision(id, revision);
         }
-        self.checked_anchor(revision).map(|_| ())
+        #[cfg(test)]
+        if self.transport.can_publish_legacy_fixture() {
+            return self.checked_anchor(revision).map(|_| ());
+        }
+        Err(INDEX_REQUIRED.into())
     }
 
+    #[cfg(test)]
     fn checked_anchor(&self, revision: &str) -> Result<Anchor, String> {
         self.check_path()?;
         let anchor = self.anchor()?.ok_or(INDEX_REQUIRED)?;
@@ -257,4 +266,4 @@ fn require_tag(item: &Item, tag: &str, message: &str) -> Result<(), String> {
     Ok(())
 }
 
-const INDEX_REQUIRED: &str = "Eagle INDEX_REQUIRED: no current index; explicitly run maintenance initialize-index on the bound library";
+pub(super) const INDEX_REQUIRED: &str = "Eagle INDEX_REQUIRED: bind the current fixed index item ID via RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID; inspect historical data with maintenance initialize-index and complete the one-time migration";

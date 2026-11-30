@@ -231,7 +231,12 @@ impl<'a> Changes<'a> {
                 registration_fields(source, expected_sha256.as_deref())?;
                 metadata.validate()
             }
-            Operation::PackCreate { members, .. } => check_pack(members, at),
+            Operation::PackCreate { title, members, .. } => {
+                if let Some(title) = title {
+                    nonempty(title, "title")?;
+                }
+                check_pack(members, at)
+            }
             Operation::MetadataUpdate { id, expected, set } => self.metadata(id, expected, set, at),
             Operation::RelationAdd { .. } => self.relations.add(op, at),
             Operation::RelationUpdate { id, to, role } => {

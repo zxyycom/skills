@@ -185,17 +185,23 @@ fn fixed_trial_bootstrap_adds_one_seed_in_nonempty_fixture_without_using_a_point
 }
 
 #[test]
-fn unbound_candidate_can_read_legacy_but_cannot_publish_a_pointer() {
+fn unbound_candidate_can_inspect_legacy_but_cannot_use_it_as_current() {
     let f = Fixture::new();
     let mut eagle = f.reopen();
     eagle.initialize_current_index(true).unwrap();
     f.probe.borrow_mut().block_legacy_publication = true;
-    assert!(eagle.current().unwrap().records.is_empty());
+    f.probe.borrow_mut().gets.clear();
+    assert!(eagle.current().err().unwrap().contains("INDEX_REQUIRED"));
     assert!(
         eagle
             .prepare(&registration(), Some(&f.source()))
             .unwrap_err()
-            .contains("legacy pointer publication is disabled")
+            .contains("INDEX_REQUIRED")
+    );
+    assert!(f.probe.borrow().gets.is_empty());
+    assert_eq!(
+        eagle.initialize_current_index(false).unwrap()["status"],
+        "existing"
     );
     let p = f.probe.borrow();
     assert_eq!((p.adds, p.updates, p.replacements), (1, 0, 0));

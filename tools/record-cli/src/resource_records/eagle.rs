@@ -31,6 +31,11 @@ const REVISION_TAG: &str = "resource-records-revision-v1";
 const RECORD_FORMAT: &str = "resource-next-eagle-record-v1";
 const SNAPSHOT_FORMAT: &str = "resource-next-snapshot-v1";
 
+pub(super) enum IndexAccess {
+    Current,
+    Maintenance,
+}
+
 pub(super) struct Eagle {
     library: PathBuf,
     library_id: String,
@@ -59,8 +64,15 @@ struct Item {
 }
 
 impl Eagle {
-    pub(super) fn open(library: &Path, library_id: &str) -> Result<Self, String> {
+    pub(super) fn open(
+        library: &Path,
+        library_id: &str,
+        access: IndexAccess,
+    ) -> Result<Self, String> {
         let fixed = fixed_id_from_env()?;
+        if fixed.is_none() && matches!(access, IndexAccess::Current) {
+            return Err(index::INDEX_REQUIRED.into());
+        }
         let trial = index::FixedTrial::from_environment(library, library_id)?;
         let fixed_trial = trial.is_some();
         let fixed_trial_seed = (fixed_trial && fixed.is_some())

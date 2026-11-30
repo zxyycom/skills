@@ -1,6 +1,6 @@
 //! Inspect historical indexes or create one synthetic seed in the explicit trial.
 
-use super::{publication::LEGACY_WRITE_DISABLED, *};
+use super::{super::projection::inspect_untitled_ids, publication::LEGACY_WRITE_DISABLED, *};
 use std::collections::HashMap;
 
 impl Eagle {
@@ -26,8 +26,7 @@ impl Eagle {
 
     fn inspect_fixed(&self, id: &str) -> Result<Value, String> {
         let loaded = self.fixed_current(id)?;
-        self.project(&loaded)?;
-        Ok(self.initialization_receipt("existing", &loaded.revision, Some(id)))
+        self.inspection_receipt("existing", &loaded)
     }
 
     fn inspect_historical(&self) -> Result<Value, String> {
@@ -36,13 +35,8 @@ impl Eagle {
             return self.existing_index(&anchor);
         }
         if let Some(legacy) = self.legacy()? {
-            self.project(&legacy)?;
             self.check_path()?;
-            return Ok(self.initialization_receipt(
-                "read-only",
-                &legacy.revision,
-                Some(&legacy.item_id),
-            ));
+            return self.inspection_receipt("read-only", &legacy);
         }
         self.assert_empty()?;
         Ok(json!({"status":"read-only","libraryId":self.library_id}))
@@ -50,8 +44,17 @@ impl Eagle {
 
     pub(super) fn existing_index(&self, anchor: &Anchor) -> Result<Value, String> {
         let loaded = self.load_from_anchor(anchor)?;
-        self.project(&loaded)?;
-        Ok(self.initialization_receipt("existing", &loaded.revision, Some(&loaded.item_id)))
+        self.inspection_receipt("existing", &loaded)
+    }
+
+    fn inspection_receipt(&self, status: &str, loaded: &Loaded) -> Result<Value, String> {
+        let untitled = inspect_untitled_ids(loaded, &self.library_id)?;
+        let mut receipt =
+            self.initialization_receipt(status, &loaded.revision, Some(&loaded.item_id));
+        if !untitled.is_empty() {
+            receipt["untitledRecordIds"] = json!(untitled);
+        }
+        Ok(receipt)
     }
 
     pub(super) fn initialization_receipt(

@@ -1,4 +1,10 @@
-use super::{batch, eagle::Eagle, markdown_write::MarkdownWrite, model, projection::ReadAdapter};
+use super::{
+    batch,
+    eagle::{Eagle, IndexAccess},
+    markdown_write::MarkdownWrite,
+    model,
+    projection::ReadAdapter,
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -50,7 +56,7 @@ fn run(a: &Args) -> Result<Output, String> {
 fn read(a: &Args) -> Result<Output, String> {
     let path = library_path(a)?;
     if a.eagle {
-        let adapter = open_eagle(a, &path)?;
+        let adapter = open_eagle(a, &path, IndexAccess::Current)?;
         query(a, &adapter, None, &path)
     } else {
         let adapter = markdown::Markdown::open(&path, resources_dir(a), a.library_id.as_deref())?;
@@ -149,7 +155,7 @@ fn bind_batch_target(a: &Args) -> Result<batch::Target, String> {
 fn apply_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Output, String> {
     let target = bind_batch_target(a)?;
     let mut adapter: Box<dyn batch::WriteAdapter> = if a.eagle {
-        Box::new(open_eagle(a, &target.library_path)?)
+        Box::new(open_eagle(a, &target.library_path, IndexAccess::Current)?)
     } else {
         Box::new(MarkdownWrite::new(
             target.library_path.clone(),
@@ -167,7 +173,7 @@ fn apply_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Outp
     })
 }
 
-fn open_eagle(a: &Args, library: &Path) -> Result<Eagle, String> {
+fn open_eagle(a: &Args, library: &Path, access: IndexAccess) -> Result<Eagle, String> {
     let index_cache = a
         .index_cache
         .as_deref()
@@ -180,6 +186,7 @@ fn open_eagle(a: &Args, library: &Path) -> Result<Eagle, String> {
     let mut eagle = Eagle::open(
         library,
         a.library_id.as_deref().ok_or("missing Eagle library ID")?,
+        access,
     )?;
     if let Some(dir) = &index_cache {
         eagle.set_index_cache_dir(dir)?;
@@ -225,16 +232,29 @@ fn add_adapter(result: &mut Value, a: &Args) {
 }
 
 #[cfg(test)]
-pub(super) fn show_probe(adapter: &dyn ReadAdapter, query_text: &str) -> Result<Value, String> {
-    let args = Args {
-        command: "show".into(),
-        eagle: true,
-        query: Some(query_text.into()),
-        json: true,
-        ..Args::default()
-    };
-    match query(&args, adapter, None, Path::new("."))? {
+pub(super) fn query_probe(
+    adapter: &dyn ReadAdapter,
+    library_dir: &Path,
+    arguments: &[&str],
+) -> Result<Value, String> {
+    let args = args::parse_args(
+        [
+            "--adapter",
+            "eagle",
+            "--library",
+            ".",
+            "--library-id",
+            "fixture",
+            "--json",
+        ]
+        .into_iter()
+        .chain(arguments.iter().copied())
+        .map(Into::into)
+        .collect(),
+    )
+    .map_err(|error| error.message)?;
+    match query(&args, adapter, None, library_dir)? {
         Output::Json(result) => Ok(result),
-        _ => Err("expected machine show result".into()),
+        _ => Err("expected machine query result".into()),
     }
 }

@@ -4,18 +4,29 @@
 use super::*;
 use crate::resource_records::{
     batch::{self, ItemStatus, Operation, Request, Source, Target, WriteAdapter},
-    cli::show_probe,
+    cli::query_probe,
     projection::{MemberTarget, ReadAdapter},
 };
 mod companion;
 mod current;
 mod fixture;
+mod member_edges;
+mod migrated_pack;
 mod query;
 mod reconcile;
+mod titles;
 use fixture::Fixture;
 
+fn show_probe(eagle: &Eagle, query: &str) -> Result<Value, String> {
+    eagle_query_probe(eagle, &["show", &format!("--query={query}")])
+}
+
+fn eagle_query_probe(eagle: &Eagle, arguments: &[&str]) -> Result<Value, String> {
+    query_probe(eagle, &eagle.library, arguments)
+}
+
 fn registration() -> Operation {
-    serde_json::from_value(json!({"action":"register","ref":"R@v1","source":"unique-file-name.png","metadata":{"tags":["source-tag"]}})).unwrap()
+    serde_json::from_value(json!({"action":"register","ref":"R@v1","source":"unique-file-name.png","metadata":{"title":"Source image","tags":["source-tag"]}})).unwrap()
 }
 
 fn metadata(from: &str, to: &str) -> Operation {

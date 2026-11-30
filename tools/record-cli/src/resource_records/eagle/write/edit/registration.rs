@@ -1,6 +1,7 @@
 //! Registration preconditions and the candidate manifest slot; no import.
 
 use super::*;
+use crate::resource_records::batch::Metadata;
 use crate::resource_records::eagle::write::Registration;
 use crate::resource_records::eagle::{projection::files, sha, valid_hash, write::PENDING_OBJECT};
 
@@ -8,7 +9,7 @@ pub(super) fn register(
     manifest: &mut Value,
     reference: &str,
     source: (&Path, &str),
-    metadata: Value,
+    metadata: &Metadata,
 ) -> Result<Registration, String> {
     let input = ExactRef::parse(reference)?;
     if input.member == Some("main") {
@@ -35,14 +36,12 @@ pub(super) fn register(
 fn add_to_candidate(
     manifest: &mut Value,
     input: ExactRef<'_>,
-    metadata: Value,
+    metadata: &Metadata,
     registration: &Registration,
 ) -> Result<(), String> {
-    let resource_exists = resources(manifest)?
-        .iter()
-        .any(|r| r["id"] == input.resource);
-    let resource = resource_mut(manifest, input.resource, true)?;
-    bind_metadata(resource, metadata, resource_exists)?;
+    let (resource, created) =
+        definition_resource(manifest, input.resource, metadata.title.as_deref())?;
+    bind_metadata(resource, to_value(metadata)?, created)?;
     if registration.fresh {
         insert_file(resource, input, registration)?;
     }
@@ -100,12 +99,15 @@ fn new_key(manifest: &Value, reference: &str) -> Result<String, String> {
     Ok(format!("resource-next:batch:v1:{}", sha(&bytes)))
 }
 
-fn bind_metadata(resource: &mut Value, metadata: Value, exists: bool) -> Result<(), String> {
+fn bind_metadata(resource: &mut Value, metadata: Value, created: bool) -> Result<(), String> {
     if resource["kind"] == "collection" {
         return Err("Eagle UNSUPPORTED: collections cannot own originals".into());
     }
     for (field, value) in metadata.as_object().into_iter().flatten() {
-        if !exists {
+        if field == "title" {
+            continue; // Only definition_resource can bind the initial title.
+        }
+        if created {
             resource[field] = value.clone();
         } else if !compatible(value, &metadata_value(resource, field)) {
             return Err(format!(

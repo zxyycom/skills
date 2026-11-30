@@ -308,6 +308,7 @@ fn bidirectional_trace_reports_direct_edges_and_truncation_on_one_revision() {
             "version-parent",
             "--type",
             "member",
+            "--include-members",
         ],
     );
     let edges = v["edges"].as_array().unwrap();
@@ -354,6 +355,7 @@ fn bidirectional_trace_reports_direct_edges_and_truncation_on_one_revision() {
             "version-parent",
             "--type",
             "member",
+            "--include-members",
             "--max-edges",
             "1",
         ],

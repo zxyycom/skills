@@ -38,15 +38,19 @@ fn apply_edit(
         } => {
             let source =
                 source.ok_or("Eagle INVALID_SOURCE: registration has no verified source")?;
-            register(candidate, reference, source, to_value(metadata)?).map(Some)
+            register(candidate, reference, source, metadata).map(Some)
         }
         Operation::MetadataUpdate { id, expected, set } => {
             update_metadata(candidate, id, to_value(expected)?, to_value(set)?)?;
             Ok(None)
         }
-        Operation::PackCreate { reference, members } => {
+        Operation::PackCreate {
+            reference,
+            title,
+            members,
+        } => {
             let pairs = members.iter().map(|m| (m.id.as_str(), m.target.as_str()));
-            create_pack(candidate, reference, pairs)?;
+            create_pack(candidate, reference, title.as_deref(), pairs)?;
             Ok(None)
         }
         Operation::RelationAdd { .. }
@@ -61,7 +65,7 @@ fn update_metadata(
     expected: Value,
     set: Value,
 ) -> Result<(), String> {
-    let resource = resource_mut(candidate, id, false)?;
+    let resource = resource_mut(candidate, id)?;
     for (field, value) in expected.as_object().into_iter().flatten() {
         if metadata_value(resource, field) != *value {
             return Err(format!("Eagle PRECONDITION_FAILED: {id}.{field}"));
@@ -99,7 +103,7 @@ pub(super) fn set_object_id(
     object_id: &str,
 ) -> Result<(), String> {
     let reference = ExactRef::parse(text)?;
-    let resource = resource_mut(manifest, reference.resource, false)?;
+    let resource = resource_mut(manifest, reference.resource)?;
     let version = version_mut(resource, reference.version, false)?;
     let file = match reference.member {
         None | Some("main") => version.get_mut("file"),
@@ -133,23 +137,35 @@ fn find_version<'a>(manifest: &'a Value, r: ExactRef<'_>) -> Result<Option<&'a V
         }))
 }
 
-fn resource_mut<'a>(
+fn resource_mut<'a>(manifest: &'a mut Value, id: &str) -> Result<&'a mut Value, String> {
+    mutable_array(manifest, "resources")?
+        .iter_mut()
+        .find(|r| r["id"] == id)
+        .ok_or_else(|| format!("Eagle PRECONDITION_FAILED: resource not found {id}"))
+}
+
+fn definition_resource<'a>(
     manifest: &'a mut Value,
     id: &str,
-    create: bool,
-) -> Result<&'a mut Value, String> {
+    title: Option<&str>,
+) -> Result<(&'a mut Value, bool), String> {
     let records = mutable_array(manifest, "resources")?;
     if let Some(i) = records.iter().position(|r| r["id"] == id) {
-        return Ok(&mut records[i]);
+        let resource = &mut records[i];
+        if title.is_some_and(|title| resource["title"] != title) {
+            return Err(format!(
+                "Eagle PRECONDITION_FAILED: title differs for {id}; use metadata-update to rename"
+            ));
+        }
+        return Ok((resource, false));
     }
-    if !create {
-        return Err(format!(
-            "Eagle PRECONDITION_FAILED: resource not found {id}"
-        ));
-    }
-    records.push(json!({"id":id,"tags":[],"collections":[],"uses":[],"body":"","versions":[]}));
-    let i = records.len() - 1;
-    Ok(&mut records[i])
+    let title = title
+        .filter(|title| !title.trim().is_empty() && !title.contains('\0'))
+        .ok_or_else(|| format!("Eagle TITLE_REQUIRED: supply a non-empty title on the first register or pack-create for {id}"))?;
+    records.push(json!({
+        "id":id,"title":title,"tags":[],"collections":[],"uses":[],"body":"","versions":[]
+    }));
+    Ok((records.last_mut().expect("just appended"), true))
 }
 
 fn version_mut<'a>(

@@ -19,7 +19,8 @@ pub(super) fn run(
     if let Some(target) = a.positionals.first() {
         return detail::run(adapter, snapshot, target, markdown.is_some()).map(Output::Json);
     }
-    let (page, window) = search_page(a, adapter, snapshot)?;
+    let markdown_body = a.body && markdown.is_some();
+    let (page, window) = search_page(a, adapter, snapshot, markdown_body)?;
     if let (false, Some(view), Some(markdown)) = (a.json, a.view, markdown) {
         let ids: Vec<_> = page.iter().map(|item| item.record.id.as_str()).collect();
         return markdown.render_page(&ids, window, view).map(Output::Text);
@@ -27,7 +28,7 @@ pub(super) fn run(
     Ok(Output::Json(page_json(
         &page,
         window,
-        a.body,
+        markdown_body,
         markdown.is_some(),
     )))
 }
@@ -36,6 +37,7 @@ fn search_page<'a>(
     a: &Args,
     adapter: &dyn ReadAdapter,
     snapshot: &'a Snapshot,
+    markdown_body: bool,
 ) -> Result<(Vec<Candidate<'a>>, PageWindow), String> {
     let mut records: Vec<_> = snapshot.records.iter().collect();
     records.sort_by_key(|record| &record.id);
@@ -51,7 +53,7 @@ fn search_page<'a>(
         if !filters.matches(record) {
             continue;
         }
-        let hits = matching_refs(a, adapter, snapshot, record, query.as_deref())?;
+        let hits = matching_refs(adapter, snapshot, record, query.as_deref(), markdown_body)?;
         if hits.is_empty() {
             continue;
         }
@@ -63,13 +65,18 @@ fn search_page<'a>(
     Ok((page, window))
 }
 
-fn page_json(page: &[Candidate<'_>], window: PageWindow, body: bool, markdown: bool) -> Value {
+fn page_json(
+    page: &[Candidate<'_>],
+    window: PageWindow,
+    markdown_body: bool,
+    markdown: bool,
+) -> Value {
     let records: Vec<_> = page.iter().map(|item| Brief::from(item.record)).collect();
     let hits: Vec<_> = page.iter().flat_map(|item| &item.hits).collect();
     json!({
         "records":records, "hits":hits, "total":window.total, "offset":window.offset, "limit":window.limit,
         "truncated":window.total > window.offset.saturating_add(page.len()),
-        "coverage":if body {"index-and-markdown-body"} else {"index"},
+        "coverage":if markdown_body {"index-and-markdown-body"} else {"index"},
         "freshness":if markdown {"unchecked"} else {"current-index"},
     })
 }
@@ -115,11 +122,11 @@ struct Hit<'a> {
 }
 
 fn matching_refs<'a>(
-    a: &Args,
     adapter: &dyn ReadAdapter,
     snapshot: &Snapshot,
     record: &'a ProjectedRecord,
     query: Option<&str>,
+    markdown_body: bool,
 ) -> Result<Vec<Hit<'a>>, String> {
     let Some(query) = query else {
         return Ok(default_hits(record));
@@ -132,7 +139,7 @@ fn matching_refs<'a>(
             .filter(|f| !f.starts_with("record.versions["))
             .cloned(),
     );
-    if a.body
+    if markdown_body
         && adapter.detail(snapshot, &record.id)?["body"]
             .as_str()
             .is_some_and(|body| matches_query(body, query))
@@ -193,6 +200,13 @@ fn metadata_matches(record: &ProjectedRecord, query: &str) -> Vec<String> {
                 .title
                 .as_deref()
                 .is_some_and(|title| matches_query(title, query)),
+        ),
+        (
+            "body",
+            record
+                .indexed_body
+                .as_deref()
+                .is_some_and(|body| matches_query(body, query)),
         ),
         (
             "tags",

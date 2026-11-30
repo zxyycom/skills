@@ -73,6 +73,7 @@ fn resolve<'a>(
             Some(MemberTarget::Alias {
                 reference: target,
                 sha256,
+                ..
             }) => {
                 expected_digests.extend(sha256.iter());
                 reference = ExactRef::parse(target)?;

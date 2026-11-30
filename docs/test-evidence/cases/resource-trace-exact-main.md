@@ -8,8 +8,8 @@ Tags:
 - `resource-records`
 
 Contract:
-- 显式 #main 只遍历主原件，显式具名成员只遍历该成员；裸版本可以汇集版本级与成员级关系。
+- 显式 #main 只遍历主原件，显式具名成员只遍历该成员；裸版本仅在显式使用 `--include-members` 时汇集该版成员关系。
 
 Proves:
-- 对相同的主文件和兄弟成员边分别查询 #main、/mask 和裸版本，核对返回边及 anchor、resolvedAnchor。
-- 真实 Markdown CLI 用查询返回的主文件引用反查，只命中该文件的预览边；用整版引用反查能看到兄弟文件的图包成员边。
+- 对相同的主文件与兄弟成员边分别查询 #main、/mask 和裸版本，核对返回边及 anchor、resolvedAnchor，并对照显式展开。
+- 真实 Markdown CLI 用查询返回的主文件引用反查只命中该文件的预览边；裸版本默认不命中成员边，显式展开才查到兄弟文件的图包成员边。

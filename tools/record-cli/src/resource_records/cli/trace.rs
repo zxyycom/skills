@@ -13,7 +13,7 @@ pub(super) fn run(a: &Args, snapshot: &Snapshot) -> Result<Value, String> {
     } else {
         a.types.iter().map(String::as_str).collect()
     };
-    let (canonical, resolved, starts) = anchors(snapshot, anchor, &types)?;
+    let (canonical, resolved, starts) = anchors(snapshot, anchor, &types, a.include_members)?;
     let limits = Limits {
         nodes: a.nodes.unwrap_or(100),
         edges: a.edges.unwrap_or(200),
@@ -40,7 +40,12 @@ pub(super) fn run(a: &Args, snapshot: &Snapshot) -> Result<Value, String> {
     }))
 }
 
-fn anchors(snapshot: &Snapshot, input: &str, types: &[&str]) -> Result<Anchors, String> {
+fn anchors(
+    snapshot: &Snapshot,
+    input: &str,
+    types: &[&str],
+    include_members: bool,
+) -> Result<Anchors, String> {
     if !input.contains('@') {
         return collection_anchors(snapshot, input);
     }
@@ -53,7 +58,7 @@ fn anchors(snapshot: &Snapshot, input: &str, types: &[&str]) -> Result<Anchors, 
     if resolved != canonical {
         starts.push(resolved.clone());
     }
-    if reference.member.is_none() {
+    if include_members && reference.member.is_none() {
         starts.extend(member_keys(reference, version));
     }
     Ok((canonical, resolved, starts))

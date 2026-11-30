@@ -55,13 +55,16 @@ fn help_text_can_be_a_literal_search_term() {
 #[test]
 fn literal_search_matches_across_lines() {
     let d = literal_fixture();
+    let query = "line one\nline two";
+    let indexed = successful_result(d.path(), &["show", "--query", query]);
+    assert_eq!(indexed["total"], 0);
+    assert_eq!(indexed["coverage"], "index");
+    let body = successful_result(d.path(), &["show", "--body", "--query", query]);
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["coverage"], "index-and-markdown-body");
     assert_eq!(
-        run(
-            d.path(),
-            &["show", "--body", "--query", "line one\nline two"]
-        )
-        .1["result"]["total"],
-        1
+        body["hits"],
+        serde_json::json!([{"id":"-Base","ref":"-Base","fields":["body"]}])
     );
 }
 

@@ -4,12 +4,12 @@ use super::*;
 
 const REGISTER: &str = "library_id: fixture
 operations:
-  - {action: register, ref: R@v1, source: unique-file-name.png, tags: [original]}
+  - {action: register, ref: R@v1, source: unique-file-name.png, title: Original, tags: [original]}
   - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [updated]}}
 ";
 const REGISTER_ONE: &str = "library_id: fixture
 operations:
-  - {action: register, ref: R@v1, source: unique-file-name.png}
+  - {action: register, ref: R@v1, source: unique-file-name.png, title: Original}
 ";
 
 fn apply(f: &Fixture, adapter: &mut Eagle, yaml: &str) -> Value {
@@ -111,7 +111,7 @@ fn unknown_import_stops_only_its_batch_and_leaves_existing_journal_untouched() {
     f.probe.borrow_mut().fail_add_receipt = false;
     let unrelated = "library_id: fixture
 operations:
-  - {action: register, ref: S@v1, source: unique-file-name.png}
+  - {action: register, ref: S@v1, source: unique-file-name.png, title: Original}
 ";
     let read = apply(&f, &mut f.reopen_fixed(), unrelated);
     assert_eq!(read["status"], "applied", "{read}");
@@ -278,7 +278,7 @@ fn registration_commit_does_not_rebind_to_a_different_item_after_prepare() {
     let before = fs::read(&index).unwrap();
     let mut writer = f.reopen_fixed();
     let op = serde_json::from_value(json!({
-        "action":"register","ref":"R@v1","source":"unique-file-name.png"
+        "action":"register","ref":"R@v1","source":"unique-file-name.png","metadata":{"title":"Original"}
     }))
     .unwrap();
     let plan = writer.prepare(&op, Some(&f.source())).unwrap();
@@ -307,7 +307,7 @@ fn relation_edits_preserve_explicit_main_separately_from_whole_version() {
     let plan = writer.prepare(&register, Some(&source)).unwrap();
     writer.commit(&register, &plan).unwrap();
     let other: Operation = serde_json::from_value(json!({
-        "action":"register","ref":"S@v1","source":"unique-file-name.png"
+        "action":"register","ref":"S@v1","source":"unique-file-name.png","metadata":{"title":"Original"}
     }))
     .unwrap();
     let plan = writer.prepare(&other, Some(&source)).unwrap();

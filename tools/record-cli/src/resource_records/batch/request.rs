@@ -134,6 +134,12 @@ pub enum Operation {
     PackCreate {
         #[serde(rename = "ref")]
         reference: String,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        title: Option<String>,
         members: Vec<PackMember>,
     },
 }
@@ -178,14 +184,16 @@ impl Operation {
 
     fn unchecked(&self) -> Vec<&'static str> {
         let specific = match self {
-            Self::Register { .. } => "reference and object identity; registration uniqueness",
+            Self::Register { .. } => {
+                "reference and object identity; registration uniqueness; whether a new resource requires a title"
+            }
             Self::MetadataUpdate { .. } => "resource existence and expected metadata values",
             Self::RelationAdd { .. } => "endpoint existence and relation constraints",
             Self::RelationUpdate { .. } | Self::RelationRemove { .. } => {
                 "relation existence, current facts, and constraints"
             }
             Self::PackCreate { .. } => {
-                "target files, their fingerprints, and pack version availability"
+                "target files and fingerprints; pack version availability; whether a new resource requires a title"
             }
         };
         vec![
