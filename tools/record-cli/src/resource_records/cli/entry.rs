@@ -24,7 +24,7 @@ fn fail(command: &str, message: &str, status: i32) -> Value {
         )
     } else {
         let recovery = match command {
-            "batch" => "检查请求、绑定与原恢复目录中的回读证据；不要换目录重试",
+            "batch" => "检查请求与绑定，查询库的当前状态；不要盲目重放",
             "fetch" => "核对确切版本、原件和缓存；不会覆盖已有副本",
             _ => "核对目标和索引；不要用查询错误推断库已修改",
         };
@@ -97,14 +97,11 @@ fn execute(a: super::args::Args) -> i32 {
 
 fn output_recovery(a: &super::args::Args) -> Option<&'static str> {
     match (a.command.as_str(), a.apply) {
-        ("maintenance", true) if a.reconcile.is_some() => Some(
-            "local reconciliation may have been recorded; inspect the same journal, do not replay the batch",
-        ),
         ("maintenance", true) => {
             Some("index may have been committed or unchanged; use maintenance to check")
         }
         ("batch", true) => Some(
-            "batch may have changed the library; inspect the original recovery directory before retry",
+            "batch may have changed the library; check current library state before retry; do not replay blindly",
         ),
         _ => None,
     }
@@ -117,7 +114,7 @@ fn encode_result(command: &str, result: Value, ok: bool) -> String {
         envelope["error"] = json!({
             "code":"batch-stopped",
             "message":"batch stopped; consult per-operation observations",
-            "recovery":"保留原请求和恢复目录；先按回读事实对账"
+            "recovery":"按需保留原请求和逐项结果；先查库核实，不要盲目重放"
         });
     }
     envelope.to_string()

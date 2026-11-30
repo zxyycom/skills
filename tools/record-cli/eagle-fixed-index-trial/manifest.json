@@ -1,0 +1,15 @@
+{
+  "id": "ZRRXFIXED24WK",
+  "version": "0.0.1",
+  "name": "固定索引单次替换试验",
+  "platform": "win",
+  "logo": "/logo.png",
+  "devTools": false,
+  "main": {
+    "url": "index.html",
+    "width": 760,
+    "height": 450,
+    "multiple": false,
+    "runAfterInstall": false
+  }
+}

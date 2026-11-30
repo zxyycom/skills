@@ -150,3 +150,49 @@ fn deep_valid_version_chain_has_bounded_trace_without_stack_overflow() {
     assert_eq!(v["result"]["edges"].as_array().unwrap().len(), 1);
     assert_eq!(v["result"]["truncated"], true);
 }
+
+#[test]
+fn markdown_main_member_reverse_trace_excludes_sibling_users() {
+    let d = fixture();
+    let p = d.path();
+    let card = p.join("resources/records/base.md");
+    let contents = fs::read_to_string(&card)
+        .unwrap()
+        .replace("original", "main");
+    fs::write(card, contents).unwrap();
+    successful_result(p, &["maintenance", "rebuild-index", "--apply"]);
+
+    let detail = successful_result(p, &["show", "base"]);
+    let whole = detail["references"][0]["ref"].as_str().unwrap();
+    let main = detail["references"][0]["members"][0].as_str().unwrap();
+    assert_eq!((whole, main), ("base@v1", "base@v1/main"));
+    let reverse = |anchor| {
+        successful_result(
+            p,
+            &[
+                "trace",
+                anchor,
+                "--direction",
+                "downstream",
+                "--type",
+                "preview-of",
+                "--type",
+                "member",
+            ],
+        )
+    };
+    let exact = reverse(main);
+    assert_eq!(exact["resolvedAnchor"], main);
+    assert_eq!(exact["edges"].as_array().unwrap().len(), 1, "{exact}");
+    assert_eq!(exact["edges"][0]["from"], "base@v1/crop");
+    assert_eq!(exact["edges"][0]["to"], main);
+    let version = reverse(whole);
+    assert!(
+        version["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|edge| { edge["from"] == "pack@v1/frame" && edge["to"] == "base@v1/crop" }),
+        "{version}"
+    );
+}

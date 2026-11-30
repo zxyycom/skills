@@ -1,4 +1,4 @@
-use super::{Args, RECONCILE_BATCH, is_command, reconcile};
+use super::{Args, is_command};
 use crate::resource_records::projection::{ExactRef, component};
 use std::collections::HashSet;
 
@@ -71,14 +71,7 @@ fn command_options(a: &Args) -> &'static [&'static str] {
             "--max-edges",
         ],
         "fetch" => &["--cache-dir"],
-        "batch" => &["--request-file", "--apply", "--recovery-dir"],
-        "maintenance"
-            if a.positionals
-                .first()
-                .is_some_and(|action| action == RECONCILE_BATCH) =>
-        {
-            reconcile::OPTIONS
-        }
+        "batch" => &["--request-file", "--apply"],
         "maintenance" => &["--apply"],
         _ => &[],
     }
@@ -134,14 +127,9 @@ fn validate_batch(a: &Args) -> Result<(), String> {
     if !a.positionals.is_empty() || a.request.is_none() {
         return Err("batch requires --request-file and no positional arguments".into());
     }
-    if !a.apply && a.recovery.is_some() {
-        return Err("--recovery-dir requires --apply".into());
-    }
-    let bound = a.library_id.is_some() && a.recovery.is_some() && explicit_target(a);
+    let bound = a.library_id.is_some() && explicit_target(a);
     if a.apply && !bound {
-        return Err(
-            "batch --apply requires explicit target, --library-id and --recovery-dir".into(),
-        );
+        return Err("batch --apply requires explicit target and --library-id".into());
     }
     Ok(())
 }
@@ -153,16 +141,7 @@ fn validate_maintenance(a: &Args) -> Result<(), String> {
     match (action.as_str(), a.eagle, a.apply) {
         ("check-index", false, false) | ("initialize-index", true, _) => Ok(()),
         ("rebuild-index", false, true) if explicit_target(a) => Ok(()),
-        (RECONCILE_BATCH, _, _) => validate_reconcile_binding(a),
         _ => Err("maintenance action or target is not supported; see --help".into()),
-    }
-}
-
-fn validate_reconcile_binding(a: &Args) -> Result<(), String> {
-    if a.eagle && a.recovery.is_some() {
-        Ok(())
-    } else {
-        Err("reconcile-batch requires --adapter eagle and --recovery-dir".into())
     }
 }
 

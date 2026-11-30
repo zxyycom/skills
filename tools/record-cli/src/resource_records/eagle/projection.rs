@@ -61,7 +61,7 @@ impl ReadAdapter for Eagle {
             return Err("Eagle INVALID_OBJECT: locator not bound by this snapshot".into());
         }
         Ok(Box::new(
-            self.verified_object(&object.locator, &object.sha256)?,
+            self.open_bound_object(&object.locator, &object.sha256)?,
         ))
     }
 
@@ -238,6 +238,7 @@ fn version(
     Ok(ProjectedVersion {
         id: id.into(),
         file,
+        primary_member_id: None,
         members,
     })
 }
@@ -268,7 +269,7 @@ fn alias(member: &Value) -> Result<MemberTarget, String> {
         return Err("Eagle INVALID_INDEX: invalid pack fingerprint".into());
     }
     Ok(MemberTarget::Alias {
-        reference: canonical_ref(required(member, "target")?)?,
+        reference: ExactRef::parse(required(member, "target")?)?.to_string(),
         sha256: Some(hash.into()),
     })
 }

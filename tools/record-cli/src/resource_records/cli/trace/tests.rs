@@ -8,7 +8,7 @@ fn downstream_main_is_exact_while_bare_version_includes_sibling_member_users() {
         (
             "R@v1#main",
             "R@v1/main",
-            "R@v1",
+            "R@v1/main",
             json!(["P@v1/base-second"]),
         ),
         (
@@ -21,7 +21,7 @@ fn downstream_main_is_exact_while_bare_version_includes_sibling_member_users() {
             "R@v1",
             "R@v1",
             "R@v1",
-            json!(["P@v1/base-second", "P@v1/mask-first"]),
+            json!(["P@v1/whole", "P@v1/mask-first", "P@v1/base-second"]),
         ),
     ] {
         let args = Args {
@@ -44,7 +44,11 @@ fn downstream_main_is_exact_while_bare_version_includes_sibling_member_users() {
 }
 
 fn pack_with_separate_main_and_mask() -> Snapshot {
-    let aliases = [("mask-first", "R@v1/mask"), ("base-second", "R@v1")];
+    let aliases = [
+        ("mask-first", "R@v1/mask"),
+        ("base-second", "R@v1/main"),
+        ("whole", "R@v1"),
+    ];
     let pack = record(
         "P",
         None,
@@ -107,6 +111,7 @@ fn record(id: &str, file: Option<Object>, members: Vec<ProjectedMember>) -> Proj
         versions: vec![ProjectedVersion {
             id: "v1".into(),
             file,
+            primary_member_id: None,
             members,
         }],
     }

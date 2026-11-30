@@ -26,6 +26,7 @@ pub(super) fn register(
         source: source.into(),
         filename: filename.into(),
         fresh: existing.is_none(),
+        reuse: None,
     };
     add_to_candidate(manifest, input, metadata, &registration)?;
     Ok(registration)

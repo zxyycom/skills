@@ -1,13 +1,14 @@
 use crate::{
-    resource_records::projection::{ExactRef, MemberTarget, Object, ReadAdapter, Snapshot},
+    resource_records::{
+        byte_copy::digest_copy,
+        projection::{ExactRef, MemberTarget, Object, ProjectedVersion, ReadAdapter, Snapshot},
+    },
     source::{self, RelativePath},
 };
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
-    fs,
-    io::{self, Read, Write},
+    fs, io,
     path::{Component, Path, PathBuf},
 };
 
@@ -65,9 +66,14 @@ fn resolve<'a>(
         adapter.verify_fetch(snapshot, reference.resource)?;
         let (version, member) = reference.locate(snapshot)?;
         match member.map(|m| &m.target) {
-            None => break version.file.as_ref().ok_or("no single-file original: select an exact member of a multi-file version or pack; logical entries cannot be fetched")?,
+            None => {
+                break version_original(version, reference.member, !expected_digests.is_empty())?;
+            }
             Some(MemberTarget::Object(object)) => break object,
-            Some(MemberTarget::Alias { reference: target, sha256 }) => {
+            Some(MemberTarget::Alias {
+                reference: target,
+                sha256,
+            }) => {
                 expected_digests.extend(sha256.iter());
                 reference = ExactRef::parse(target)?;
             }
@@ -75,6 +81,20 @@ fn resolve<'a>(
     };
     validate_object(object, &expected_digests)?;
     Ok(object)
+}
+
+fn version_original<'a>(
+    version: &'a ProjectedVersion,
+    member: Option<&str>,
+    pinned_original: bool,
+) -> Result<&'a Object, String> {
+    // Older Eagle packs pinned their primary file by version and digest.
+    let file = if member.is_some() || pinned_original {
+        version.file.as_ref()
+    } else {
+        version.single_file()
+    };
+    file.ok_or("no single-file original: select an exact member of a multi-file version or pack; logical entries cannot be fetched".into())
 }
 
 fn validate_object(object: &Object, expected_digests: &[&String]) -> Result<(), String> {
@@ -159,22 +179,6 @@ fn populate(
     }
 }
 
-fn digest_copy(reader: &mut dyn Read, writer: &mut dyn Write) -> io::Result<String> {
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 16 * 1024];
-    loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => return Ok(format!("{:x}", digest.finalize())),
-            Ok(n) => {
-                digest.update(&buffer[..n]);
-                writer.write_all(&buffer[..n])?;
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        }
-    }
-}
-
 pub(super) fn local_path(path: &Path) -> Result<PathBuf, String> {
     let path = std::path::absolute(path).map_err(|e| e.to_string())?;
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -246,4 +250,72 @@ fn under(candidate: &Path, boundary: &Path) -> bool {
     }
     #[cfg(not(windows))]
     candidate.starts_with(boundary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, io::Read, rc::Rc};
+
+    #[derive(Default)]
+    struct Original {
+        opens: Cell<usize>,
+        bytes_read: Rc<Cell<usize>>,
+    }
+
+    impl ReadAdapter for Original {
+        fn current(&self) -> Result<Snapshot, String> {
+            unreachable!("cache test supplies its snapshot")
+        }
+
+        fn detail(&self, _: &Snapshot, _: &str) -> Result<Value, String> {
+            unreachable!("object caching does not read record detail")
+        }
+
+        fn open_object(&self, _: &Snapshot, _: &Object) -> Result<Box<dyn Read>, String> {
+            self.opens.set(self.opens.get() + 1);
+            Ok(Box::new(CountingRead {
+                source: b"abc",
+                bytes_read: self.bytes_read.clone(),
+            }))
+        }
+    }
+
+    struct CountingRead {
+        source: &'static [u8],
+        bytes_read: Rc<Cell<usize>>,
+    }
+
+    impl Read for CountingRead {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.source.read(buffer)?;
+            self.bytes_read.set(self.bytes_read.get() + count);
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn cold_cache_reads_once_and_warm_cache_does_not_open_the_original() {
+        let adapter = Original::default();
+        let snapshot = Snapshot {
+            library_id: "fixture".into(),
+            revision: "fixture-revision".into(),
+            records: vec![],
+            edges: vec![],
+        };
+        let object = Object {
+            locator: "fixture-original".into(),
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
+            filename: None,
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let cache = fixture.path().join("cache");
+        let library = fixture.path().join("library");
+        let (path, hit) = cache_object(&adapter, &snapshot, &object, &cache, &library).unwrap();
+        assert!(!hit);
+        assert_eq!(fs::read(path).unwrap(), b"abc");
+        let (_, hit) = cache_object(&adapter, &snapshot, &object, &cache, &library).unwrap();
+        assert!(hit);
+        assert_eq!((adapter.opens.get(), adapter.bytes_read.get()), (1, 3));
+    }
 }

@@ -114,9 +114,9 @@ fn target_value(manifest: &Value, edge: &Value, target: &str) -> Result<String, 
 
 fn check_existing(existing: &Value, candidate: &Value) -> Result<(), String> {
     let mut observed = existing.clone();
-    observed["from"] = json!(storage_ref(&canonical_ref(required(existing, "from")?)?));
+    observed["from"] = json!(relation_ref(required(existing, "from")?)?);
     if observed["terminal"] != true {
-        observed["to"] = json!(storage_ref(&canonical_ref(required(existing, "to")?)?));
+        observed["to"] = json!(relation_ref(required(existing, "to")?)?);
     }
     if observed == *candidate {
         return Ok(());
@@ -142,12 +142,12 @@ fn check_input_slot(relations: &[Value], edge: &Value) -> Result<(), String> {
 }
 
 fn require_free_order(relations: &[Value], from: &str, order: u64) -> Result<(), String> {
-    let from = canonical_ref(from)?;
+    let from = relation_ref(from)?;
     for existing in relations
         .iter()
         .filter(|e| e["type"] == "input" && e["order"].as_u64() == Some(order))
     {
-        if canonical_ref(required(existing, "from")?)? == from {
+        if relation_ref(required(existing, "from")?)? == from {
             return Err("Eagle PRECONDITION_FAILED: input order already in use".into());
         }
     }
@@ -155,15 +155,16 @@ fn require_free_order(relations: &[Value], from: &str, order: u64) -> Result<(),
 }
 
 fn checked_ref(manifest: &Value, text: &str) -> Result<String, String> {
-    let mut reference = ExactRef::parse(text)?;
+    let reference = ExactRef::parse(text)?;
     let v = version(manifest, &reference)?;
     if let Some(member) = reference.member {
         check_member(manifest, v, member, text)?;
-        if member == "main" {
-            reference.member = None;
-        }
     }
     Ok(storage_ref(&reference.to_string()))
+}
+
+fn relation_ref(text: &str) -> Result<String, String> {
+    ExactRef::parse(text).map(|reference| storage_ref(&reference.to_string()))
 }
 
 fn check_member(manifest: &Value, version: &Value, member: &str, text: &str) -> Result<(), String> {

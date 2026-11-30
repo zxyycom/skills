@@ -21,6 +21,7 @@ pub(super) enum Tool {
     AppInfo,
     Get,
     Add,
+    #[cfg(test)]
     Update,
 }
 
@@ -30,12 +31,48 @@ impl Tool {
             Self::AppInfo => "get_app_info",
             Self::Get => "item_get",
             Self::Add => "item_add",
+            #[cfg(test)]
             Self::Update => "item_update",
         }
     }
 }
 
+// This is an adapter hook for the Plugin SDK, not an HTTP tool.
+// Rejected means the invocation has finished with an explicit failure.
+#[derive(PartialEq, Eq)]
+pub(super) enum Replacement {
+    Rejected,
+    NotInvoked,
+    Unconfirmed,
+}
+
+pub(super) struct IndexReplacement<'a> {
+    pub(super) library: &'a Path,
+    pub(super) id: &'a str,
+    pub(super) prior: &'a str,
+    pub(super) next: &'a str,
+    pub(super) seed: Option<&'a str>,
+    pub(super) source: &'a Path,
+}
+
 pub(super) trait Transport {
+    #[cfg(test)]
+    fn can_publish_legacy_fixture(&self) -> bool {
+        false
+    }
+
+    fn can_replace_index(&self) -> bool {
+        false
+    }
+
+    fn probe_index_writer(&self, _prior: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn replace_index(&self, _request: IndexReplacement<'_>) -> Replacement {
+        Replacement::Unconfirmed
+    }
+
     fn call(&self, tool: Tool, params: Value) -> Result<Value, String>;
 }
 
@@ -259,6 +296,7 @@ impl Eagle {
         self.write_item(Tool::Add, item, "itemId")
     }
 
+    #[cfg(test)]
     pub(super) fn update_item(&self, item: Value) -> Result<(), String> {
         let expected = item["id"].clone();
         let actual = self.write_item(Tool::Update, item, "id")?;

@@ -12,15 +12,92 @@ pub(super) struct Plugin {
     pub(super) gets: Vec<Value>,
     pub(super) adds: usize,
     pub(super) updates: usize,
+    pub(super) replacements: usize,
+    pub(super) block_legacy_publication: bool,
+    pub(super) replacement: Option<ReplaceFixture>,
     pub(super) fail_add_receipt: bool,
     pub(super) fail_before_add: bool,
     pub(super) lose_update_before_save: bool,
     pub(super) lose_update_receipt_after_save: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ReplaceFixture {
+    SaveWithoutReceipt,
+    SaveWithTrailingNewline,
+    SaveWithDifferentObject,
+    RejectMissingSource,
+    RejectAfterDamage,
+    Unconfirmed,
+}
+
 struct Fake(Probe);
 
 impl Transport for Fake {
+    fn can_publish_legacy_fixture(&self) -> bool {
+        !self.0.borrow().block_legacy_publication
+    }
+
+    fn can_replace_index(&self) -> bool {
+        self.0.borrow().replacement.is_some()
+    }
+
+    fn replace_index(&self, request: http::IndexReplacement<'_>) -> http::Replacement {
+        let http::IndexReplacement {
+            library,
+            id,
+            prior,
+            source,
+            ..
+        } = request;
+        let mut p = self.0.borrow_mut();
+        p.replacements += 1;
+        assert!(same_path(
+            library,
+            &canonical(&p.path, "fixture library").unwrap()
+        ));
+        assert!(!within(
+            &canonical(source, "staged source").unwrap(),
+            library
+        ));
+        let path = PathBuf::from(
+            p.items.iter().find(|item| item["id"] == id).unwrap()["filePath"]
+                .as_str()
+                .unwrap(),
+        );
+        assert_eq!(sha(&fs::read(&path).unwrap()), prior);
+        // Writes are confined to this test-owned TempDir, never an Eagle library.
+        match p.replacement.unwrap() {
+            ReplaceFixture::SaveWithoutReceipt => {
+                fs::copy(source, path).unwrap();
+                http::Replacement::Unconfirmed
+            }
+            ReplaceFixture::SaveWithTrailingNewline => {
+                let mut bytes = fs::read(source).unwrap();
+                bytes.push(b'\n');
+                fs::write(path, bytes).unwrap();
+                http::Replacement::Unconfirmed
+            }
+            ReplaceFixture::SaveWithDifferentObject => {
+                save_with_different_object(&mut p, source, &path);
+                http::Replacement::Unconfirmed
+            }
+            ReplaceFixture::RejectMissingSource => {
+                let missing = source.with_file_name("missing-fixture.json");
+                assert_eq!(
+                    fs::read(missing).unwrap_err().kind(),
+                    io::ErrorKind::NotFound
+                );
+                http::Replacement::Rejected
+            }
+            ReplaceFixture::RejectAfterDamage => {
+                fs::write(path, b"damaged index").unwrap();
+                http::Replacement::Rejected
+            }
+            ReplaceFixture::Unconfirmed => http::Replacement::Unconfirmed,
+        }
+    }
+
     fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
         let mut p = self.0.borrow_mut();
         match tool {
@@ -91,6 +168,37 @@ impl Transport for Fake {
     }
 }
 
+fn save_with_different_object(p: &mut Plugin, source: &Path, target: &Path) {
+    let envelope: Value = serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
+    let mut payload = envelope["payload"].clone();
+    let file = &mut payload["manifest"]["resources"][0]["versions"][0]["file"];
+    let original_id = file["objectId"].as_str().unwrap();
+    let mut substitute = p
+        .items
+        .iter()
+        .find(|item| item["id"] == original_id)
+        .unwrap()
+        .clone();
+    let original = substitute["filePath"].as_str().unwrap();
+    let copied = target.with_file_name("SUBSTITUTE.media");
+    fs::copy(original, &copied).unwrap();
+    substitute["id"] = json!("SUBSTITUTE");
+    substitute["filePath"] = json!(copied);
+    substitute["thumbnailPath"] = json!(copied);
+    p.items.push(substitute);
+    file["objectId"] = json!("SUBSTITUTE");
+    file["itemId"] = json!("SUBSTITUTE");
+    let raw = payload.to_string();
+    let hash = sha(raw.as_bytes());
+    fs::write(
+        target,
+        format!(
+            r#"{{"format":"resource-records-fixed-index-v1","sha256":"{hash}","payload":{raw}}}"#
+        ),
+    )
+    .unwrap();
+}
+
 pub(super) struct Fixture {
     pub(super) tmp: tempfile::TempDir,
     pub(super) probe: Probe,
@@ -119,6 +227,24 @@ impl Fixture {
         let mut eagle =
             Eagle::with_transport(&target, library_id, Box::new(Fake(self.probe.clone()))).unwrap();
         eagle.fixture_cache_home = Some(self.tmp.path().join("stable-cache"));
+        eagle
+    }
+
+    pub(super) fn fixed(&self, manifest: &Value) -> PathBuf {
+        let mut p = self.probe.borrow_mut();
+        let path = p.path.join("index.json");
+        let payload = json!({"itemId":"FIXED","parent":null,"manifest":manifest}).to_string();
+        let hash = sha(payload.as_bytes());
+        fs::write(&path, format!(r#"{{"format":"resource-records-fixed-index-v1","sha256":"{hash}","payload":{payload}}}"#)).unwrap();
+        p.items.push(
+            json!({"id":"FIXED","tags":[],"filePath":path,"thumbnailPath":path,"noThumbnail":true}),
+        );
+        path
+    }
+
+    pub(super) fn reopen_fixed(&self) -> Eagle {
+        let mut eagle = self.reopen();
+        eagle.fixed_index_id = Some("FIXED".into());
         eagle
     }
 

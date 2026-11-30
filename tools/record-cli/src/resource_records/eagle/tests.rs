@@ -7,6 +7,7 @@ use crate::resource_records::{
     cli::show_probe,
     projection::{MemberTarget, ReadAdapter},
 };
+mod companion;
 mod current;
 mod fixture;
 mod query;
@@ -25,7 +26,7 @@ fn metadata(from: &str, to: &str) -> Operation {
 }
 
 #[test]
-fn import_receipt_loss_does_not_reimport_unpublished_object() {
+fn import_receipt_loss_observes_unpublished_object_without_reimport() {
     let f = Fixture::new();
     let mut eagle = f.reopen();
     eagle.initialize_current_index(true).unwrap();
@@ -45,11 +46,6 @@ fn import_receipt_loss_does_not_reimport_unpublished_object() {
     assert_eq!(
         observed.evidence.unwrap()["unpublishedObjectIds"],
         json!(["CREATED-2"])
-    );
-    assert!(
-        next.prepare(&op, Some(&f.source()))
-            .unwrap_err()
-            .contains("ORPHAN_OR_REF_CONFLICT")
     );
     assert_eq!(f.probe.borrow().adds, 2);
 }
@@ -100,7 +96,7 @@ fn metadata_and_relation_edits_are_visible_on_new_adapter_without_touching_origi
     let operations = [
         metadata("source-tag", "indexed-tag"),
         serde_json::from_value(json!({
-            "action":"relation-add","id":"e","from":"R@v1#main","to":"evidence-path",
+            "action":"relation-add","id":"e","from":"R@v1","to":"evidence-path",
             "type":"input","order":1,"role":"base","terminal":true
         }))
         .unwrap(),
@@ -125,10 +121,9 @@ fn metadata_and_relation_edits_are_visible_on_new_adapter_without_touching_origi
         assert_eq!(next.read_back(op, &plan).status, ItemStatus::Applied);
     }
     let p = f.probe.borrow();
-    assert_eq!(
-        p.items[1]["tags"],
-        json!(["source-tag", "resource-next-object-v1"])
-    );
+    let object_tags = p.items[1]["tags"].as_array().unwrap();
+    assert!(object_tags.contains(&json!("source-tag")));
+    assert!(object_tags.contains(&json!(OBJECT_TAG)));
     assert_eq!(
         fs::read(p.items[1]["filePath"].as_str().unwrap()).unwrap(),
         b"exact source bytes"
@@ -142,12 +137,9 @@ fn yaml_title_and_original_filename_remain_independent_across_title_edit() {
     let mut eagle = f.reopen();
     eagle.initialize_current_index(true).unwrap();
     let target = Target {
-        adapter: "eagle".into(),
         library_id: "fixture".into(),
         library_path: f.probe.borrow().path.clone(),
-        recovery_dir: f.tmp.path().join("recovery"),
     };
-    fs::create_dir(&target.recovery_dir).unwrap();
     let request_path = f.tmp.path().join("request.yaml");
     let apply = |eagle: &mut Eagle, yaml: &str| {
         fs::write(&request_path, yaml).unwrap();

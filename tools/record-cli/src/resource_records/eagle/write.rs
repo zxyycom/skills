@@ -1,4 +1,4 @@
-//! Journal-facing mutation and reconciliations. Only commit can write to Eagle.
+//! Plan, commit, and observe Eagle mutations. Only commit writes to Eagle.
 mod edit;
 mod object;
 
@@ -20,8 +20,14 @@ struct Plan {
     library_id: String,
     revision: String,
     after: String,
+    unchanged: bool,
     operation_hash: String,
     registration: Option<Registration>,
+}
+
+pub(super) struct FixedAttempt {
+    plan: Plan,
+    next: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -33,6 +39,13 @@ struct Registration {
     source: PathBuf,
     filename: String,
     fresh: bool,
+    reuse: Option<String>,
+}
+
+impl Registration {
+    fn imports(&self) -> bool {
+        self.fresh && self.reuse.is_none()
+    }
 }
 
 struct Draft {
@@ -53,6 +66,7 @@ impl WriteAdapter for Eagle {
                         .iter()
                         .any(|known| tag.eq_ignore_ascii_case(known))
                         || super::index::reserved_slot_tag(tag)
+                        || object::is_registration_tag(tag)
                 }) =>
             {
                 Err("Eagle UNSUPPORTED: registration uses a reserved storage tag".into())
@@ -74,6 +88,7 @@ impl WriteAdapter for Eagle {
             library_id: self.library_id.clone(),
             revision: loaded.revision,
             after: digest_value(&edit.manifest)?,
+            unchanged: loaded.manifest == edit.manifest,
             operation_hash: operation_hash(operation)?,
             registration: edit.registration,
         };
@@ -81,6 +96,7 @@ impl WriteAdapter for Eagle {
     }
 
     fn commit(&mut self, operation: &Operation, value: &Value) -> Result<(), String> {
+        self.fixed_attempt = None;
         let plan = self.decode_plan(operation, value)?;
         self.capability(operation)?;
         let loaded = self.load()?;
@@ -92,7 +108,7 @@ impl WriteAdapter for Eagle {
         if loaded.manifest == draft.manifest {
             return Ok(());
         }
-        self.commit_draft(operation, &plan.revision, draft)
+        self.commit_draft(operation, plan, draft)
     }
 
     fn read_back(&mut self, operation: &Operation, value: &Value) -> Observation {
@@ -104,6 +120,32 @@ impl WriteAdapter for Eagle {
                 evidence: None,
             },
         }
+    }
+    fn observe_commit(
+        &mut self,
+        operation: &Operation,
+        value: &Value,
+        commit: &Result<(), String>,
+    ) -> Observation {
+        let mut observed = self.read_back(operation, value);
+        self.fixed_attempt = None;
+        if observed.status == ItemStatus::Unknown
+            && let Err(reason) = commit
+            && reason.starts_with("Eagle WRITE_NOT_APPLIED:")
+            && let Ok(plan) = self.decode_plan(operation, value)
+            && !plan
+                .registration
+                .as_ref()
+                .is_some_and(Registration::imports)
+            && observed
+                .evidence
+                .as_ref()
+                .is_some_and(|e| e["revision"] == plan.revision)
+        {
+            observed.status = ItemStatus::NotApplied;
+            observed.reason = Some(reason.clone());
+        }
+        observed
     }
 }
 
@@ -126,16 +168,23 @@ impl Eagle {
     }
 
     fn commit_draft(
-        &self,
+        &mut self,
         operation: &Operation,
-        revision: &str,
+        plan: Plan,
         mut draft: Draft,
     ) -> Result<(), String> {
-        if let Some(reg) = draft.registration.filter(|reg| reg.fresh) {
-            let id = self.import_object(operation, revision, &reg)?;
-            edit::set_object_id(&mut draft.manifest, &reg.reference, &id)?;
+        if let Some(reg) = draft.registration {
+            if reg.imports() {
+                let id = self.import_object(operation, &plan.revision, &reg)?;
+                edit::set_object_id(&mut draft.manifest, &reg.reference, &id)?;
+            } else if reg.reuse.is_some() {
+                self.verified_registration_source(&reg)?;
+            }
         }
-        self.publish(revision, &draft.manifest)
+        let mut offered = None;
+        let result = self.publish(&plan.revision, &draft.manifest, &mut offered);
+        self.fixed_attempt = offered.map(|next| FixedAttempt { plan, next });
+        result
     }
 
     fn make_draft(
@@ -145,37 +194,37 @@ impl Eagle {
         source: Option<(&Path, &str)>,
     ) -> Result<Draft, String> {
         self.project(loaded)?;
-        let edit = draft(&loaded.manifest, operation, source)?;
-        project_manifest(&edit.manifest, &self.library_id, &loaded.revision)?;
-        if let Some(reg) = &edit.registration {
-            self.check_registration(&loaded.manifest, operation, reg)?;
+        let mut edit = draft(&loaded.manifest, operation, source)?;
+        if let Some(reg) = &mut edit.registration {
+            self.bind_registration(&loaded.manifest, operation, reg)?;
+            if let Some(id) = &reg.reuse {
+                edit::set_object_id(&mut edit.manifest, &reg.reference, id)?;
+            }
         }
+        project_manifest(&edit.manifest, &self.library_id, &loaded.revision)?;
         self.verify_pack(&edit.manifest, operation)?;
         Ok(edit)
     }
 
-    fn check_registration(
+    fn bind_registration(
         &self,
         manifest: &Value,
         operation: &Operation,
-        reg: &Registration,
+        reg: &mut Registration,
     ) -> Result<(), String> {
         if !reg.fresh {
             return self.verify_registered(manifest, operation, reg).map(|_| ());
         }
-        if !self.find_objects(reg)?.is_empty() {
-            return Err(
-                "Eagle ORPHAN_OR_REF_CONFLICT: reconcile unreferenced object before registering"
-                    .into(),
-            );
-        }
+        let reuse = self.reusable_object(reg, registered_tags(operation))?;
+        let locator = reuse.as_deref().unwrap_or(PENDING_OBJECT);
         if resources(manifest)?
             .iter()
             .flat_map(files)
-            .any(|f| f["objectId"] == PENDING_OBJECT)
+            .any(|file| file["objectId"] == locator)
         {
-            return Err("Eagle INVALID_OBJECT: reserved planning locator is already in use".into());
+            return Err("Eagle OBJECT_CONFLICT: registration locator is already indexed".into());
         }
+        reg.reuse = reuse;
         Ok(())
     }
 
@@ -200,7 +249,19 @@ impl Eagle {
         if let Some(reg) = &plan.registration {
             self.observe_registration(&mut loaded.manifest, operation, reg, &mut evidence)?;
         }
-        if digest_value(&loaded.manifest)? == plan.after {
+        self.settle_observation(operation, &plan, &loaded, evidence)
+    }
+
+    fn settle_observation(
+        &self,
+        operation: &Operation,
+        plan: &Plan,
+        loaded: &Loaded,
+        evidence: Value,
+    ) -> Result<Observation, String> {
+        if self.exact_fixed_result(plan, &loaded.revision)
+            && digest_value(&loaded.manifest)? == plan.after
+        {
             self.verify_pack(&loaded.manifest, operation)?;
             self.require_current(&loaded.revision)?;
             return Ok(Observation {
@@ -210,13 +271,26 @@ impl Eagle {
             });
         }
         if loaded.revision == plan.revision {
-            return self.observe_unpublished(&plan, evidence);
+            return self.observe_unpublished(plan, evidence);
         }
         Ok(Observation {
-            status: ItemStatus::Conflict,
+            status: ItemStatus::Unknown,
             reason: Some("current revision differs from both planned states".into()),
             evidence: Some(evidence),
         })
+    }
+
+    fn exact_fixed_result(&self, plan: &Plan, revision: &str) -> bool {
+        if self.fixed_index_id.is_none() {
+            return true;
+        }
+        if plan.unchanged {
+            return revision == plan.revision;
+        }
+        // Compare the outbound envelope, including the actual object ID from Add.
+        self.fixed_attempt
+            .as_ref()
+            .is_some_and(|attempt| &attempt.plan == plan && attempt.next == revision)
     }
 
     fn observe_registration(
@@ -228,7 +302,7 @@ impl Eagle {
     ) -> Result<(), String> {
         if edit::find_file(manifest, ExactRef::parse(&reg.reference)?)?.is_some() {
             evidence["object"] = self.verify_registered(manifest, operation, reg)?;
-            if reg.fresh {
+            if reg.imports() {
                 edit::set_object_id(manifest, &reg.reference, PENDING_OBJECT)?;
             }
         }
@@ -239,11 +313,11 @@ impl Eagle {
         if let Some(staged) = self.pending_publication(&plan.revision)? {
             evidence["unpublishedIndex"] = json!(staged);
         }
-        if let Some(reg) = &plan.registration {
+        if let Some(reg) = plan.registration.as_ref().filter(|reg| reg.fresh) {
             let ids: Vec<_> = self
-                .find_objects(reg)?
+                .registration_objects(reg)?
                 .into_iter()
-                .map(|(item, _)| item.id)
+                .map(|item| item.id)
                 .collect();
             if !ids.is_empty() {
                 evidence["unpublishedObjectIds"] = json!(ids);
@@ -251,7 +325,7 @@ impl Eagle {
         }
         Ok(Observation {
             status: ItemStatus::Unknown,
-            reason: Some("old pointer does not prove no side effect; reconcile staged index/objects before retry".into()),
+            reason: Some("prior index does not prove absence of side effects; check the library before retry".into()),
             evidence: Some(evidence),
         })
     }

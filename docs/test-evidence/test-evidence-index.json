@@ -1056,37 +1056,50 @@
       "REPO-VALIDATION-SKILL-STRUCTURE-001": "sha256:5247acf37bb72e1643ca57848a5c98bc5d42125b3e9bcac12a226fb7d2f7da75",
       "RESOLVED-FIRST-PARENT-ENDPOINTS-REUSE-001": "sha256:367ffda6641e1626a673b3cc4a171ee185bd4f657b2ba52f1d79bf6d72f3b036",
       "RESOLVED-FIRST-PARENT-ENDPOINTS-VALIDATION-001": "sha256:ab7d384d0f3c4456c465331b86422278b8aff05f4d43e580085f691460e9428b",
-      "RESOURCE-BATCH-CAPABILITY-001": "sha256:b5bcf3149f9c157b7703d61a4e3eadb37cfcc2e1754713715f785c37477fb8ac",
-      "RESOURCE-BATCH-CONFIRM-LEGACY-001": "sha256:b65579dcdc87fc34e0f7ef756eee05de0545ebc4540272fe1a0a59a1233f4dde",
-      "RESOURCE-BATCH-CONFIRM-REFUSAL-001": "sha256:fab2833a0036ca466574fce9234e1ebcdad28ff1e7420d0d3efc3760f69a1809",
-      "RESOURCE-BATCH-CONFIRM-REGISTRATION-001": "sha256:6445ad3e8c4224053aa8078712d39b22ed00f9dfb15d14604fd37a8396cfcfbd",
-      "RESOURCE-BATCH-EXPECTED-DIGEST-001": "sha256:04d2764a8de4f000487aa273d165dfe91cfc1d34d0f9a9e7c4a21d933f016773",
+      "RESOURCE-BATCH-CAPABILITY-001": "sha256:ed6356d539ca69c24515902a081c78e7a56cf5ffcb2f1fbca94428f175e34762",
+      "RESOURCE-BATCH-EXPECTED-DIGEST-001": "sha256:9461996cfef5aa198ae86f4f4d1b3f5c02a79a45612a9f47090f4eebac58ba59",
       "RESOURCE-BATCH-PARTIAL-001": "sha256:767a92f8be63626108c14389f9043316167c9165684900d8f1a9cd4dffab5673",
-      "RESOURCE-BATCH-PREVIEW-001": "sha256:2e37d4f867d7b32a44944ce68c128be1e50f457dcbec323a7cf28c0f1b54ad41",
-      "RESOURCE-BATCH-RECONCILIATION-001": "sha256:dde5983351f317c7cdf12baf1c1724b1c0e680edccb9ad06e42defa62bb4b1a3",
-      "RESOURCE-BATCH-SOURCE-BOUNDARY-001": "sha256:17a2ae4e7dd85e81f93e74953d73939caaaea031980b91b2d78321094cf49ec8",
-      "RESOURCE-BATCH-STATIC-VALIDATION-001": "sha256:1f04c043ef2c37f895de89920c84ad574583b897ca8e20fd8ff3fb482c8db521",
+      "RESOURCE-BATCH-PREVIEW-001": "sha256:010ee6a4b73e43da1e1b823cd31fb9ac4603d1c6f470f7556f3ce65ac0a24930",
+      "RESOURCE-BATCH-SOURCE-BOUNDARY-001": "sha256:2b6bd7113cdb966806b150525e9695a7b59fb550d46ef4b2d7f6296882335fcf",
+      "RESOURCE-BATCH-STATIC-VALIDATION-001": "sha256:b4d83986c4da62b101f040949c31200992e3c1f811d6999629f2f67f75aafb7f",
       "RESOURCE-BATCH-TITLE-INPUT-001": "sha256:f7afc9ab13e968416a845d9cc3be17fb53d00349b11d83aeb25a294c311bad92",
       "RESOURCE-BOUNDED-TRACE-001": "sha256:f7e8a6e4ba9d45d411062de6ed75ce907ca0dc83fa92fac1d05e92dac7b5fad6",
       "RESOURCE-BRIEF-DASH-PARENT-001": "sha256:140399be5dd724a6f5f367d9470f416b0e8c2c4a3355b00fe0512c0f8e3402c6",
       "RESOURCE-BROKEN-PIPE-001": "sha256:62637d532892d29fc2f65b41fa20adbcdf3702a730368aa4247c6252e8a1053f",
       "RESOURCE-CLI-CONTRACT-001": "sha256:0c4ddc049976930351e18e9c4ebbc39e91f66fc82dac793551446a4ece52bbd0",
       "RESOURCE-DEEP-CHAIN-001": "sha256:249f3aeace7cd7be3ab4a060573a6317b9652986b64978980982fb1490b86d82",
-      "RESOURCE-EAGLE-CURRENT-HISTORY-001": "sha256:8a807b820ece8aaf70aea9abe1c18356c16e64b51cb4d728ce5de5daa68ea3fa",
+      "RESOURCE-EAGLE-COMPANION-BATCH-001": "sha256:5de99535cef1c53dca0121411077c581533d5ab53c7c89599287b9f1a2e431de",
+      "RESOURCE-EAGLE-COMPANION-GUARDS-001": "sha256:6ec02db6fde97cadb6fb2f7401f967afb4e78c929afaa1c0378630da258be067",
+      "RESOURCE-EAGLE-CURRENT-HISTORY-001": "sha256:ef36457cd9c6064893ecddbfcbd5de7669d99cf3bb0ae3f65d5309c8ce12f030",
       "RESOURCE-EAGLE-EDIT-READBACK-001": "sha256:4e85514c5539ea7273cd9a3b0449d3c4a1d00d514b53b391e5f1712c08a5cfce",
+      "RESOURCE-EAGLE-EXPLICIT-MAIN-001": "sha256:d80b398ea38a4af0e040d6d6546ba3f031e0bf8039dd4a1ec0c3c2932fa50a90",
+      "RESOURCE-EAGLE-FIXED-READBACK-001": "sha256:2d3526c7b79bc20a27a71b4c40604929e40a5d4f76bd5c3f8e340ad03b3f9b2b",
+      "RESOURCE-EAGLE-FIXED-REFRESH-001": "sha256:fd2e2e59967ed9891b8f45bdbc213b552cdbb15a07164619b9019dba03d1d887",
+      "RESOURCE-EAGLE-FIXED-REJECT-001": "sha256:4d01707002c5de6601501c2041f7f9d548dccccda956dbfc83cd0d59d694bbd8",
+      "RESOURCE-EAGLE-FIXED-TRIAL-BINDING-001": "sha256:b8a36d45196ca51fc05a0f3202263c1f7fd0d4c08efb3942c354c7b31b1df9be",
+      "RESOURCE-EAGLE-FIXED-TRIAL-SEED-001": "sha256:3bdc718dbd6b77c12220cec4a8b3a8649c49151cab6bbf589c634cef2479e27c",
+      "RESOURCE-EAGLE-FIXED-WRITE-GATE-001": "sha256:49c2d010e08b9f2f09151fbc024d0829a0248691bd207282efa8a630113a3b83",
+      "RESOURCE-EAGLE-FIXED-WRITER-LOCK-001": "sha256:6722c3fa085377f12009296c6c8c025c4905fb95b62e689872620295b1c8a261",
       "RESOURCE-EAGLE-FROZEN-PACK-001": "sha256:29cf657272f622658813f71c862ffbe22fa64cbab2fe321321e3b1809dec97ad",
       "RESOURCE-EAGLE-INITIALIZE-001": "sha256:2765e5a225ed40920687a3ad88dbcd651a99404a183f9592e96d271e31fe1779",
       "RESOURCE-EAGLE-LEGACY-MEMBERS-001": "sha256:4e3bf4ccd20dad8b0d3cd8ba08d526113348c32614ee9394c75bbc5c6820e694",
+      "RESOURCE-EAGLE-LEGACY-READ-ONLY-001": "sha256:f2b20de3d0c244288a268c942cb316e508fe9d0cd127a74baf3be8abed46db3d",
       "RESOURCE-EAGLE-LIBRARY-IDENTITY-001": "sha256:73d1183a26c89b0d86914dd4775bca93d124f990d7ed74b1c986bf30b3f9f22f",
       "RESOURCE-EAGLE-MEMBER-FILENAME-001": "sha256:3b046d86f632f97f563ffb062c314920297319be732dfd6abd931ba5723c5633",
       "RESOURCE-EAGLE-ORIGINAL-001": "sha256:fe755ed6deea14167a53c8cc2a8f00a460a9255329abd80d198bc45780734330",
       "RESOURCE-EAGLE-PACK-MEMBER-EDGES-001": "sha256:3b9a9021b5eba98363d1536aed3315f15e8162a453a411ef60abd9cb872e5151",
+      "RESOURCE-EAGLE-PACK-REPLAY-001": "sha256:3871ff4689d4e95f0063265ec62ffc6de5ad336c118e980f35a5adb64c51bad4",
+      "RESOURCE-EAGLE-REGISTRATION-READBACK-001": "sha256:40eff4ab2b4f5ad02287771c715aaf497d2af6b1fb414be25b43c708f1743acf",
+      "RESOURCE-EAGLE-REGISTRATION-RETRY-001": "sha256:a437c01ff6d6ce4047b61bc252b202f09c8fa7df19637681a1676675abb30e39",
       "RESOURCE-EAGLE-TITLE-FILENAME-001": "sha256:5e169c1fbe61b912426039072a9fa31ec175b1133b90c6359b40f92cf830d954",
-      "RESOURCE-EAGLE-UNPUBLISHED-WRITE-001": "sha256:a57eaf0dfe792ec2852104af4cf192ab3c67380c436853a4d0a7b0e8054a81cd",
+      "RESOURCE-EAGLE-UNKNOWN-BATCH-001": "sha256:43e415b589a735d97bcc3b336615712926a50c3f015eedfd2c48cfe0f8fb5ce2",
+      "RESOURCE-EAGLE-UNPUBLISHED-WRITE-001": "sha256:77c68b9c97b0145544dc1c5e71fac0ece388f2cfedf3840f044cef355617d82c",
       "RESOURCE-EAGLE-VERIFIED-CACHE-001": "sha256:d407da06b7d319e88324288e87b58f2c92568da047c0f8e344045b9e25913f65",
       "RESOURCE-EAGLE-WIRE-RECEIPT-001": "sha256:8ff757dd6c2924ce57e67f5fba86843cd47bf9e4fe901effb90a2f6f3dd473b4",
       "RESOURCE-EAGLE-WIRE-UNICODE-001": "sha256:48d88a92fe72615c3a672dc17473b878f29c65c166a94ed9b508e17d3dd5fa96",
       "RESOURCE-EXACT-FETCH-001": "sha256:c132b7d9d16a589985359b8604fa4b221f86370def6c57fce633a2161f850798",
+      "RESOURCE-EXACT-REFERENCE-REUSE-001": "sha256:9063a046d7a923c8946e0aa6d63d3ba8606ce3c6ef27d52742244450986f5298",
+      "RESOURCE-FETCH-SINGLE-READ-001": "sha256:21cad4564adb667166d8c187b82d451b6f5551701a7e8baa464428060451e224",
       "RESOURCE-GRAPH-VALIDATION-001": "sha256:100b211b6fb466b95480493a8a70ae7029d5d240d5661ac69aa4374e845ecf84",
       "RESOURCE-INDEX-FAILURES-001": "sha256:d85743839bf889c3ac10dfc63b57e51b4aa8c036836a5dc35f39680b7d63d38a",
       "RESOURCE-INDEX-ROUNDTRIP-001": "sha256:d4941764591977b70a86e1d38e8e2d01e016d61d6ad41c82fb36b38fd0029adc",
@@ -1105,7 +1118,7 @@
       "RESOURCE-QUERIES-CASE-001": "sha256:a3502ff4b0bdc92fee382caa933384df0908e9757558439acf90b2e6e340b42d",
       "RESOURCE-SCHEMA-CASE-001": "sha256:2ea08d1b0dbb0227d29496e657048ff42bfa8719afdf2b48b19154614d5bca4e",
       "RESOURCE-SELECTION-TRACE-001": "sha256:ae5601d83fde437c27128b929e5b2ce5c1a30076d6df678ed4fce911504913db",
-      "RESOURCE-TRACE-EXACT-MAIN-001": "sha256:54f43f421806d18b60a0da1d6430304ac08ec25150e4b269b5cc7b6866699142",
+      "RESOURCE-TRACE-EXACT-MAIN-001": "sha256:3dcb1f7327de0adba783c87090ff9b2a58f2f108f063427136e918fa6892caca",
       "RESOURCE-TREE-DEEP-CONTEXT-001": "sha256:044dfa8cf6fa2d2f1d2da6ba33106f39312a4d740cc02000560d328ebef9097f",
       "RESOURCE-VALIDATION-DIAGNOSTICS-001": "sha256:7eec3fa1baf2ef01ae37e35d8234303d1751ef2af62356b222efd6aad942e947",
       "RESOURCE-WINDOWS-CASE-ALIAS-001": "sha256:1d247cb191bcbcea9d1ff556cb765de5af3e72cb562dc50e417c8fb730166e4b",
@@ -12472,43 +12485,10 @@
         "resource-records"
       ],
       "testIds": [
-        "test:43152acd0a9b34690007f1b2df1fda945908664e97b27d1a205551c5e7ea4c3f",
         "test:795493c899af90bd9ae2f3aba0179e1a9f853101482671e12e0125fa90008464",
+        "test:beebcc4eedcc5edd20dc0863be69798e9225e65d23f92ecf98716b30674ff517",
         "test:e2cc23049bd14f42c1a7e61e7e09b2fcdee385e42aa67596f53c1ac714b9a64f",
         "test:f6792ca0c1343c5af7efc426029c825816eafc121e9be33d87719175fecd87ad"
-      ]
-    },
-    "RESOURCE-BATCH-CONFIRM-LEGACY-001": {
-      "title": "旧日志的绑定边界",
-      "sourcePath": "cases/resource-batch-confirm-legacy.md",
-      "tags": [
-        "resource-records"
-      ],
-      "testIds": [
-        "test:a10b7e986e2697b0ce48de91e0084e1d1598f7118691d6a39dbdff491ba02b95",
-        "test:ef5e2f575cc7313502322015f606c58e5bdf7d971039b303e4f318156cc4ab94"
-      ]
-    },
-    "RESOURCE-BATCH-CONFIRM-REFUSAL-001": {
-      "title": "确认拒绝不充分或错绑的证据",
-      "sourcePath": "cases/resource-batch-confirm-refusal.md",
-      "tags": [
-        "resource-records"
-      ],
-      "testIds": [
-        "test:1b258ed01920cb23ef33c8ea1c26080233ac197c835ae6d64d833a5755751d2f",
-        "test:e65f6c1aef24d15c30e3adf95635e3ec2420486d0f076ed480231c959195fb73"
-      ]
-    },
-    "RESOURCE-BATCH-CONFIRM-REGISTRATION-001": {
-      "title": "显式确认已生效登记但不补写回执",
-      "sourcePath": "cases/resource-batch-confirm-registration.md",
-      "tags": [
-        "resource-records"
-      ],
-      "testIds": [
-        "test:0708bd0fd80fc9f02f71fa2902f3dc7455445241c66c282a4c7da037cdc63582",
-        "test:fa2238232a3e209ee290bfdbefdad56c023c8137b00c3b708ecd2ed7b2c3e282"
       ]
     },
     "RESOURCE-BATCH-EXPECTED-DIGEST-001": {
@@ -12544,28 +12524,16 @@
         "test:c3a5dbc8ca8c83c522fc5f7ff55818329bedc5113d76e0b20786c58f80143825"
       ]
     },
-    "RESOURCE-BATCH-RECONCILIATION-001": {
-      "title": "日志决定不确定结果与对账边界",
-      "sourcePath": "cases/resource-batch-reconciliation.md",
-      "tags": [
-        "resource-records"
-      ],
-      "testIds": [
-        "test:4bcaa22beabf97e86fe7e225b3f8e61729f0fcadfba2952294a12183a0c93547",
-        "test:5c39d6d8fbbfbe4a745395ffe4096dee2659646dab133219dfdc5ea176a331a5",
-        "test:61bbc988ab735c6d6c92b900677db317d8d9106d89357a2aaa202418f82337fc",
-        "test:bba4c66dfe56e8236ed380b798657908b6e909b78041c5b84452d5d7b4cbb883"
-      ]
-    },
     "RESOURCE-BATCH-SOURCE-BOUNDARY-001": {
-      "title": "登记源的物理路径与身份",
+      "title": "登记源的路径边界与获准字节",
       "sourcePath": "cases/resource-batch-source-boundary.md",
       "tags": [
         "resource-records"
       ],
       "testIds": [
         "test:05c3dbe1b233f7bf5dbed96fca9439d127f9b0a0d5637e91be16bedbdb6f2c05",
-        "test:85b915c859a4341894b8acd35e08e3928210423d0f33024ee9769de7ae242d91"
+        "test:1d9cbd09588e512b76a5328aa9b5971fe2226e0ce8bef8e2862911cf9eafa191",
+        "test:228d1019fe588498027de2f57a4c83385c149838d287b01819cb3d0d71c1ba27"
       ]
     },
     "RESOURCE-BATCH-STATIC-VALIDATION-001": {
@@ -12575,6 +12543,7 @@
         "resource-records"
       ],
       "testIds": [
+        "test:c446e8eea95fdf9c0b606ba5c13845d668a65ffe3bbe6b672466e4114f371000",
         "test:d04e448467d44907f57a46ac9ce32c0228556fe8464877c8c38e19a1faa77f39"
       ]
     },
@@ -12642,8 +12611,30 @@
         "test:d9c84f01ef763b3e10ba2a86363a099d704de44dfe025f41dc9055ea9579fa3f"
       ]
     },
+    "RESOURCE-EAGLE-COMPANION-BATCH-001": {
+      "title": "固定索引后台服务的日常写入与无服务拒绝",
+      "sourcePath": "cases/resource-eagle-companion-batch.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:3799406f6acacf405ecda242e5236f8296250608e69e05a89a75c5f49eadb890",
+        "test:f14822e23b903b3885a7de7d51b544e177da4f6e5b4ad63b3cd304599b616a58"
+      ]
+    },
+    "RESOURCE-EAGLE-COMPANION-GUARDS-001": {
+      "title": "背景服务独立绑定、撤销和禁止重放",
+      "sourcePath": "cases/resource-eagle-companion-guards.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:079e624f6a0bd02044411cbb2de1ef3ace206dd357576268891fa9ac9ec46a38",
+        "test:b789317505aced3219c47b31dd8a466a52429546d7d72cb7cc783111ffc1e19c"
+      ]
+    },
     "RESOURCE-EAGLE-CURRENT-HISTORY-001": {
-      "title": "Eagle 日常查询不扫历史",
+      "title": "Eagle 旧库兼容读取不扫历史",
       "sourcePath": "cases/resource-eagle-current-history.md",
       "tags": [
         "resource-records"
@@ -12660,6 +12651,89 @@
       ],
       "testIds": [
         "test:44233fd72ccbe195209c31d4b7d8c27f6a4df4de07840f05ca06c415cb5b9b0c"
+      ]
+    },
+    "RESOURCE-EAGLE-EXPLICIT-MAIN-001": {
+      "title": "Eagle 读写保留显式主文件端点",
+      "sourcePath": "cases/resource-eagle-explicit-main.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:8bd8dd4105198ef7f119879382105332b50777808725586a0860881f395fffd1",
+        "test:ca1f8beb3d8f9f3664909b0dbc5aa98849d94eb42896561db5a1726f9ea6a777"
+      ]
+    },
+    "RESOURCE-EAGLE-FIXED-READBACK-001": {
+      "title": "固定 ID 换版的摘要与新旧快照",
+      "sourcePath": "cases/resource-eagle-fixed-readback.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:9a3df513f0db086af427fd6a9d3f43967dd9c0e42172fdf76e33a01ec45d4205",
+        "test:e4e03274e33db0ca6f032519b537fc373925cc0070926ab8c726a223728110e3"
+      ]
+    },
+    "RESOURCE-EAGLE-FIXED-REFRESH-001": {
+      "title": "固定 ID 刷新失败保留工作副本",
+      "sourcePath": "cases/resource-eagle-fixed-refresh.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:800783d0f39c287720e13643aaa3c69a4383349543f3311ad67312df8c3e9741"
+      ]
+    },
+    "RESOURCE-EAGLE-FIXED-REJECT-001": {
+      "title": "固定索引替换拒绝与批次结果",
+      "sourcePath": "cases/resource-eagle-fixed-reject.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:1bf302b9bdb7901fb0b619c94c1e56540167051622e7217b59eb7651f7c9bd1a",
+        "test:c4dbd01c2428d0caee185e8dc0128b8489b96e608c1cc8b74c3fc1ef1e6243e4"
+      ]
+    },
+    "RESOURCE-EAGLE-FIXED-TRIAL-BINDING-001": {
+      "title": "固定索引试验种子绑定",
+      "sourcePath": "cases/resource-eagle-fixed-trial-binding.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:97f2e71fb0763e1799ef304fb58e2216936917327f9ad93c8be6f9aee96c4c4d"
+      ]
+    },
+    "RESOURCE-EAGLE-FIXED-TRIAL-SEED-001": {
+      "title": "隔离固定索引种子",
+      "sourcePath": "cases/resource-eagle-fixed-trial-seed.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:beee53926b4c994f8c03d856c92247eec97a712c49cd87f9d2657d5ef2ad0af8"
+      ]
+    },
+    "RESOURCE-EAGLE-FIXED-WRITE-GATE-001": {
+      "title": "固定索引写入能力缺失时不写",
+      "sourcePath": "cases/resource-eagle-fixed-write-gate.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:f5b17d23c9846e4e0666184dcf97f71d59f7f8f7a2adb7d3c7d68b2e6767a3e7"
+      ]
+    },
+    "RESOURCE-EAGLE-FIXED-WRITER-LOCK-001": {
+      "title": "固定索引写入互斥",
+      "sourcePath": "cases/resource-eagle-fixed-writer-lock.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:4020509872bda63a44305c40036485bc9bcb7c591264cd4c9831f3291eadf127"
       ]
     },
     "RESOURCE-EAGLE-FROZEN-PACK-001": {
@@ -12691,6 +12765,17 @@
       ],
       "testIds": [
         "test:a66002058eaa01e8da8403eb9ff3b738e65678c14e84159f21ccc46ca3023a93"
+      ]
+    },
+    "RESOURCE-EAGLE-LEGACY-READ-ONLY-001": {
+      "title": "未绑定固定 ID 的旧库只读边界",
+      "sourcePath": "cases/resource-eagle-legacy-read-only.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:3a46305a6d9d53953fa2207c90fe0260af1660183746e75f1c8702c8b1bfae78",
+        "test:e1a3ef4547e945f26d5ce6f68dc91a6a086ebaf356c599b66f026529874cb390"
       ]
     },
     "RESOURCE-EAGLE-LIBRARY-IDENTITY-001": {
@@ -12733,6 +12818,38 @@
         "test:3a1c398e970e8e57ca90976b7aa41178226eb6e42be485b6699cd0809ced5c65"
       ]
     },
+    "RESOURCE-EAGLE-PACK-REPLAY-001": {
+      "title": "冻结图包的重复请求与成员身份",
+      "sourcePath": "cases/resource-eagle-pack-replay.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:8b7835851f9c4d679d79cad54f08d56d219c6069123f5e34ba0cf605a007d495"
+      ]
+    },
+    "RESOURCE-EAGLE-REGISTRATION-READBACK-001": {
+      "title": "登记按对象 ID 回读",
+      "sourcePath": "cases/resource-eagle-registration-readback.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:ef815f931dfef39987ddbb372994b18fa0658d338d4046c53f96b5083ac8ef32"
+      ]
+    },
+    "RESOURCE-EAGLE-REGISTRATION-RETRY-001": {
+      "title": "未发布对象不重复导入",
+      "sourcePath": "cases/resource-eagle-registration-retry.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:2875e786eba3a6ee930a39c421f2ed8f3d96918cdf6e0b43d6e4b52457ea9e29",
+        "test:3e69c4777e83b3348c8804f0e68a37ec9ac614e71b540da81ae2ba59de9b1b0a",
+        "test:99acb1e98644ff56f422faca04970263a3edab7728dcd1f10fa580f5d9c829c2"
+      ]
+    },
     "RESOURCE-EAGLE-TITLE-FILENAME-001": {
       "title": "Eagle 发现区分标题和原文件名",
       "sourcePath": "cases/resource-eagle-title-filename.md",
@@ -12743,6 +12860,16 @@
         "test:f8c84be84f99c8b9443a5d57970ed61c12d9ce6a30bd2d664ee3e4bc0e02b065"
       ]
     },
+    "RESOURCE-EAGLE-UNKNOWN-BATCH-001": {
+      "title": "未知登记不锁住无关请求",
+      "sourcePath": "cases/resource-eagle-unknown-batch.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:b1cf30360ffd64315b11aa3a53aabf9bdc2de926ee3797c4713fde5feed4aac5"
+      ]
+    },
     "RESOURCE-EAGLE-UNPUBLISHED-WRITE-001": {
       "title": "Eagle 对象与索引发布故障",
       "sourcePath": "cases/resource-eagle-unpublished-write.md",
@@ -12750,8 +12877,8 @@
         "resource-records"
       ],
       "testIds": [
-        "test:0554daeee7cd5947c2add016926748d028ef79de99975ae792002d40959cccff",
-        "test:3c36bf919197d430394537f8cbede8e89ce45edbd021b7d13746a5becd4f43de"
+        "test:3c36bf919197d430394537f8cbede8e89ce45edbd021b7d13746a5becd4f43de",
+        "test:ae467b5b912cadfcd874eced59402c3b0d3a81b168d11e2024be9717cd897087"
       ]
     },
     "RESOURCE-EAGLE-VERIFIED-CACHE-001": {
@@ -12793,6 +12920,26 @@
       ],
       "testIds": [
         "test:0beda19d20ecca9e896ea246d9a0fe881b35c7ecc4698a3f84f86ac983f0c6af"
+      ]
+    },
+    "RESOURCE-EXACT-REFERENCE-REUSE-001": {
+      "title": "查询引用原样传给取件和 YAML",
+      "sourcePath": "cases/resource-exact-reference-reuse.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:9113369f38a778f5ed0709d583693b69a6e05b9e0b220251ad4c43c59f31b3be"
+      ]
+    },
+    "RESOURCE-FETCH-SINGLE-READ-001": {
+      "title": "冷取件只读一次原件",
+      "sourcePath": "cases/resource-fetch-single-read.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:56e30fb6b406ff38c64a9bf74b0d16b5a9b9cb7f39aefbcdb0f97d99b92e1fb6"
       ]
     },
     "RESOURCE-GRAPH-VALIDATION-001": {
@@ -13009,6 +13156,7 @@
         "resource-records"
       ],
       "testIds": [
+        "test:d4d4da6d4805385dcdd9f4e2fd0bc46a753085781467f97ee173401c253453d9",
         "test:f590369f645c35385d0d93911ef72e51ed30d906857b27199d5130159412fb3d"
       ]
     },

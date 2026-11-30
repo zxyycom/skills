@@ -1,103 +1,376 @@
-//! Cross-boundary proof for a published Eagle registration with a lost receipt.
+//! Batch outcomes based on authoritative Eagle readback, not local journals.
 
 use super::*;
-use batch::{ConfirmationAuthorization, confirm_current_state, inspect_confirmation};
 
-#[test]
-fn confirmed_registration_reobserves_published_bytes_without_reimporting() {
-    let f = Fixture::new();
-    let source = f.source();
-    let mut adapter = f.reopen();
-    adapter.initialize_current_index(true).unwrap();
+const REGISTER: &str = "library_id: fixture
+operations:
+  - {action: register, ref: R@v1, source: unique-file-name.png, tags: [original]}
+  - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [updated]}}
+";
+const REGISTER_ONE: &str = "library_id: fixture
+operations:
+  - {action: register, ref: R@v1, source: unique-file-name.png}
+";
+
+fn apply(f: &Fixture, adapter: &mut Eagle, yaml: &str) -> Value {
     let target = Target {
-        adapter: "eagle".into(),
         library_id: "fixture".into(),
         library_path: f.probe.borrow().path.clone(),
-        recovery_dir: f.tmp.path().join("recovery"),
     };
-    fs::create_dir(&target.recovery_dir).unwrap();
-    let yaml = format!(
-        "library_id: fixture\noperations:\n  - {{action: register, ref: R@v1, source: unique-file-name.png, expected_sha256: {}, tags: [original]}}\n  - {{action: metadata-update, id: R, expected: {{tags: [original]}}, set: {{tags: [suffix]}}}}\n",
-        source.sha256
-    );
-    let request_path = f.tmp.path().join("request.yaml");
-    fs::write(&request_path, &yaml).unwrap();
-    f.probe.borrow_mut().lose_update_receipt_after_save = true;
-    let stopped = batch::apply(
-        &Request::parse(&yaml).unwrap(),
-        &request_path,
+    let report = batch::apply(
+        &Request::parse(yaml).unwrap(),
+        &f.tmp.path().join("request.yaml"),
         &target,
-        &mut adapter,
+        adapter,
     )
     .unwrap();
-    assert!(!stopped.is_applied());
-    let stopped = serde_json::to_value(stopped).unwrap();
+    serde_json::to_value(report).unwrap()
+}
+
+fn rejected_registration(f: &Fixture, yaml: &str) -> (PathBuf, Value) {
+    use fixture::ReplaceFixture::{RejectMissingSource, SaveWithoutReceipt};
+    f.source();
+    let index =
+        f.fixed(&json!({"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}));
+    f.probe.borrow_mut().replacement = Some(RejectMissingSource);
+    let first = apply(f, &mut f.reopen_fixed(), yaml);
+    assert_eq!(first["operations"][0]["status"], "unknown", "{first}");
+    f.probe.borrow_mut().replacement = Some(SaveWithoutReceipt);
+    (index, first)
+}
+
+#[test]
+fn published_registration_with_lost_receipt_is_proved_by_id_without_scanning_annotations() {
+    let f = Fixture::new();
+    let source = f.source();
+    f.fixed(&json!({"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}));
+    {
+        let mut p = f.probe.borrow_mut();
+        p.items.push(json!({
+            "id":"UNRELATED",
+            "tags":[OBJECT_TAG],
+            "annotation":"malformed unrelated note"
+        }));
+        p.replacement = Some(fixture::ReplaceFixture::SaveWithoutReceipt);
+    }
+    let output = apply(&f, &mut f.reopen_fixed(), REGISTER);
+    assert_eq!(output["status"], "applied", "{output}");
+    assert_eq!(output["operations"][1]["status"], "applied");
+    let read = f.reopen_fixed().current().unwrap();
+    let published = read.record("R").unwrap();
+    assert_eq!(published.tags, ["updated"]);
+    let original = published.versions[0].file.as_ref().unwrap();
+    let evidence = &output["operations"][0]["evidence"]["object"];
+    assert_eq!(evidence["itemId"], original.locator);
+    assert_eq!(evidence["sha256"], source.sha256);
+    let p = f.probe.borrow();
+    let item = p
+        .items
+        .iter()
+        .find(|item| item["id"] == original.locator)
+        .unwrap();
+    let key_tag = item["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tag| tag.as_str().unwrap().starts_with("rr-registration-"))
+        .unwrap();
+    let object = json!([original.locator]);
+    assert!(p.gets.iter().any(|args| args["ids"] == object));
+    assert!(p.gets.iter().any(|args| args["tags"] == json!([key_tag])));
+    for args in &p.gets {
+        assert!(
+            args["ids"] == object
+                || args["ids"] == json!(["FIXED"])
+                || args["tags"] == json!([key_tag]),
+            "unscoped lookup: {args}"
+        );
+    }
+    assert_eq!((p.adds, p.replacements), (1, 2));
+}
+
+#[test]
+fn unknown_import_stops_only_its_batch_and_leaves_existing_journal_untouched() {
+    let f = Fixture::new();
+    f.source();
+    let journal = f.tmp.path().join("old-recovery.jsonl");
+    fs::write(&journal, "old batch evidence").unwrap();
+    let mut adapter = f.reopen();
+    adapter.initialize_current_index(true).unwrap();
+    f.probe.borrow_mut().fail_add_receipt = true;
+    let stopped = apply(&f, &mut adapter, REGISTER);
     assert_eq!(stopped["operations"][0]["status"], "unknown", "{stopped}");
+    assert_eq!(stopped["operations"][1]["status"], "not-executed");
     assert_eq!(
-        stopped["operations"][1]["status"], "not-executed",
+        stopped["operations"][0]["evidence"]["unpublishedObjectIds"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(f.reopen().current().unwrap().record("R").is_err());
+
+    f.probe.borrow_mut().fail_add_receipt = false;
+    let unrelated = "library_id: fixture
+operations:
+  - {action: register, ref: S@v1, source: unique-file-name.png}
+";
+    let read = apply(&f, &mut f.reopen(), unrelated);
+    assert_eq!(read["status"], "applied", "{read}");
+    let current = f.reopen().current().unwrap();
+    assert!(current.record("S").is_ok());
+    assert!(current.record("R").is_err());
+    let p = f.probe.borrow();
+    assert_eq!(
+        p.items
+            .iter()
+            .filter(|item| item["tags"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(OBJECT_TAG)))
+            .count(),
+        2
+    );
+    assert_eq!(fs::read_to_string(journal).unwrap(), "old batch evidence");
+}
+
+#[test]
+fn settled_index_rejection_is_not_applied_and_suffix_is_not_executed() {
+    let f = Fixture::new();
+    let index = f.fixed(&json!({
+        "schemaVersion":1,"libraryId":"fixture",
+        "resources":[{"id":"R","title":"Subject","tags":["original"]}],"relations":[]
+    }));
+    let before = fs::read(&index).unwrap();
+    f.probe.borrow_mut().replacement = Some(fixture::ReplaceFixture::RejectMissingSource);
+    let yaml = "library_id: fixture
+operations:
+  - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [attempted]}}
+  - {action: metadata-update, id: R, expected: {tags: [attempted]}, set: {tags: [suffix]}}
+";
+    let stopped = apply(&f, &mut f.reopen_fixed(), yaml);
+    assert_eq!(
+        stopped["operations"][0]["status"], "not-applied",
         "{stopped}"
     );
-    let journal = Path::new(stopped["journal"].as_str().unwrap());
-    let before = fs::read(journal).unwrap();
-    fs::remove_file(&source.path).unwrap();
+    assert_eq!(stopped["operations"][1]["status"], "not-executed");
+    assert_eq!(fs::read(index).unwrap(), before);
+    assert_eq!(f.probe.borrow().replacements, 1);
+}
 
-    let mut reader = f.reopen();
-    let current = reader.current().unwrap();
-    let published = current.record("R").unwrap();
-    assert_eq!(published.tags, ["original"]);
-    let file = published.versions[0].file.as_ref().unwrap();
-    let (original, writes) = {
-        let p = f.probe.borrow();
+#[test]
+fn a_published_object_with_a_rejected_index_is_not_imported_twice() {
+    let f = Fixture::new();
+    let (_, first) = rejected_registration(&f, REGISTER_ONE);
+    assert!(f.reopen_fixed().current().unwrap().record("R").is_err());
+
+    let imported = first["operations"][0]["evidence"]["unpublishedObjectIds"][0]
+        .as_str()
+        .unwrap();
+    // Model the pre-change import: no input filename in the note, but the
+    // verified original still has its original name, regardless of display title.
+    {
+        let mut p = f.probe.borrow_mut();
         let item = p
             .items
-            .iter()
-            .find(|item| item["id"] == file.locator)
+            .iter_mut()
+            .find(|item| item["id"] == imported)
             .unwrap();
-        (
-            PathBuf::from(item["filePath"].as_str().unwrap()),
-            (p.adds, p.updates),
-        )
-    };
-    let preview =
-        serde_json::to_value(inspect_confirmation(&target, journal, 1, &mut reader).unwrap())
-            .unwrap();
-    assert_eq!(preview["confirmed"], false);
+        let mut note: Value = serde_json::from_str(item["annotation"].as_str().unwrap()).unwrap();
+        note.as_object_mut().unwrap().remove("filename");
+        let old = PathBuf::from(item["filePath"].as_str().unwrap());
+        let original = old.with_file_name("unique-file-name.png");
+        fs::rename(&old, &original).unwrap();
+        item["annotation"] = json!(note.to_string());
+        item["filePath"] = json!(original);
+        item["thumbnailPath"] = json!(original);
+        item["name"] = json!("unrelated display title");
+    }
+    let again = apply(&f, &mut f.reopen_fixed(), REGISTER_ONE);
+    assert_eq!(again["operations"][0]["status"], "applied", "{again}");
     assert_eq!(
-        preview["currentEvidence"]["object"]["sha256"],
-        source.sha256
+        again["operations"][0]["evidence"]["object"]["itemId"],
+        imported
     );
-    assert_eq!(preview["currentEvidence"]["object"]["itemId"], file.locator);
-    assert_eq!(fs::read(journal).unwrap(), before);
-    let confirm = |reader: &mut Eagle| {
-        confirm_current_state(
-            &target,
-            journal,
-            1,
-            ConfirmationAuthorization {
-                value: preview["confirmationValue"].as_str().unwrap(),
-                operator: "fixture reviewer",
-                reason: "independently observed the published registration",
-            },
-            reader,
-        )
-    };
+    let reader = f.reopen_fixed();
+    let snapshot = reader.current().unwrap();
+    let original = snapshot.record("R").unwrap().versions[0]
+        .file
+        .as_ref()
+        .unwrap();
+    assert_eq!(original.locator, imported);
+    assert_eq!(original.filename.as_deref(), Some("unique-file-name.png"));
+    let source = fs::read(f.tmp.path().join("unique-file-name.png")).unwrap();
+    assert_eq!(original.sha256, sha(&source));
+    let mut bytes = Vec::new();
+    reader
+        .open_object(&snapshot, original)
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    assert_eq!(bytes, source);
+    assert_eq!(f.probe.borrow().adds, 1);
+    assert_eq!(f.probe.borrow().replacements, 2);
 
-    fs::write(&original, b"fingerprint no longer matches").unwrap();
-    assert!(confirm(&mut reader).is_err());
-    assert_eq!(fs::read(journal).unwrap(), before);
-    fs::write(&original, b"exact source bytes").unwrap();
+    let replay = apply(&f, &mut f.reopen_fixed(), REGISTER_ONE);
+    assert_eq!(replay["status"], "applied", "{replay}");
+    assert_eq!(f.probe.borrow().adds, 1);
+    assert_eq!(f.probe.borrow().replacements, 2);
+}
 
-    let confirmed = serde_json::to_value(confirm(&mut reader).unwrap()).unwrap();
-    assert_eq!(confirmed["confirmed"], true);
-    assert_eq!(confirmed["historicalStatus"], "unknown");
-    assert_eq!(confirmed["receiptRecorded"], false);
-    assert_eq!(confirmed["notExecutedOperations"], json!([2]));
-    let after = fs::read(journal).unwrap();
-    let appended = after.strip_prefix(before.as_slice()).unwrap();
-    assert_eq!(std::str::from_utf8(appended).unwrap().lines().count(), 1);
-    let next = f.reopen().current().unwrap();
-    assert_eq!(next.revision, current.revision);
-    assert_eq!(next.record("R").unwrap().tags, ["original"]);
+#[test]
+fn ambiguous_or_unverified_prior_import_never_falls_back_to_add() {
+    for (field, expected) in [
+        ("duplicates", "multiple items"),
+        ("libraryId", "WRONG_LIBRARY"),
+        ("ref", "OBJECT_CONFLICT"),
+        ("key", "OBJECT_CONFLICT"),
+        ("tags", "OBJECT_CONFLICT"),
+        ("bytes", "FINGERPRINT_MISMATCH"),
+        ("filename", "ORIGINAL_NAME_MISMATCH"),
+        ("legacy-filename", "ORIGINAL_NAME_MISMATCH"),
+    ] {
+        let f = Fixture::new();
+        let (index, _) = rejected_registration(&f, REGISTER);
+        let before = fs::read(&index).unwrap();
+        let request = if field == "filename" {
+            fs::copy(
+                f.tmp.path().join("unique-file-name.png"),
+                f.tmp.path().join("renamed.png"),
+            )
+            .unwrap();
+            REGISTER.replace("unique-file-name.png", "renamed.png")
+        } else {
+            corrupt_prior_import(&f, field);
+            REGISTER.to_owned()
+        };
+        let stopped = apply(&f, &mut f.reopen_fixed(), &request);
+        assert_eq!(
+            stopped["operations"][0]["status"], "not-applied",
+            "{stopped}"
+        );
+        assert!(
+            stopped["operations"][0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains(expected),
+            "{field}: {stopped}"
+        );
+        let p = f.probe.borrow();
+        assert_eq!((p.adds, p.updates, p.replacements), (1, 0, 1), "{field}");
+        assert_eq!(fs::read(index).unwrap(), before, "{field}");
+    }
+}
+
+fn corrupt_prior_import(f: &Fixture, field: &str) {
+    let mut p = f.probe.borrow_mut();
+    let item = p
+        .items
+        .iter_mut()
+        .find(|item| item["id"] == "CREATED-1")
+        .unwrap();
+    match field {
+        "duplicates" => {
+            let mut duplicate = item.clone();
+            duplicate["id"] = json!("DUPLICATE");
+            p.items.push(duplicate);
+        }
+        "tags" => item["tags"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|tag| tag != "original"),
+        "bytes" => fs::write(item["filePath"].as_str().unwrap(), b"wrong bytes").unwrap(),
+        field => {
+            let mut note: Value =
+                serde_json::from_str(item["annotation"].as_str().unwrap()).unwrap();
+            match field {
+                "legacy-filename" => {
+                    note.as_object_mut().unwrap().remove("filename");
+                    item["name"] = json!("unique-file-name");
+                }
+                "ref" => note[field] = json!("Other@v1"),
+                _ => note[field] = json!("wrong-value"),
+            }
+            item["annotation"] = json!(note.to_string());
+        }
+    }
+}
+
+#[test]
+fn registration_commit_does_not_rebind_to_a_different_item_after_prepare() {
+    let f = Fixture::new();
+    let (index, _) = rejected_registration(&f, REGISTER_ONE);
+    let before = fs::read(&index).unwrap();
+    let mut writer = f.reopen_fixed();
+    let op = serde_json::from_value(json!({
+        "action":"register","ref":"R@v1","source":"unique-file-name.png"
+    }))
+    .unwrap();
+    let plan = writer.prepare(&op, Some(&f.source())).unwrap();
+    {
+        let mut p = f.probe.borrow_mut();
+        let item = p
+            .items
+            .iter_mut()
+            .find(|item| item["id"] == "CREATED-1")
+            .unwrap();
+        item["id"] = json!("OTHER-ID");
+    }
+    let receipt = writer.commit(&op, &plan);
+    assert!(receipt.unwrap_err().contains("STALE_PLAN"));
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates), writes);
+    assert_eq!((p.adds, p.updates, p.replacements), (1, 0, 1));
+    assert_eq!(fs::read(index).unwrap(), before);
+}
+
+#[test]
+fn relation_edits_preserve_explicit_main_separately_from_whole_version() {
+    let f = Fixture::new();
+    f.source();
+    let mut writer = f.reopen();
+    writer.initialize_current_index(true).unwrap();
+    let register = registration();
+    let source = f.source();
+    let plan = writer.prepare(&register, Some(&source)).unwrap();
+    writer.commit(&register, &plan).unwrap();
+    let other: Operation = serde_json::from_value(json!({
+        "action":"register","ref":"S@v1","source":"unique-file-name.png"
+    }))
+    .unwrap();
+    let plan = writer.prepare(&other, Some(&source)).unwrap();
+    writer.commit(&other, &plan).unwrap();
+    let add: Operation = serde_json::from_value(json!({
+        "action":"relation-add","id":"main-reference","from":"R@v1/main",
+        "to":"S@v1","type":"reference"
+    }))
+    .unwrap();
+    let plan = writer.prepare(&add, None).unwrap();
+    writer.commit(&add, &plan).unwrap();
+    let reader = f.reopen();
+    let manifest = reader.load().unwrap().manifest;
+    let edge = &manifest["relations"][0];
+    assert_eq!(edge["from"], "R@v1#main");
+    assert_eq!(edge["to"], "S@v1");
+    let read = reader.current().unwrap();
+    assert_eq!(read.edges[0].from, "R@v1/main");
+    assert_eq!(read.edges[0].to.as_deref(), Some("S@v1"));
+    let before = f.probe.borrow().adds;
+    let plan = writer.prepare(&add, None).unwrap();
+    writer.commit(&add, &plan).unwrap();
+    assert_eq!(
+        f.probe.borrow().adds,
+        before,
+        "same exact endpoints are idempotent"
+    );
+    let update: Operation = serde_json::from_value(json!({
+        "action":"relation-update","id":"main-reference","to":"S@v1/main"
+    }))
+    .unwrap();
+    let plan = writer.prepare(&update, None).unwrap();
+    writer.commit(&update, &plan).unwrap();
+    let reader = f.reopen();
+    let manifest = reader.load().unwrap().manifest;
+    assert_eq!(manifest["relations"][0]["to"], "S@v1#main");
+    let read = reader.current().unwrap();
+    assert_eq!(read.edges[0].to.as_deref(), Some("S@v1/main"));
 }

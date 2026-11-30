@@ -276,10 +276,12 @@ fn project_version(version: &model::Version) -> ProjectedVersion {
             sha256: None,
         },
     }));
+    let sole_file =
+        (version.files.len() == 1 && version.members.is_empty()).then(|| &version.files[0]);
     ProjectedVersion {
         id: version.id.clone(),
-        file: (version.files.len() == 1 && version.members.is_empty())
-            .then(|| project_file(&version.files[0])),
+        file: sole_file.map(project_file),
+        primary_member_id: sole_file.map(|file| file.id.clone()),
         members,
     }
 }

@@ -39,21 +39,21 @@ fn freeze_member(manifest: &Value, id: &str, target: &str) -> Result<Value, Stri
         return Err("Eagle INVALID_REFERENCE: main is reserved".into());
     }
     let file = exact_file(manifest, target)?;
-    Ok(
-        json!({"id":id,"target":storage_ref(&canonical_ref(target)?),"sha256":required(file,"sha256")?}),
-    )
+    let reference = ExactRef::parse(target)?;
+    Ok(json!({
+        "id":id, "target":storage_ref(&reference.to_string()), "sha256":required(file,"sha256")?
+    }))
 }
 
 fn same_pack(old: &[Value], new: &[Value]) -> bool {
-    let target = |member: &Value| {
-        member["target"]
-            .as_str()
-            .and_then(|t| canonical_ref(t).ok())
-    };
     old.len() == new.len()
         && old.iter().zip(new).all(|(a, b)| {
-            a["id"] == b["id"] && a["sha256"] == b["sha256"] && target(a) == target(b)
+            a["id"] == b["id"] && a["sha256"] == b["sha256"] && pack_target(a) == pack_target(b)
         })
+}
+
+fn pack_target(member: &Value) -> Option<ExactRef<'_>> {
+    ExactRef::parse(member["target"].as_str()?).ok()
 }
 
 pub(in crate::resource_records::eagle::write) fn pack_targets<'a>(

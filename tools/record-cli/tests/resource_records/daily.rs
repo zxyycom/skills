@@ -134,6 +134,63 @@ fn indexed_show_combines_filters_and_attributes_exact_hits_without_reading_cards
 }
 
 #[test]
+fn show_exact_references_can_be_passed_unchanged_to_fetch_and_yaml() {
+    let fixture = exact_files_fixture();
+    let p = fixture.path();
+    let detail = successful_result(p, &["show", "take"]);
+    assert_eq!(detail["references"][0]["ref"], "take@v1");
+    assert_eq!(
+        detail["references"][0]["members"],
+        serde_json::json!(["take@v1/main", "take@v1/image"])
+    );
+    let whole = detail["references"][0]["ref"].as_str().unwrap();
+    let main = detail["references"][0]["members"][0].as_str().unwrap();
+    let member = detail["references"][0]["members"][1].as_str().unwrap();
+    assert_eq!(
+        successful_result(p, &["show", whole])["selected"]["ref"],
+        whole
+    );
+    assert_eq!(
+        successful_result(p, &["show", "take@v1#main"])["selected"]["ref"],
+        main
+    );
+    let cache = p.join("cache");
+    let fetched = successful_result(
+        p,
+        &["fetch", member, "--cache-dir", cache.to_str().unwrap()],
+    );
+    assert_eq!(
+        fs::read(fetched["path"].as_str().unwrap()).unwrap(),
+        ORIGINAL
+    );
+
+    let request = p.join("edit.yaml");
+    fs::write(&request, format!(
+        "library_id: fixture\noperations:\n  - {{action: relation-add, id: whole, from: {whole}, to: {main}, type: input, role: basis, order: 1}}\n  - {{action: relation-add, id: main, from: {main}, to: {member}, type: input, role: basis, order: 1}}\n  - {{action: pack-create, ref: new@v1, members: [{{id: image, target: {member}}}, {{id: primary, target: {main}}}]}}\n"
+    )).unwrap();
+    let preview = successful_result(p, &["batch", "--request-file", request.to_str().unwrap()]);
+    assert_eq!(preview["status"], "static-passed");
+    assert_eq!(preview["operations"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn yaml_preview_checks_reference_identity_across_separator_spellings() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let request = p.join("request.yaml");
+    let preview = ["batch", "--request-file", request.to_str().unwrap()];
+    for (second_source, expected) in [
+        ("A@v1#main", "conflicting input order"),
+        ("A@v1/main#mask", "invalid exact resource reference"),
+    ] {
+        fs::write(&request, format!(
+            "library_id: demo\noperations:\n  - {{action: relation-add, id: first, from: A@v1/main, to: B@v1, type: input, role: basis, order: 1}}\n  - {{action: relation-add, id: second, from: {second_source}, to: C@v1, type: input, role: basis, order: 1}}\n"
+        )).unwrap();
+        assert_error(p, &preview, 1, &["operation 2", expected]);
+    }
+}
+
+#[test]
 fn exact_fetch_validates_alias_original_and_local_cache_before_publish() {
     use sha2::{Digest, Sha256};
 
@@ -199,15 +256,6 @@ fn exact_fetch_validates_alias_original_and_local_cache_before_publish() {
         2,
         &["expected RESOURCE@VERSION"],
     );
-    fs::write(copy, b"damaged cache").unwrap();
-    assert_error(
-        p,
-        &["fetch", "take@v1", "--cache-dir", cache],
-        1,
-        &["cache SHA-256 mismatch"],
-    );
-    assert_eq!(fs::read(copy).unwrap(), b"damaged cache");
-
     fs::write(p.join("assets/beta-original.png"), b"changed original").unwrap();
     assert_error(
         p,
@@ -220,6 +268,17 @@ fn exact_fetch_validates_alias_original_and_local_cache_before_publish() {
         1,
         "no invalid cache entry"
     );
+
+    assert_eq!(fs::read(copy).unwrap(), ORIGINAL);
+
+    fs::write(copy, b"damaged cache").unwrap();
+    assert_error(
+        p,
+        &["fetch", "take@v1", "--cache-dir", cache],
+        1,
+        &["cache SHA-256 mismatch"],
+    );
+    assert_eq!(fs::read(copy).unwrap(), b"damaged cache");
 
     let card = p.join("resources/records/take.md");
     let edited = fs::read_to_string(&card)

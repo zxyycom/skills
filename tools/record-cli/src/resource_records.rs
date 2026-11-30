@@ -1,5 +1,6 @@
 //! Resource-records domain and standalone command entry point.
 mod batch;
+mod byte_copy;
 mod cli;
 mod eagle;
 mod graph;

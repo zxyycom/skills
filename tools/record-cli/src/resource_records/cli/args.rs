@@ -1,6 +1,4 @@
-mod reconcile;
 mod validation;
-pub(super) use reconcile::{RECONCILE_BATCH, Reconcile};
 use std::{collections::HashSet, ffi::OsString, iter::Peekable};
 use validation::validate_args;
 
@@ -37,10 +35,8 @@ pub(super) struct Args {
     pub nodes: Option<usize>,
     pub edges: Option<usize>,
     pub cache: Option<String>,
-    pub recovery: Option<String>,
     pub request: Option<String>,
     pub apply: bool,
-    pub reconcile: Option<Reconcile>,
 }
 
 pub(super) const HELP: &str = concat!(
@@ -54,13 +50,10 @@ pub(super) const HELP: &str = concat!(
     "  trace <id@version[/member]|collection-id> [--direction <upstream|downstream|both>]\n",
     "        [--type <type> ...] [--depth <n>] [--max-nodes <n>] [--max-edges <n>]\n",
     "  fetch <id@version[/member]> --cache-dir <path>\n",
-    "  batch --request-file <edit.yaml> [--apply --recovery-dir <path>]\n",
+    "  batch --request-file <edit.yaml> [--apply]\n",
     "  maintenance check-index (Markdown, read-only)\n",
     "  maintenance rebuild-index --apply (Markdown derived index only; authorized maintenance)\n",
     "  maintenance initialize-index [--apply] (Eagle; explicit binding and authorized upgrade)\n",
-    "  maintenance reconcile-batch --recovery-dir <path> --journal <absolute path> --operation <N>\n",
-    "       [--apply --confirmation-value <value> --operator <name> --reason <text>]\n",
-    "       Eagle register only; observe by default, --apply appends confirmation to the local journal only.\n",
     "  Exact refs accept /member or #member. No query edits the library."
 );
 
@@ -73,7 +66,6 @@ pub(super) struct ParseError {
 #[derive(Default)]
 struct Scan {
     args: Args,
-    reconcile: reconcile::Input,
     seen: HashSet<String>,
     command: Option<String>,
     positional_only: bool,
@@ -148,9 +140,6 @@ impl Scan {
                 a.view = Some(ListView::Tree);
                 return Ok(());
             }
-            _ if reconcile::takes_value(name) => {
-                return self.reconcile.set(name, option_value(remaining, name)?);
-            }
             _ => return set_value(a, name, remaining),
         };
         *flag = true;
@@ -199,7 +188,6 @@ fn binding_value<'a>(a: &'a mut Args, name: &str) -> Option<&'a mut Option<Strin
         "--library-id" => &mut a.library_id,
         "--index-cache-dir" => &mut a.index_cache,
         "--cache-dir" => &mut a.cache,
-        "--recovery-dir" => &mut a.recovery,
         "--request-file" => &mut a.request,
         _ => return None,
     })
@@ -291,11 +279,7 @@ pub(super) fn parse_args(args: Vec<OsString>) -> Result<Args, ParseError> {
     }
     let mut args = scan.args;
     args.command = scan.command.unwrap_or_default();
-    let error = first_error.or_else(|| {
-        validate_args(&args, &scan.seen)
-            .and_then(|()| scan.reconcile.bind(&mut args))
-            .err()
-    });
+    let error = first_error.or_else(|| validate_args(&args, &scan.seen).err());
     match error {
         Some(message) => Err(ParseError {
             message,

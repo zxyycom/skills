@@ -181,11 +181,19 @@ fn original_must_stay_inside_bound_library_and_match_expected_bytes() {
     let item = p.items.iter_mut().find(|i| i["id"] == "CREATED-2").unwrap();
     fs::write(item["filePath"].as_str().unwrap(), b"tampered").unwrap();
     drop(p);
+    // Fetch receives an unread stream and verifies the copied bytes before
+    // publishing. Registration readback must still verify the original itself.
+    let mut bytes = Vec::new();
+    eagle
+        .open_object(&snap, file)
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    assert_eq!(bytes, b"tampered");
     assert!(
         eagle
-            .open_object(&snap, file)
-            .err()
-            .unwrap()
+            .verified_object(&file.locator, &file.sha256)
+            .unwrap_err()
             .contains("FINGERPRINT_MISMATCH")
     );
     f.probe.borrow_mut().items[1]["filePath"] = json!(source.path);
@@ -224,3 +232,5 @@ fn rejects_switched_library_and_wrong_manifest_identity_before_any_write() {
     assert_eq!(f.probe.borrow().adds, 1);
     assert_eq!(f.probe.borrow().updates, 0);
 }
+
+mod fixed;

@@ -1,7 +1,17 @@
-//! Stage source bytes, import once, and verify object identity by readback.
+//! Import the private verified batch source once and read back by object ID.
 
 use super::*;
-use std::io::{Seek, Write};
+
+const REGISTRATION_TAG_PREFIX: &str = "rr-registration-";
+
+pub(super) fn is_registration_tag(tag: &str) -> bool {
+    tag.get(..REGISTRATION_TAG_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(REGISTRATION_TAG_PREFIX))
+}
+
+fn registration_tag(reg: &Registration) -> String {
+    format!("{REGISTRATION_TAG_PREFIX}{}", sha(reg.key.as_bytes()))
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,26 +22,39 @@ pub(super) struct ObjectNote {
     #[serde(rename = "ref")]
     reference: String,
     sha256: String,
+    filename: Option<String>,
 }
 
 impl Eagle {
-    pub(super) fn find_objects(
+    // The marker is set atomically by the import itself. Index publication may
+    // fail afterwards; only query this key, not every managed annotation.
+    pub(super) fn registration_objects(&self, reg: &Registration) -> Result<Vec<Item>, String> {
+        self.check_path()?;
+        let items = self.tagged_page(&registration_tag(reg), 2, 0)?;
+        self.check_path()?;
+        Ok(items)
+    }
+
+    pub(super) fn reusable_object(
         &self,
         reg: &Registration,
-    ) -> Result<Vec<(Item, ObjectNote)>, String> {
-        self.check_path()?;
-        let matching =
-            self.tagged(OBJECT_TAG)?
-                .into_iter()
-                .map(|item| {
-                    let note = self.decode_object_note(&item)?;
-                    Ok((note.key == reg.key || note.reference == reg.reference)
-                        .then_some((item, note)))
-                })
-                .filter_map(Result::transpose)
-                .collect();
-        self.check_path()?;
-        matching
+        tags: &[String],
+    ) -> Result<Option<String>, String> {
+        let candidates = self.registration_objects(reg)?;
+        let item = match candidates.as_slice() {
+            [] => return Ok(None),
+            [item] => item,
+            _ => {
+                return Err(
+                    "Eagle OBJECT_CONFLICT: multiple items own the registration key".into(),
+                );
+            }
+        };
+        // Query the identified item again by ID, using the same proof as a
+        // fresh import. A tagged hit never authorizes a fallback import.
+        self.confirm_object(&item.id, reg, tags)?
+            .ok_or("Eagle OBJECT_UNVERIFIED: prior import is not discoverable")?;
+        Ok(Some(item.id.clone()))
     }
 
     fn decode_object_note(&self, item: &Item) -> Result<ObjectNote, String> {
@@ -54,16 +77,18 @@ impl Eagle {
         reg: &Registration,
         tags: &[String],
     ) -> Result<Option<Value>, String> {
-        let found = self.find_objects(reg)?;
-        let (item, note) = match found.as_slice() {
-            [] => return Ok(None),
-            [entry] => entry,
-            _ => return Err("Eagle OBJECT_CONFLICT: duplicate registration matches".into()),
+        self.check_path()?;
+        let Some(item) = self.by_id(id)? else {
+            return Ok(None);
         };
-        if !object_matches(item, note, id, reg) || !tags.iter().all(|tag| item.tags.contains(tag)) {
+        let note = self.decode_object_note(&item)?;
+        if !object_matches(&item, &note, id, reg) || !has_registration_tags(&item, reg, tags) {
             return Err("Eagle OBJECT_CONFLICT: registered object annotation, ID, or tags".into());
         }
-        self.verified_object(id, &reg.sha256)?;
+        let (mut original, path) = self.original_with_path(&item, true)?;
+        verify(&mut original, &reg.sha256)?;
+        verify_original_name(&note, &path, &reg.filename)?;
+        self.check_path()?;
         Ok(Some(
             json!({"itemId":id,"ref":reg.reference,"sha256":reg.sha256}),
         ))
@@ -83,19 +108,21 @@ impl Eagle {
                 .confirm_object(id, reg, registered_tags(op))?
                 .ok_or("Eagle OBJECT_UNVERIFIED: import is not discoverable".into());
         }
-        self.verify_existing_note(id, reg)?;
-        // TS allowed binding a pre-existing item by explicitly verified hash,
-        // without adding a resource tag or annotation to that user-owned item.
-        self.verified_object(id, &reg.sha256)?;
+        self.verify_existing_object(id, reg)?;
         Ok(json!({"itemId":id,"ref":reg.reference,"sha256":reg.sha256}))
     }
 
-    fn verify_existing_note(&self, id: &str, reg: &Registration) -> Result<(), String> {
-        match self.find_objects(reg)?.as_slice() {
-            [] => Ok(()),
-            [(item, note)] if object_matches(item, note, id, reg) => Ok(()),
-            _ => Err("Eagle OBJECT_CONFLICT: existing object versus manifest".into()),
+    // An explicitly indexed user-owned item may not have a managed note.
+    fn verify_existing_object(&self, id: &str, reg: &Registration) -> Result<(), String> {
+        self.check_path()?;
+        let item = self.by_id(id)?.ok_or("Eagle ITEM_NOT_FOUND: object")?;
+        if item.tags.iter().any(|tag| tag == OBJECT_TAG)
+            && !object_matches(&item, &self.decode_object_note(&item)?, id, reg)
+        {
+            return Err("Eagle OBJECT_CONFLICT: existing object versus manifest".into());
         }
+        verify(&mut self.original(&item, &reg.sha256)?, &reg.sha256)?;
+        self.check_path()
     }
 
     pub(super) fn import_object(
@@ -104,16 +131,16 @@ impl Eagle {
         revision: &str,
         reg: &Registration,
     ) -> Result<String, String> {
-        let stage = self.stage_dir()?;
-        let path = self.stage_object(stage.path(), reg)?;
+        let path = self.verified_registration_source(reg)?;
         let tags = registered_tags(operation);
+        let key_tag = registration_tag(reg);
         let wire_tags: Vec<_> = tags
             .iter()
             .map(String::as_str)
-            .chain([OBJECT_TAG])
+            .chain([OBJECT_TAG, key_tag.as_str()])
             .collect();
         let annotation = self.encode_object_note(reg)?;
-        self.check_import_slot(revision, reg)?;
+        self.preflight_publication(revision)?;
         let id = self.add_item(&path, &wire_tags, &annotation)?;
         poll(|| self.confirm_object(&id, reg, tags)).map_err(|e| {
             format!("Eagle WRITE_UNVERIFIED: object {id}; reconcile before retry: {e}")
@@ -121,14 +148,20 @@ impl Eagle {
         Ok(id)
     }
 
-    fn check_import_slot(&self, revision: &str, reg: &Registration) -> Result<(), String> {
-        self.preflight_publication(revision)?;
-        if !self.find_objects(reg)?.is_empty() {
-            return Err(
-                "Eagle ORPHAN_OR_REF_CONFLICT: registration appeared after planning".into(),
-            );
+    pub(super) fn verified_registration_source(
+        &self,
+        reg: &Registration,
+    ) -> Result<PathBuf, String> {
+        let path = canonical(&reg.source, "registration source")?;
+        if within(&path, &self.library) || !path.is_file() {
+            return Err("Eagle INVALID_SOURCE: registration requires a regular source outside the bound library".into());
         }
-        self.require_current(revision)
+        verify(
+            &mut File::open(&path).map_err(|e| format!("Eagle source: {e}"))?,
+            &reg.sha256,
+        )
+        .map_err(|e| format!("Eagle SOURCE_CHANGED: {e}"))?;
+        Ok(path)
     }
 
     fn encode_object_note(&self, reg: &Registration) -> Result<String, String> {
@@ -138,34 +171,25 @@ impl Eagle {
             key: reg.key.clone(),
             reference: storage_ref(&reg.reference),
             sha256: reg.sha256.clone(),
+            filename: Some(reg.filename.clone()),
         };
         serde_json::to_string(&note).map_err(|e| format!("Eagle object note encoding: {e}"))
     }
-
-    fn stage_object(&self, directory: &Path, reg: &Registration) -> Result<PathBuf, String> {
-        let actual = canonical(&reg.source, "registration source")?;
-        if within(&actual, &self.library) || !actual.is_file() {
-            return Err("Eagle INVALID_SOURCE: registration requires a regular source outside the bound library".into());
-        }
-        let path = directory.join(&reg.filename);
-        let mut staged =
-            copy_stage_file(&actual, &path).map_err(|e| format!("Eagle source staging: {e}"))?;
-        verify(&mut staged, &reg.sha256).map_err(|e| format!("Eagle SOURCE_CHANGED: {e}"))?;
-        Ok(path)
-    }
 }
 
-fn copy_stage_file(source: &Path, target: &Path) -> io::Result<File> {
-    let mut input = File::open(source)?;
-    let mut staged = File::options()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(target)?;
-    io::copy(&mut input, &mut staged)?;
-    staged.flush()?;
-    staged.rewind()?;
-    Ok(staged)
+fn verify_original_name(note: &ObjectNote, path: &Path, requested: &str) -> Result<(), String> {
+    // Older imports recorded no input name. Only accept the name of the
+    // actual verified original, never the item's editable display title.
+    let observed = note
+        .filename
+        .as_deref()
+        .or_else(|| path.file_name().and_then(|name| name.to_str()));
+    if observed != Some(requested) {
+        return Err(
+            "Eagle ORIGINAL_NAME_MISMATCH: cannot verify the requested original filename".into(),
+        );
+    }
+    Ok(())
 }
 
 fn verify_file_binding(file: &Value, reg: &Registration) -> Result<(), String> {
@@ -173,6 +197,12 @@ fn verify_file_binding(file: &Value, reg: &Registration) -> Result<(), String> {
         return Err("Eagle OBJECT_CONFLICT: manifest registration identity".into());
     }
     Ok(())
+}
+
+fn has_registration_tags(item: &Item, reg: &Registration, tags: &[String]) -> bool {
+    item.tags.contains(&registration_tag(reg))
+        && item.tags.iter().any(|tag| tag == OBJECT_TAG)
+        && tags.iter().all(|tag| item.tags.contains(tag))
 }
 
 fn object_matches(item: &Item, note: &ObjectNote, id: &str, reg: &Registration) -> bool {

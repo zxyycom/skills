@@ -85,7 +85,14 @@ pub(super) fn load_index_graph(
 ) -> Result<(Index, Vec<graph::Edge>), String> {
     let p = index_path(root, dir)?;
     let bytes = read_file(&p)?;
-    let idx: Index = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+    decode_index(&bytes, dir).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+pub(in crate::resource_records) fn decode_index(
+    bytes: &[u8],
+    dir: &str,
+) -> Result<(Index, Vec<graph::Edge>), String> {
+    let idx: Index = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     if idx.schema_version != 1 {
         return Err("unsupported index schemaVersion".into());
     }

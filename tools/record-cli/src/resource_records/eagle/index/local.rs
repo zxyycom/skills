@@ -50,6 +50,36 @@ impl Eagle {
             .map_err(|e| format!("Eagle local stage: {e}"))
     }
 
+    // An OS-held advisory lock: the empty file is not a journal or a stale
+    // ownership marker. Exit releases the lock even if the process crashed.
+    pub(super) fn hold_fixed_writer(&self) -> Result<(), String> {
+        let mut held = self.fixed_writer.borrow_mut();
+        if held.is_some() {
+            return Ok(());
+        }
+        let dir = self.prepare_local_dir(&self.default_cache()?)?;
+        let library = self.library.to_string_lossy();
+        let key = if cfg!(windows) {
+            library.to_lowercase()
+        } else {
+            library.into_owned()
+        };
+        let path = dir.join(format!("fixed-writer-{}.lock", sha(key.as_bytes())));
+        check_mirror_target(&path)?;
+        let handle = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|e| format!("Eagle fixed writer lock: {e}"))?;
+        handle
+            .try_lock()
+            .map_err(|e| format!("Eagle fixed writer lock: {e}"))?;
+        *held = Some(handle);
+        Ok(())
+    }
+
     pub(in crate::resource_records::eagle) fn mirror_index(
         &self,
         loaded: &Loaded,
@@ -105,9 +135,11 @@ impl Eagle {
     }
 
     fn cache_key(&self) -> String {
-        sha(json!([self.library, self.library_id])
-            .to_string()
-            .as_bytes())
+        let binding = match &self.fixed_index_id {
+            Some(id) => json!([self.library, self.library_id, id]),
+            None => json!([self.library, self.library_id]),
+        };
+        sha(binding.to_string().as_bytes())
     }
 }
 

@@ -1,7 +1,7 @@
 //! Project stored relations and frozen-member edges from one manifest.
 
-use super::{canonical_ref, optional, required};
-use crate::resource_records::projection::{Edge, MemberTarget, ProjectedRecord};
+use super::{optional, required};
+use crate::resource_records::projection::{Edge, ExactRef, MemberTarget, ProjectedRecord};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -23,7 +23,7 @@ fn stored(value: &Value, ids: &mut HashSet<String>) -> Result<Edge, String> {
     let (to, terminal) = endpoint(value)?;
     Ok(Edge {
         id: Some(id),
-        from: canonical_ref(required(value, "from")?)?,
+        from: ExactRef::parse(required(value, "from")?)?.to_string(),
         to,
         kind: required(value, "type")?.to_owned(),
         evidence: optional(value, "evidence")?.map(Value::String),
@@ -36,7 +36,7 @@ fn stored(value: &Value, ids: &mut HashSet<String>) -> Result<Edge, String> {
 fn endpoint(value: &Value) -> Result<(Option<String>, Option<Value>), String> {
     let target = required(value, "to")?;
     match value.get("terminal") {
-        None | Some(Value::Bool(false)) => Ok((Some(canonical_ref(target)?), None)),
+        None | Some(Value::Bool(false)) => Ok((Some(ExactRef::parse(target)?.to_string()), None)),
         Some(Value::Bool(true)) => Ok((None, Some(json!({"target":target})))),
         _ => Err("Eagle INVALID_INDEX: malformed relation terminal".into()),
     }
@@ -120,7 +120,9 @@ fn direct_fingerprints(records: &[ProjectedRecord]) -> HashMap<String, &str> {
         for version in &record.versions {
             let reference = format!("{}@{}", record.id, version.id);
             if let Some(file) = &version.file {
+                // Older packs may have pinned this original with a bare version.
                 originals.insert(reference.clone(), file.sha256.as_str());
+                originals.insert(format!("{reference}/main"), file.sha256.as_str());
             }
             for member in &version.members {
                 if let MemberTarget::Object(file) = &member.target {

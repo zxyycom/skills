@@ -1,4 +1,4 @@
-use super::{patch::Files, *};
+use super::*;
 use crate::resource_records::batch::ItemStatus;
 use serde_json::json;
 
@@ -33,10 +33,7 @@ impl MarkdownWrite {
             "indexMatchesAfter": observed.index_sha256 == plan.after.index_sha256,
         });
         let outcome = if observed == plan.after {
-            match self
-                .verify_publication(&card, &edit, &plan)
-                .and_then(|()| confirm_unchanged(&files, &observed))
-            {
+            match verify_publication(&card, &index, &self.resources_dir, &edit, &plan) {
                 Ok(()) => Outcome::Applied,
                 Err(reason) => Outcome::Unknown(reason),
             }
@@ -45,25 +42,31 @@ impl MarkdownWrite {
         };
         Ok(outcome.with_evidence(evidence))
     }
+}
 
-    fn verify_publication(&self, card: &[u8], edit: &Edit<'_>, plan: &Plan) -> Result<(), String> {
-        let raw = std::str::from_utf8(card).map_err(|e| e.to_string())?;
-        let (record, _) = model::parse(raw)?;
-        let index = storage::load_index(&self.root, &self.resources_dir)?;
-        let entry = index
-            .records
-            .iter()
-            .find(|e| e.record.id() == edit.id)
-            .ok_or("resource not present in published index")?;
-        if record.id() != edit.id
-            || entry.source_path != plan.source_path
-            || entry.source_revision != model::fingerprint(raw)
-            || record.tags() != edit.set
-        {
-            return Err(UNVERIFIED.into());
-        }
-        confirm_same_record(&record, &entry.record)
+fn verify_publication(
+    card: &[u8],
+    index: &[u8],
+    resources_dir: &str,
+    edit: &Edit<'_>,
+    plan: &Plan,
+) -> Result<(), String> {
+    let raw = std::str::from_utf8(card).map_err(|e| e.to_string())?;
+    let (record, _) = model::parse(raw)?;
+    let (index, _) = storage::decode_index(index, resources_dir)?;
+    let entry = index
+        .records
+        .iter()
+        .find(|e| e.record.id() == edit.id)
+        .ok_or("resource not present in published index")?;
+    if record.id() != edit.id
+        || entry.source_path != plan.source_path
+        || entry.source_revision != model::fingerprint(raw)
+        || record.tags() != edit.set
+    {
+        return Err(UNVERIFIED.into());
     }
+    confirm_same_record(&record, &entry.record)
 }
 
 const UNVERIFIED: &str =
@@ -74,13 +77,6 @@ fn confirm_same_record(card: &Record, index: &Record) -> Result<(), String> {
         != serde_json::to_value(index).map_err(|e| e.to_string())?
     {
         return Err(UNVERIFIED.into());
-    }
-    Ok(())
-}
-
-fn confirm_unchanged(files: &Files, observed: &Fingerprints) -> Result<(), String> {
-    if files.fingerprints()? != *observed {
-        return Err("Markdown card or index changed during readback".into());
     }
     Ok(())
 }

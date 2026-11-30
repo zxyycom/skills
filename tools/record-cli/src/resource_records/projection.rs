@@ -6,6 +6,7 @@ use std::{fmt, io::Read};
 pub(super) trait ReadAdapter {
     fn current(&self) -> Result<Snapshot, String>;
     fn detail(&self, snapshot: &Snapshot, id: &str) -> Result<Value, String>;
+    /// Open an unread stream; fetch verifies its digest while copying into private staging.
     fn open_object(&self, snapshot: &Snapshot, object: &Object) -> Result<Box<dyn Read>, String>;
 
     fn indexed_matches(&self, _id: &str, _query: &str) -> Result<Vec<String>, String> {
@@ -44,7 +45,25 @@ pub(super) enum RecordKind {
 pub(super) struct ProjectedVersion {
     pub id: String,
     pub file: Option<Object>,
+    /// The authored ID when a sole Markdown file is also exposed as the primary.
+    pub primary_member_id: Option<String>,
     pub members: Vec<ProjectedMember>,
+}
+
+impl ProjectedVersion {
+    pub fn single_file(&self) -> Option<&Object> {
+        self.file
+            .as_ref()
+            .filter(|_| match self.members.as_slice() {
+                [] => true,
+                [only] => Some(only.id.as_str()) == self.primary_member_id.as_deref(),
+                _ => false,
+            })
+    }
+
+    pub fn has_synthetic_main(&self) -> bool {
+        self.file.is_some() && !self.members.iter().any(|member| member.id == "main")
+    }
 }
 
 pub(super) struct ProjectedMember {
@@ -90,7 +109,7 @@ pub(super) struct Edge {
     pub terminal: Option<Value>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ExactRef<'a> {
     pub resource: &'a str,
     pub version: &'a str,
@@ -123,8 +142,30 @@ impl<'a> ExactRef<'a> {
         })
     }
 
+    pub fn whole(self) -> Self {
+        Self {
+            member: None,
+            ..self
+        }
+    }
+
     pub fn version_ref(self) -> String {
-        format!("{}@{}", self.resource, self.version)
+        self.whole().to_string()
+    }
+
+    pub fn for_version(record: &'a ProjectedRecord, version: &'a ProjectedVersion) -> Self {
+        Self {
+            resource: &record.id,
+            version: &version.id,
+            member: None,
+        }
+    }
+
+    pub fn with_member(self, member: &'a str) -> Self {
+        Self {
+            member: Some(member),
+            ..self
+        }
     }
 
     pub fn locate(

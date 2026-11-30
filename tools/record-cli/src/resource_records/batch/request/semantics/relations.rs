@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 enum Edge<'a> {
     Added {
         terminal: bool,
-        slot: Option<(&'a str, u64)>,
+        slot: Option<(ExactRef<'a>, u64)>,
     },
     Removed,
 }
@@ -44,7 +44,7 @@ fn check_type(
 #[derive(Default)]
 pub(super) struct Relations<'a> {
     edges: HashMap<&'a str, Edge<'a>>,
-    slots: HashSet<(&'a str, u64)>,
+    slots: HashSet<(ExactRef<'a>, u64)>,
 }
 
 impl<'a> Relations<'a> {
@@ -63,7 +63,7 @@ impl<'a> Relations<'a> {
             unreachable!("checked operation kind")
         };
         let terminal = terminal.unwrap_or_default();
-        check_endpoints(at, id, from, to, terminal)?;
+        let from = check_endpoints(at, id, from, to, terminal)?;
         check_type(kind, role.as_deref(), *order, terminal)?;
         check_text(evidence.as_deref(), "evidence")?;
         self.insert(id, from, *order, terminal)
@@ -72,7 +72,7 @@ impl<'a> Relations<'a> {
     fn insert(
         &mut self,
         id: &'a str,
-        from: &'a str,
+        from: ExactRef<'a>,
         order: Option<u64>,
         terminal: bool,
     ) -> Result<(), String> {
@@ -108,15 +108,13 @@ impl<'a> Relations<'a> {
 
     fn update_target(&self, id: &str, to: Option<&str>, at: At<'_, '_>) -> Result<(), String> {
         let Some(to) = to else { return Ok(()) };
-        let is_reference = match self.edges.get(id) {
-            Some(Edge::Added { terminal, .. }) => !terminal,
-            None => ExactRef::parse(to).is_ok(),
+        match self.edges.get(id) {
+            Some(Edge::Added {
+                terminal: false, ..
+            }) => at.reference(to, false),
+            Some(Edge::Added { terminal: true, .. }) => Ok(()),
+            None => ExactRef::parse(to).map_or(Ok(()), |target| at.check_reference(target, false)),
             Some(Edge::Removed) => unreachable!("checked relation state"),
-        };
-        if is_reference {
-            at.reference(to, false)
-        } else {
-            Ok(())
         }
     }
 
@@ -135,21 +133,21 @@ impl<'a> Relations<'a> {
     }
 }
 
-fn check_endpoints(
+fn check_endpoints<'a>(
     at: At<'_, '_>,
     id: &str,
-    from: &str,
+    from: &'a str,
     to: &str,
     terminal: bool,
-) -> Result<(), String> {
+) -> Result<ExactRef<'a>, String> {
     nonempty(id, "relation id")?;
     nonempty(to, "relation target")?;
-    at.reference(from, false)?;
-    if terminal {
-        Ok(())
-    } else {
-        at.reference(to, false)
+    let from = ExactRef::parse(from)?;
+    at.check_reference(from, false)?;
+    if !terminal {
+        at.reference(to, false)?;
     }
+    Ok(from)
 }
 
 fn check_text(value: Option<&str>, field: &str) -> Result<(), String> {

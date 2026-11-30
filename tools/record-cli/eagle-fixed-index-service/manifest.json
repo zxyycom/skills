@@ -1,0 +1,16 @@
+{
+  "id": "ZRRXFIXEDSV01",
+  "version": "0.0.1",
+  "name": "Resource Records 固定索引服务",
+  "platform": "win",
+  "logo": "/logo.png",
+  "devTools": false,
+  "main": {
+    "serviceMode": true,
+    "url": "index.html",
+    "width": 520,
+    "height": 180,
+    "multiple": false,
+    "runAfterInstall": false
+  }
+}

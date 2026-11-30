@@ -83,7 +83,7 @@ fn member_filename_hit_is_exact_even_when_main_and_member_bytes_match() {
     };
     assert_ne!(member.locator, version.file.as_ref().unwrap().locator);
     for (probe, reference) in [
-        ("unique-file-name.png", "R@v1"),
+        ("unique-file-name.png", "R@v1/main"),
         ("MATTE-ONLY.png", "R@v1/mask"),
     ] {
         let result = show_probe(&fresh, probe).unwrap();
@@ -98,7 +98,8 @@ fn pack(reference: &str) -> Operation {
     serde_json::from_value(json!({
         "action":"pack-create","ref":reference,"members":[
             {"id":"mask-first","target":"R@v1#mask"},
-            {"id":"base-second","target":"R@v1"}
+            {"id":"main-second","target":"R@v1/main"},
+            {"id":"whole-third","target":"R@v1"}
         ]
     }))
     .unwrap()
@@ -126,11 +127,12 @@ fn frozen_pack_preserves_member_order_and_verifies_target_originals() {
     let mut next = f.reopen();
     let current = next.current().unwrap();
     let members = &current.record("P").unwrap().versions[0].members;
-    assert_eq!(members.len(), 2);
-    for (member, (expected_id, expected_target)) in members
-        .iter()
-        .zip([("mask-first", "R@v1/mask"), ("base-second", "R@v1")])
-    {
+    assert_eq!(members.len(), 3);
+    for (member, (expected_id, expected_target)) in members.iter().zip([
+        ("mask-first", "R@v1/mask"),
+        ("main-second", "R@v1/main"),
+        ("whole-third", "R@v1"),
+    ]) {
         assert_eq!(member.id, expected_id);
         match &member.target {
             MemberTarget::Alias { reference, sha256 } => {
@@ -176,8 +178,82 @@ fn published_pack_projects_a_distinct_member_edge_for_each_alias() {
     assert_eq!(
         member_edges,
         [
-            ("P@v1/base-second", Some("R@v1")),
+            ("P@v1/main-second", Some("R@v1/main")),
             ("P@v1/mask-first", Some("R@v1/mask")),
+            ("P@v1/whole-third", Some("R@v1")),
+        ]
+    );
+}
+
+#[test]
+fn replaying_a_frozen_pack_accepts_separator_aliases_but_not_changed_targets_or_order() {
+    let (f, _) = frozen_pack_fixture();
+    let mut next = f.reopen();
+    let before = next.current().unwrap().revision;
+    let mut same = pack("P@v1");
+    let Operation::PackCreate { members, .. } = &mut same else {
+        unreachable!();
+    };
+    members[0].target = "R@v1/mask".into();
+    members[1].target = "R@v1#main".into();
+    let plan = next.prepare(&same, None).unwrap();
+    next.commit(&same, &plan).unwrap();
+    assert_eq!(next.read_back(&same, &plan).status, ItemStatus::Applied);
+    assert_eq!(f.reopen().current().unwrap().revision, before);
+
+    for change_order in [false, true] {
+        let mut changed = pack("P@v1");
+        let Operation::PackCreate { members, .. } = &mut changed else {
+            unreachable!();
+        };
+        if change_order {
+            members.swap(0, 1);
+        } else {
+            // The same original and digest do not make the whole version
+            // interchangeable with the explicitly requested primary member.
+            members[1].target = "R@v1".into();
+        }
+        let error = next.prepare(&changed, None).unwrap_err();
+        assert!(
+            error.contains("existing pack or version cannot be changed"),
+            "{error}"
+        );
+    }
+    assert_eq!(f.reopen().current().unwrap().revision, before);
+}
+
+#[test]
+fn stored_edges_and_frozen_members_keep_an_explicit_main_endpoint() {
+    let digest = "a".repeat(64);
+    let manifest = json!({
+        "resources": [
+            {"id":"R","versions":[{"id":"v1",
+                "file":{"ref":"R@v1","objectId":"ORIGINAL","sha256":digest,"registrationKey":"main"},
+                "members":[{"id":"mask","ref":"R@v1#mask","objectId":"MASK",
+                    "sha256":"b".repeat(64),"registrationKey":"mask"}]
+            }]},
+            {"id":"P","versions":[{"id":"v1","pack":[{"id":"frame","target":"R@v1#main","sha256":digest}]}]}
+        ],
+        "relations": [
+            {"id":"from-main","from":"R@v1#main","to":"R@v1/mask","type":"reference"},
+            {"id":"to-main","from":"R@v1/mask","to":"R@v1/main","type":"reference"},
+            {"id":"whole","from":"R@v1","to":"R@v1/mask","type":"reference"}
+        ]
+    });
+    let snapshot =
+        super::super::projection::project_manifest(&manifest, "fixture", "test").unwrap();
+    let endpoints: Vec<_> = snapshot
+        .edges
+        .iter()
+        .map(|edge| (edge.from.as_str(), edge.to.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        endpoints,
+        [
+            ("R@v1/main", "R@v1/mask"),
+            ("R@v1/mask", "R@v1/main"),
+            ("R@v1", "R@v1/mask"),
+            ("P@v1/frame", "R@v1/main"),
         ]
     );
 }

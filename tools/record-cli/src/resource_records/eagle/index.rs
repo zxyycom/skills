@@ -1,15 +1,21 @@
 //! V1 manifest storage, current-index discovery, and guarded publication.
 
 use super::*;
-use serde::Serialize;
+mod bridge;
+mod fixed;
+pub(super) use bridge::FixedTrial;
+pub(super) use fixed::valid_trial_seed;
 mod initialize;
+#[cfg(test)]
+mod legacy_fixture;
 mod local;
 mod publication;
 pub(super) use publication::reserved_slot_tag;
 
 const MAX_INDEX: u64 = 128 * 1024 * 1024;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Serialize))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Pointer {
     format: String,
@@ -24,6 +30,7 @@ pub(super) struct Loaded {
     pub(super) revision: String,
     pub(super) item_id: String,
     bytes: Vec<u8>,
+    seed_tag: Option<String>,
 }
 
 struct Anchor {
@@ -151,6 +158,7 @@ impl Eagle {
             revision: pointer.revision.clone(),
             item_id: item.id,
             bytes,
+            seed_tag: None,
         })
     }
 
@@ -176,6 +184,15 @@ impl Eagle {
     }
 
     pub(super) fn load(&self) -> Result<Loaded, String> {
+        if let Some(id) = &self.fixed_index_id {
+            return self.fixed_current(id);
+        }
+        if self.fixed_trial {
+            return Err(
+                "Eagle INDEX_REQUIRED: initialize the fixed trial and bind its returned item ID"
+                    .into(),
+            );
+        }
         self.check_path()?;
         let anchor = self.anchor()?.ok_or(INDEX_REQUIRED)?;
         self.load_from_anchor(&anchor)
@@ -190,45 +207,10 @@ impl Eagle {
         Ok(loaded)
     }
 
-    fn pointer(&self, item_id: &str, revision: &str) -> Pointer {
-        Pointer {
-            format: HEAD_TAG.into(),
-            library_id: self.library_id.clone(),
-            item_id: item_id.into(),
-            revision: revision.into(),
-        }
-    }
-
-    fn confirm_pointer(
-        &self,
-        expected: &Pointer,
-        previous: Option<&Pointer>,
-    ) -> Result<(), String> {
-        poll(|| {
-            self.check_path()?;
-            let Some(anchor) = self.anchor()? else {
-                return if previous.is_none() {
-                    Ok(None)
-                } else {
-                    Err("current pointer disappeared".into())
-                };
-            };
-            if previous == Some(&anchor.pointer) {
-                return Ok(None);
-            }
-            if anchor.pointer != *expected {
-                return Err("different current pointer".into());
-            }
-            self.current_document(&anchor)?;
-            self.check_path()?;
-            Ok(Some(()))
-        })
-        .map_err(|e| {
-            format!("Eagle WRITE_UNVERIFIED: current pointer; reconcile before retry: {e}")
-        })
-    }
-
     pub(super) fn require_current(&self, revision: &str) -> Result<(), String> {
+        if let Some(id) = &self.fixed_index_id {
+            return self.check_fixed_revision(id, revision);
+        }
         self.checked_anchor(revision).map(|_| ())
     }
 
@@ -266,11 +248,6 @@ impl Document {
         }
         Ok(())
     }
-}
-
-fn annotation(item: &Item) -> Result<Value, String> {
-    serde_json::from_str(item.annotation.as_deref().unwrap_or(""))
-        .map_err(|_| "Eagle INVALID_RECORD: invalid record annotation".into())
 }
 
 fn require_tag(item: &Item, tag: &str, message: &str) -> Result<(), String> {

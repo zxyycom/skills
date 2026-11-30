@@ -6,15 +6,14 @@
 
 ```sh
 resource-records batch --request-file edit.yaml --json
-resource-records batch --request-file edit.yaml --adapter eagle --library "<库目录>" --library-id "<库ID>" --apply --recovery-dir "<已有库外恢复目录>" --json
 ```
 
-第一条只读请求与登记原件。通过时返回 `static-passed`、库 ID、按序的一基操作编号及适用的原件路径和 SHA-256；`unchecked` 列出未查的库身份、能力、库内现状、冲突和授权。第二条须获准写入后才执行。应用须显式绑定目标，使 `--library-id` 与请求一致，并固定使用已存在、与目标互不包含的本地恢复目录。Markdown 用 `--adapter markdown --root "<工作区>"`。
+预检只读请求和登记原件。通过时返回 `static-passed`、库 ID、按序的一基操作编号及适用的原件路径和 SHA-256；`unchecked` 列出未查的库身份、能力、库内现状、冲突和授权。仅在适配器已启用且写入获得授权后，才按同版帮助显式绑定目标并加 `--apply`，绑定的库 ID 必须与请求一致。Markdown 绑定工作区；Eagle 绑定活动库，不以本地缓存代替库。
 
 | 适配器 | 应用范围 |
 | --- | --- |
 | Markdown | 只对已有资源卡做 `metadata-update`，且 `expected`、`set` 均只含 `tags`。可无损更新时保留无关字段、正文与用途选择，并更新派生索引。现有索引及源卡必须通过前置核对；其他操作或字段（包括 `title`）整批在首项写入前拒绝，不自动转换成手编卡。 |
-| Eagle | 通过绑定库应用该库支持的登记、元数据（含备注）、增改删关系与冻结图包。需要已准备的当前索引；请求合法不证明关系类型、引用或编辑组合在该库可应用。不符合前提时按错误处理，不能绕开适配器改库。 |
+| Eagle | 固定 ID 写入默认关闭。登记、元数据（含备注）、关系编辑与冻结图包须满足[写入门槛](cli-operations.md#eagle-写入启用门槛)，并显式[绑定后台伴随插件](cli-operations.md#绑定-windows-后台伴随插件)后才能应用；静态预检不需要插件。 |
 
 能力检查在首项写入前拒绝已知不支持的操作；后续逐项检查旧值等库内前提，后项冲突不会抹掉已生效前项。Eagle 元数据写的是受管资源记录，不同步任意条目的原生标签或注释。`title` 属于资源，`filename` 来自各原件；只改标题不会改文件名或字节。对于没有旧标题的记录，不能用空串、`null` 或文件名伪装旧值。应用后用新进程回读预期变化。
 
@@ -26,7 +25,7 @@ resource-records batch --request-file edit.yaml --adapter eagle --library "<库�
 
 ## 请求字段
 
-请求为单份 UTF-8 YAML 文档，根对象包含 `library_id`、非空的 `operations` 列表，可选 `path_root`。默认以请求文件所在目录为原件根；`path_root` 相对此目录，`source` 相对原件根。使用获准的普通本地原件，来源必须位于原件根内、不经过链接；应用时原件须在目标库外。未知键、重复键、显式 `null`、YAML 别名及标签均拒绝。YAML 的确切引用写 `ID@VERSION` 或 `'ID@VERSION#MEMBER'`（不用 CLI 的 `/MEMBER`；主文件不加 `#main`），ID、版本和成员键以 ASCII 字母或数字开头，其余可含 ASCII 字母、数字及 `._-`。同批先定义，再引用；禁止前向引用和重复定义。
+请求为单份 UTF-8 YAML 文档，根对象包含 `library_id`、非空的 `operations` 列表，可选 `path_root`。默认以请求文件所在目录为原件根；`path_root` 相对此目录，`source` 相对原件根。使用获准的普通本地原件，来源必须位于原件根内、不经过链接；应用时原件须在目标库外。未知键、重复键、显式 `null`、YAML 别名及标签均拒绝。版本或成员引用使用同版查询返回的确切引用，不在查询与 YAML 之间转换语法；需要原件的字段必须能定位到唯一原件。ID、版本和成员键以 ASCII 字母或数字开头，其余可含 ASCII 字母、数字及 `._-`。同批先定义，再引用；禁止前向引用和重复定义。
 
 | `action` | 字段及语义 |
 | --- | --- |
@@ -41,29 +40,10 @@ resource-records batch --request-file edit.yaml --adapter eagle --library "<库�
 
 ## 恢复与对账
 
-批次不是整库事务：逐项准备、先将待执行状态记入本地日志、再写入和回读。检查 `status`、`operations`、`journal`、`reconciliation` 和原因（如有），逐项区分 `applied`、`not-applied`、`conflict`、`unknown`、`not-executed`；后项停止不回滚已经证实生效的前项。
+批次不是整库事务。逐项执行并回读；首个失败或结果未知会停止本批。读取返回的逐项状态与原因，区分已生效、已证实未生效、未知和未执行。后项停止不回滚已生效的前项。
 
-1. 失败、丢回执或输出中断时保留请求、原件、恢复日志和当前库，不自动重试。记录具体库绑定，用新进程只读查询核对索引、资源、关系和可取件状态；仅看索引未变不能排除对象已写但索引未发布。
-2. 同一绑定的应用入口遇到未完成日志或既有锁时停止；可对未决项做只读回读，不重放、不自动续跑或清锁。不要把再次带 `--apply` 当只读命令：没有阻塞日志或锁时它可以开始新写入。
-3. 只有符合下节边界的 Eagle 登记可记录人工确认。其他情况或证据仍不足时保留 `unknown`，交给库维护方；不要删日志、清锁或换恢复目录绕过阻塞。整库恢复不是 `batch` 的能力。
+输出中断或结果未知时，保留请求、原件及现有证据，用新进程只读核对同一绑定的索引、确切对象及必要的原件摘要。索引未变不能排除对象已写但索引未更新；证据不足继续标为未知，不自动续跑、重放或重新导入。后续无关请求独立查库、核对旧值并重新取得写入授权，不以前一批的日志、人工确认或解锁为前置。若要继续未执行项，只把已核实仍需执行的操作放入新请求。
 
-### Eagle 登记丢回执
-
-保留原日志，用原库和原恢复目录绑定；`--journal` 是该目录下日志文件的绝对路径，`--operation` 是原批次中从 `1` 开始的操作编号。不重新读取 YAML 或原输入文件。默认只读，不写库、缓存或日志；能核实恢复目录绑定时，从活动 Eagle 库核对当前索引、确切对象与原件字节。仅支持丢回执且当前证据可证明已达到原计划的 `register`；错库、错日志、无完整证据或观察已变均拒绝。
-
-```powershell
-$reconcile = @('--adapter', 'eagle', '--library', $library, '--library-id', $libraryId,
-  'maintenance', 'reconcile-batch', '--recovery-dir', $recovery,
-  '--journal', $journal, '--operation', '1', '--json')
-resource-records @reconcile
-```
-
-核对 `result` 中的 `operation`、`historicalStatus`、`currentEvidence` 和 `notExecutedOperations`。旧版 V1 日志既没有 `origin`、也没有可信的恢复目录绑定时，只读预检可返回 `confirmable: false` 及 `reason`；不核对当前对象，不返回 `currentEvidence` 或 `confirmationValue`，不能应用确认。仅经针对原日志和该项的明确授权，才从刚核对且可确认的结果取 `confirmationValue`，填明操作人及理由：
-
-```powershell
-resource-records @reconcile --apply --confirmation-value $value --operator $operator --reason $reason
-```
-
-确认会重验当前证据并仅追加本机确认记录；成功时 `result.mode` 为 `confirmed`，`confirmed` 为 `true`。`historicalStatus` 仍为 `unknown`，`receiptRecorded` 仍为 `false`；`journalSha256` 是确认前的日志摘要。不会重放登记或自动执行后项。需要继续时，只为明确未执行的项新建请求，重新核对前提并另取写库授权。
+在已获准且写入已启用的 Eagle 目标上，若对账确认确切引用未发布，可用原 `register` YAML 和同名原件显式续登记（建议填写 `expected_sha256`）。索引缺该引用时，适配器按登记键查找：无命中才走正常导入；唯一命中须按 ID 核对库、确切引用、登记键、所需标签、实际原件摘要及文件名，且对象未被索引占用，才复用原对象，仅发布固定索引并回读。新导入在受管备注记录原文件名；旧备注未记录时，只认经验证的实际原件路径的文件名，不认 Eagle 显示标题。同字节换文件名、多命中或无法验真都拒绝，不导入新对象、不改既有原件。静态预检不查库、不续登记。
 
 见[隔离示例](examples.md)获取随包输入。

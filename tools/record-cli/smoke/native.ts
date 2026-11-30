@@ -87,17 +87,20 @@ try {
         ? /resource-records <show\|trace\|fetch\|batch>/
         : /Usage:/
     );
-    if (name === "resource-records") {
-      assert.match(
-        help,
-        /maintenance reconcile-batch --recovery-dir .* --journal .* --operation /
-      );
-      assert.match(
-        help,
-        /--apply --confirmation-value .* --operator .* --reason /
-      );
-    }
   }
+  // Exercise the shipped batch entry without a library or write authorization.
+  const request = path.join(root, "edit.yaml");
+  fs.writeFileSync(
+    request,
+    "library_id: demo-markdown\noperations:\n  - action: metadata-update\n    id: absent\n    expected: {tags: [before]}\n    set: {tags: [after]}\n"
+  );
+  const preflight = cli("resource-records", [
+    "batch",
+    "--request-file",
+    request
+  ]);
+  assert.equal(preflight.status, "static-passed");
+  assert.equal(fs.existsSync(path.join(root, "resources")), false);
   fs.mkdirSync(path.join(root, "resources", "records"), { recursive: true });
   cli("resource-records", ["maintenance", "rebuild-index", "--apply"]);
   cli("resource-records", ["maintenance", "check-index"]);

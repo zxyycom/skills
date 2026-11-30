@@ -1,78 +1,69 @@
-//! Explicit V1 promotion or native empty-library bootstrap.
+//! Inspect historical indexes or create one synthetic seed in the explicit trial.
 
-use super::{publication::SnapshotContent, *};
-use std::{collections::HashMap, io::Write};
+use super::{publication::LEGACY_WRITE_DISABLED, *};
+use std::collections::HashMap;
 
 impl Eagle {
     pub(in crate::resource_records) fn initialize_current_index(
         &self,
         apply: bool,
     ) -> Result<Value, String> {
+        if let Some(id) = &self.fixed_index_id {
+            return self.inspect_fixed(id);
+        }
+        if self.fixed_trial {
+            return self.initialize_fixed_trial(apply);
+        }
+        #[cfg(test)]
+        if self.transport.can_publish_legacy_fixture() {
+            return self.initialize_legacy_fixture(apply);
+        }
+        if apply {
+            return Err(LEGACY_WRITE_DISABLED.into());
+        }
+        self.inspect_historical()
+    }
+
+    fn inspect_fixed(&self, id: &str) -> Result<Value, String> {
+        let loaded = self.fixed_current(id)?;
+        self.project(&loaded)?;
+        Ok(self.initialization_receipt("existing", &loaded.revision, Some(id)))
+    }
+
+    fn inspect_historical(&self) -> Result<Value, String> {
         self.check_path()?;
         if let Some(anchor) = self.anchor()? {
             return self.existing_index(&anchor);
         }
-        let Some(legacy) = self.legacy()? else {
-            return self.initialize_empty(apply);
-        };
-        self.project(&legacy)?;
-        self.check_path()?;
-        let status = if apply {
-            self.promote_legacy(&legacy)?;
-            "initialized"
-        } else {
-            "ready"
-        };
-        Ok(self.initialization_receipt(status, &legacy.revision, Some(&legacy.item_id)))
+        if let Some(legacy) = self.legacy()? {
+            self.project(&legacy)?;
+            self.check_path()?;
+            return Ok(self.initialization_receipt(
+                "read-only",
+                &legacy.revision,
+                Some(&legacy.item_id),
+            ));
+        }
+        self.assert_empty()?;
+        Ok(json!({"status":"read-only","libraryId":self.library_id}))
     }
 
-    fn existing_index(&self, anchor: &Anchor) -> Result<Value, String> {
+    pub(super) fn existing_index(&self, anchor: &Anchor) -> Result<Value, String> {
         let loaded = self.load_from_anchor(anchor)?;
         self.project(&loaded)?;
         Ok(self.initialization_receipt("existing", &loaded.revision, Some(&loaded.item_id)))
     }
 
-    fn promote_legacy(&self, loaded: &Loaded) -> Result<(), String> {
-        let mut item = self
-            .by_id(&loaded.item_id)?
-            .ok_or("Eagle STALE_INDEX: missing legacy head")?;
-        let mut annotation = self.check_legacy_anchor(&item, loaded)?;
-        self.require_legacy_head(loaded)?;
-        let pointer = self.pointer(&loaded.item_id, &loaded.revision);
-        annotation["currentIndex"] = json!(pointer);
-        item.tags.push(HEAD_TAG.into());
-        self.update_item(
-            json!({"id":item.id,"tags":item.tags,"annotation":annotation.to_string()}),
-        )?;
-        self.confirm_pointer(&pointer, None)
-    }
-
-    fn check_legacy_anchor(&self, item: &Item, loaded: &Loaded) -> Result<Value, String> {
-        let note = self.record_note(item, RECORD_FORMAT)?;
-        if note.sha256 != loaded.revision || !item.tags.iter().any(|tag| tag == RECORD_TAG) {
-            return Err("Eagle STALE_INDEX: legacy head annotation changed".into());
-        }
-        annotation(item)
-    }
-
-    fn require_legacy_head(&self, loaded: &Loaded) -> Result<(), String> {
-        let again = self
-            .legacy()?
-            .ok_or("Eagle STALE_INDEX: legacy library disappeared")?;
-        if self.anchor()?.is_some()
-            || again.revision != loaded.revision
-            || again.item_id != loaded.item_id
-        {
-            return Err("Eagle STALE_INDEX: library changed before initialization".into());
-        }
-        Ok(())
-    }
-
-    fn initialization_receipt(&self, status: &str, revision: &str, item_id: Option<&str>) -> Value {
+    pub(super) fn initialization_receipt(
+        &self,
+        status: &str,
+        revision: &str,
+        item_id: Option<&str>,
+    ) -> Value {
         json!({"status":status,"libraryId":self.library_id,"revision":revision,"itemId":item_id})
     }
 
-    fn assert_empty(&self) -> Result<(), String> {
+    pub(super) fn assert_empty(&self) -> Result<(), String> {
         self.check_path()?;
         if !self
             .items(json!({"fullDetails":false,"limit":1,"offset":0}))?
@@ -83,73 +74,48 @@ impl Eagle {
         self.check_path()
     }
 
-    fn initialize_empty(&self, apply: bool) -> Result<Value, String> {
-        self.assert_empty()?;
+    fn initialize_fixed_trial(&self, apply: bool) -> Result<Value, String> {
+        self.check_path()?;
         let manifest =
             json!({"schemaVersion":1,"libraryId":self.library_id,"resources":[],"relations":[]});
-        let content = SnapshotContent::encode(None, &manifest)?;
-        let guard = self.bootstrap_guard()?;
         if !apply {
-            return Ok(self.initialization_receipt("ready", &content.revision, None));
+            return Ok(json!({"status":"ready","libraryId":self.library_id}));
         }
-        let id = self.bootstrap(&content, &guard)?;
-        Ok(self.initialization_receipt("initialized", &content.revision, Some(&id)))
-    }
-
-    fn bootstrap_guard(&self) -> Result<PathBuf, String> {
-        let cache = self.default_cache()?;
-        self.check_local_path(&cache)?;
-        // Key the guard by physical library, independent of user ID or mirror override.
-        let key = sha(self.library.to_string_lossy().as_bytes());
-        let guard = cache.join(format!("bootstrap-{key}.json"));
-        match fs::symlink_metadata(&guard) {
-            Ok(_) => Err(bootstrap_unknown(&guard)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(guard),
-            Err(e) => Err(format!("Eagle bootstrap guard: {e}")),
-        }
-    }
-
-    fn bootstrap(&self, content: &SnapshotContent, guard: &Path) -> Result<String, String> {
-        let staged = self.stage_snapshot(content)?;
-        let cache = guard
-            .parent()
-            .ok_or("Eagle bootstrap guard: missing directory")?;
-        self.prepare_local_dir(cache)?;
-        self.assert_empty()?;
-        self.record_attempt(guard, &content.revision)?;
-        let pointer = self.pointer("$self", &content.revision);
-        let note = self.snapshot_note(
-            RECORD_FORMAT,
-            &content.revision,
-            "currentIndex",
-            json!(pointer),
+        self.hold_fixed_writer()?;
+        let stage = self.stage_dir()?;
+        let token = stage
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("Eagle fixed trial: missing stage identity")?;
+        let tag = format!("rr-fixed-trial-seed-{token}");
+        let bytes = super::fixed::encode_fixed(None, None, Some(&tag), &manifest);
+        let revision = sha(&bytes);
+        let source = stage.path().join(format!("{tag}.json"));
+        fs::write(&source, bytes).map_err(|e| format!("Eagle index stage: {e}"))?;
+        eprintln!(
+            "Eagle fixed trial seed tag: {tag}; if the add receipt is lost, inspect this tag before starting another trial"
         );
-        let id = self.add_item(&staged.path, &[RECORD_TAG, HEAD_TAG], &note.to_string())?;
-        self.confirm_pointer(&self.pointer(&id, &content.revision), None)?;
-        Ok(id)
+        let id = self.add_item(&source, &[&tag], "")?;
+        self.confirm_trial_seed(&id, &revision, &tag)
     }
 
-    fn record_attempt(&self, guard: &Path, revision: &str) -> Result<(), String> {
-        let mut pending = File::options()
-            .write(true)
-            .create_new(true)
-            .open(guard)
-            .map_err(|e| {
-                if e.kind() == io::ErrorKind::AlreadyExists {
-                    bootstrap_unknown(guard)
-                } else {
-                    format!("Eagle bootstrap guard: {e}")
-                }
-            })?;
-        let evidence =
-            json!({"libraryId":self.library_id,"revision":revision,"status":"attempted"});
-        pending
-            .write_all(evidence.to_string().as_bytes())
-            .and_then(|()| pending.sync_all())
-            .map_err(|e| format!("Eagle bootstrap guard: {e}"))
+    fn confirm_trial_seed(&self, id: &str, revision: &str, tag: &str) -> Result<Value, String> {
+        let loaded = self
+            .fixed_current(id)
+            .map_err(|e| format!("Eagle WRITE_OUTCOME_UNKNOWN: bootstrap item {id}: {e}"))?;
+        if loaded.revision != revision {
+            return Err(format!(
+                "Eagle WRITE_OUTCOME_UNKNOWN: bootstrap bytes differ for {id}"
+            ));
+        }
+        self.project(&loaded)?;
+        let mut receipt = self.initialization_receipt("initialized", revision, Some(id));
+        receipt["trialSeedTag"] = json!(tag);
+        Ok(receipt)
     }
 
-    fn legacy(&self) -> Result<Option<Loaded>, String> {
+    pub(super) fn legacy(&self) -> Result<Option<Loaded>, String> {
         if !self.tagged_page(REVISION_TAG, 1, 0)?.is_empty() {
             return Err(
                 "Eagle INDEX_CONFLICT: native revisions exist but the current pointer is missing"
@@ -177,15 +143,9 @@ impl Eagle {
             revision: revision.into(),
             item_id: head.id.clone(),
             bytes,
+            seed_tag: None,
         })
     }
-}
-
-fn bootstrap_unknown(guard: &Path) -> String {
-    format!(
-        "Eagle INITIALIZATION_OUTCOME_UNKNOWN: inspect library and bootstrap guard before retry: {}",
-        guard.display()
-    )
 }
 
 #[derive(Default)]

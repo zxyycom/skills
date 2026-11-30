@@ -1,12 +1,11 @@
 //! Verify a source through directory-relative, no-follow handles before it is
 //! read, then hand adapters a private, byte-verified copy under the same name.
-use super::Source;
+use super::{super::byte_copy::digest_copy, Source};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, File, Metadata, OpenOptions};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    io::{self, Seek},
+    io,
     path::{Component, Path, PathBuf},
     rc::Rc,
 };
@@ -23,21 +22,11 @@ struct Root {
 pub(super) struct ApprovedSource {
     root: SourceRoot,
     relative: PathBuf,
-    origin: Origin,
-    // Keep the preflight handle so a replacement cannot reuse its file ID.
-    _original: File,
+    description: Source,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Origin {
-    #[serde(flatten)]
-    source: Source,
-    identity: Identity,
-}
-
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
-pub(super) struct Identity {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Identity {
     volume: u64,
     file: u64,
 }
@@ -67,7 +56,7 @@ impl SourceRoot {
         expected: Option<&str>,
         library: Option<&Path>,
     ) -> Result<ApprovedSource, String> {
-        let (mut original, identity) = open_source(&self.0.directory, relative)?;
+        let mut original = open_source(&self.0.directory, relative)?;
         let path = self
             .0
             .path
@@ -77,24 +66,19 @@ impl SourceRoot {
         if !path.starts_with(&self.0.path) || library.is_some_and(|root| path.starts_with(root)) {
             return Err("registration source must be beneath the physical path_root and outside the target library".into());
         }
-        self.check_file(relative, identity)?;
+        self.check_binding()?;
         let sha256 = digest(&mut original)?;
-        self.check_file(relative, identity)?;
+        self.check_binding()?;
         if expected.is_some_and(|expected| expected != sha256) {
             return Err(format!(
                 "expected_sha256 mismatch for {}: observed {sha256}",
                 path.display()
             ));
         }
-        let origin = Origin {
-            source: Source { path, sha256 },
-            identity,
-        };
         Ok(ApprovedSource {
             root: self.clone(),
             relative: relative.into(),
-            origin,
-            _original: original,
+            description: Source { path, sha256 },
         })
     }
 
@@ -105,78 +89,57 @@ impl SourceRoot {
         }
         Ok(current)
     }
-
-    fn check_file(&self, relative: &Path, expected: Identity) -> Result<File, String> {
-        let (file, identity) = open_source(&self.check_binding()?, relative)?;
-        if identity != expected {
-            return Err("registration source changed file identity".into());
-        }
-        Ok(file)
-    }
 }
 
 impl ApprovedSource {
     pub(super) fn description(&self) -> &Source {
-        &self.origin.source
-    }
-    pub(super) fn origin(&self) -> Origin {
-        self.origin.clone()
+        &self.description
     }
 
     pub(super) fn recheck(&self) -> Result<(), String> {
-        self.root
-            .check_file(&self.relative, self.origin.identity)
-            .map(drop)
+        // Once staged, imports consume the approved byte copy, not the source pathname.
+        self.root.check_binding().map(drop)
     }
 
-    pub(super) fn stage(&self, recovery: &Path) -> Result<StagedSource, String> {
-        let mut input = self.root.check_file(&self.relative, self.origin.identity)?;
+    pub(super) fn stage(&self, staging_root: &Path) -> Result<StagedSource, String> {
+        let mut input = open_source(&self.root.check_binding()?, &self.relative)?;
         let directory = tempfile::Builder::new()
             .prefix("batch-source-")
-            .tempdir_in(recovery)
+            .tempdir_in(staging_root)
             .map_err(|e| format!("create private registration stage: {e}"))?;
         let name = self
-            .origin
-            .source
+            .description
             .path
             .file_name()
             .ok_or("registration source must have a filename")?;
         let path = directory.path().join(name);
-        copy_verified(&mut input, &path, &self.origin.source.sha256)?;
+        copy_verified(&mut input, &path, &self.description.sha256)?;
         self.recheck()?;
         Ok(StagedSource {
             _directory: directory,
             source: Source {
                 path,
-                sha256: self.origin.source.sha256.clone(),
+                sha256: self.description.sha256.clone(),
             },
         })
-    }
-}
-
-impl Origin {
-    pub(super) fn sha256(&self) -> &str {
-        &self.source.sha256
     }
 }
 
 fn copy_verified(input: &mut File, path: &Path, expected: &str) -> Result<(), String> {
     let mut out = std::fs::File::options()
         .create_new(true)
-        .read(true)
         .write(true)
         .open(path)
         .map_err(|e| format!("open private registration stage: {e}"))?;
-    io::copy(input, &mut out)
-        .and_then(|_| out.rewind())
-        .map_err(|e| format!("stage registration source: {e}"))?;
-    if digest(&mut out)? != expected {
+    let actual =
+        digest_copy(input, &mut out).map_err(|e| format!("stage registration source: {e}"))?;
+    if actual != expected {
         return Err("registration source bytes changed since preflight".into());
     }
     Ok(())
 }
 
-pub(super) fn walk_root(path: &Path) -> Result<(Dir, PathBuf), String> {
+fn walk_root(path: &Path) -> Result<(Dir, PathBuf), String> {
     if !path.is_absolute() {
         return Err("expected absolute source directory".into());
     }
@@ -228,7 +191,7 @@ fn directory_id(dir: &Dir) -> Result<Identity, String> {
     identity(&metadata).ok_or_else(|| "source directory has no stable file identity".into())
 }
 
-fn open_source(root: &Dir, relative: &Path) -> Result<(File, Identity), String> {
+fn open_source(root: &Dir, relative: &Path) -> Result<File, String> {
     let parent = relative
         .parent()
         .ok_or("expected a path beneath path_root")?;
@@ -251,7 +214,7 @@ fn source_parent(root: &Dir, parent: &Path) -> Result<Dir, String> {
     Ok(directory)
 }
 
-fn open_regular(directory: &Dir, name: &std::ffi::OsStr) -> Result<(File, Identity), String> {
+fn open_regular(directory: &Dir, name: &std::ffi::OsStr) -> Result<File, String> {
     let metadata = directory
         .symlink_metadata(name)
         .map_err(|e| e.to_string())?;
@@ -264,15 +227,10 @@ fn open_regular(directory: &Dir, name: &std::ffi::OsStr) -> Result<(File, Identi
         .open_with(name, &options)
         .map_err(|e| format!("open registration source: {e}"))?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
-    let identity = file_id(&metadata)?;
-    Ok((file, identity))
-}
-
-pub(super) fn file_id(meta: &Metadata) -> Result<Identity, String> {
-    if !meta.is_file() || is_link(meta) || !single_link(meta) {
+    if !metadata.is_file() || is_link(&metadata) || !single_link(&metadata) {
         return Err("registration source must be a regular, unlinked file".into());
     }
-    identity(meta).ok_or_else(|| "registration source has no stable file identity".into())
+    Ok(file)
 }
 
 #[cfg(unix)]
@@ -320,4 +278,37 @@ fn digest(file: &mut impl io::Read) -> Result<String, String> {
     let mut hash = Sha256::new();
     io::copy(file, &mut hash).map_err(|e| format!("read registration source: {e}"))?;
     Ok(format!("{:x}", hash.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn staging_uses_approved_bytes_not_the_file_identity() {
+        let work = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let relative = Path::new("original.bin");
+        let source = work.path().join(relative);
+        let replacement = work.path().join("replacement.bin");
+        fs::write(&source, b"approved").unwrap();
+        let root = SourceRoot::open(work.path()).unwrap();
+        let approved = root.approve(relative, None, None).unwrap();
+
+        fs::rename(&source, &replacement).unwrap();
+        fs::write(&source, b"approved").unwrap();
+        let staged = approved.stage(staging.path()).unwrap();
+        fs::write(&source, b"changed").unwrap();
+        assert_eq!(fs::read(&staged.source.path).unwrap(), b"approved");
+        assert_eq!(staged.source.sha256, approved.description().sha256);
+        assert!(
+            approved
+                .stage(staging.path())
+                .err()
+                .unwrap()
+                .contains("bytes changed")
+        );
+        assert_eq!(fs::read_dir(staging.path()).unwrap().count(), 1);
+    }
 }

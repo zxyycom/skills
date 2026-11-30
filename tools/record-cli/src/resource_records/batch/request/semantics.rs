@@ -1,4 +1,5 @@
 mod relations;
+use crate::resource_records::projection::ExactRef;
 use relations::Relations;
 
 use super::{Metadata, Operation, PackMember, Request};
@@ -61,33 +62,15 @@ fn identifier(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-struct ExactRef<'a> {
-    base: &'a str,
-    id: &'a str,
-    member: Option<&'a str>,
-}
-
-impl<'a> ExactRef<'a> {
-    fn parse(value: &'a str) -> Result<Self, String> {
-        let (base, member) = value
-            .split_once('#')
-            .map_or((value, None), |(base, member)| (base, Some(member)));
-        let (id, version) = base
-            .split_once('@')
-            .ok_or_else(|| format!("expected exact reference ID@VERSION[#MEMBER]: {value}"))?;
-        if !identifier(id) || !identifier(version) || member.is_some_and(|m| !identifier(m)) {
-            return Err(format!("invalid exact reference: {value}"));
-        }
-        Ok(Self { base, id, member })
+fn definition_ref(value: &str) -> Result<ExactRef<'_>, String> {
+    let reference = ExactRef::parse(value)?;
+    if !identifier(reference.resource)
+        || !identifier(reference.version)
+        || reference.member.is_some_and(|member| !identifier(member))
+    {
+        return Err(format!("invalid definition reference: {value}"));
     }
-
-    fn canonical(value: &'a str) -> Result<Self, String> {
-        let r = Self::parse(value)?;
-        if r.member == Some("main") {
-            return Err("use canonical reference without #main".into());
-        }
-        Ok(r)
-    }
+    Ok(reference)
 }
 
 impl Metadata {
@@ -137,10 +120,10 @@ enum FieldValue<'a> {
 
 #[derive(Default)]
 struct Definitions<'a> {
-    exact: HashMap<&'a str, usize>,
+    exact: HashMap<ExactRef<'a>, usize>,
     registrations: HashMap<&'a str, usize>,
-    file_versions: HashSet<&'a str>,
-    packs: HashMap<&'a str, &'a [PackMember]>,
+    file_versions: HashSet<ExactRef<'a>>,
+    packs: HashMap<ExactRef<'a>, &'a [PackMember]>,
 }
 
 impl<'a> Definitions<'a> {
@@ -148,48 +131,52 @@ impl<'a> Definitions<'a> {
         let Some(value) = op.definition() else {
             return Ok(());
         };
-        let r = ExactRef::canonical(value)?;
-        if self.exact.insert(value, index).is_some() {
+        let r = definition_ref(value)?;
+        let base = r.whole();
+        if self.exact.insert(r, index).is_some() {
             return Err(format!("duplicate definition: {value}"));
         }
         match op {
             Operation::Register { .. } => {
-                if self.packs.contains_key(r.base) {
-                    return Err(format!("conflicting pack and registration: {}", r.base));
+                if r.member == Some("main") {
+                    return Err("register a primary file with its canonical reference, without a member suffix".into());
                 }
-                self.file_versions.insert(r.base);
-                self.registrations.entry(r.id).or_insert(index);
+                if self.packs.contains_key(&base) {
+                    return Err(format!("conflicting pack and registration: {base}"));
+                }
+                self.file_versions.insert(base);
+                self.registrations.entry(r.resource).or_insert(index);
             }
             Operation::PackCreate { members, .. } => {
                 if r.member.is_some() {
                     return Err("pack requires a version reference".into());
                 }
-                if self.file_versions.contains(r.base) {
-                    return Err(format!("conflicting pack and registration: {}", r.base));
+                if self.file_versions.contains(&base) {
+                    return Err(format!("conflicting pack and registration: {base}"));
                 }
-                self.packs.insert(r.base, members);
-                self.registrations.entry(r.id).or_insert(index);
+                self.packs.insert(base, members);
+                self.registrations.entry(r.resource).or_insert(index);
             }
             _ => unreachable!("only registration and pack define a reference"),
         }
         Ok(())
     }
 
-    fn before(&self, value: &str, index: usize, pack_target: bool) -> Result<(), String> {
-        let r = ExactRef::canonical(value)?;
-        if self.exact.get(value).is_some_and(|i| *i >= index)
-            || (r.member.is_some() && self.exact.get(r.base).is_some_and(|i| *i >= index))
+    fn before(&self, r: ExactRef<'_>, index: usize, pack_target: bool) -> Result<(), String> {
+        let base = r.whole();
+        if self.exact.get(&r).is_some_and(|i| *i >= index)
+            || (r.member.is_some() && self.exact.get(&base).is_some_and(|i| *i >= index))
         {
-            return Err(format!("forward reference: {value}"));
+            return Err(format!("forward reference: {r}"));
         }
-        if let Some(members) = self.packs.get(r.base) {
+        if let Some(members) = self.packs.get(&base) {
             if pack_target {
-                return Err(format!("nested pack target: {value}"));
+                return Err(format!("nested pack target: {r}"));
             }
             if r.member
                 .is_some_and(|member| !members.iter().any(|m| m.id == member))
             {
-                return Err(format!("unknown pack member: {value}"));
+                return Err(format!("unknown pack member: {r}"));
             }
         }
         Ok(())
@@ -210,7 +197,11 @@ struct At<'a, 'd> {
 
 impl At<'_, '_> {
     fn reference(self, value: &str, pack_target: bool) -> Result<(), String> {
-        self.definitions.before(value, self.index, pack_target)
+        self.check_reference(ExactRef::parse(value)?, pack_target)
+    }
+
+    fn check_reference(self, reference: ExactRef<'_>, pack_target: bool) -> Result<(), String> {
+        self.definitions.before(reference, self.index, pack_target)
     }
 
     fn resource(self, id: &str) -> Result<(), String> {

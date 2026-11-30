@@ -128,20 +128,10 @@ fn read_request(a: &Args, file: &Path) -> Result<batch::Request, String> {
 
 fn bind_batch_target(a: &Args) -> Result<batch::Target, String> {
     let library = library_path(a)?;
-    let recovery = fetch::local_path(Path::new(
-        a.recovery.as_deref().ok_or("missing recovery directory")?,
-    ))?;
-    fetch::prepare_directory(&recovery, false)?;
-    let recovery = fs::canonicalize(&recovery).map_err(|e| e.to_string())?;
-    if fetch::overlaps(&recovery, &library) {
-        return Err("recovery directory must be disjoint from the physical library target".into());
-    }
     let id = a.library_id.as_deref().ok_or("missing library ID")?;
     Ok(batch::Target {
         library_id: id.into(),
         library_path: library,
-        recovery_dir: recovery,
-        adapter: adapter_name(a).into(),
     })
 }
 
@@ -194,13 +184,10 @@ fn ensure_index_cache_is_disjoint(
     if fetch::overlaps(index_cache, library) {
         return Err("Eagle index cache must be disjoint from the library".into());
     }
-    for other in a.cache.iter().chain(&a.recovery) {
-        let other = fetch::local_path(Path::new(other))?;
-        if fetch::overlaps(index_cache, &other) {
-            return Err(
-                "Eagle index cache must be disjoint from fetch cache and recovery directory".into(),
-            );
-        }
+    if let Some(cache) = &a.cache
+        && fetch::overlaps(index_cache, &fetch::local_path(Path::new(cache))?)
+    {
+        return Err("Eagle index cache must be disjoint from the fetch cache".into());
     }
     Ok(())
 }

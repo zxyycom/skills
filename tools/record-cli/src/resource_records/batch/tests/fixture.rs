@@ -13,11 +13,8 @@ impl Fixture {
         let target = Target {
             library_id: "demo".into(),
             library_path: dir.path().join("library"),
-            recovery_dir: dir.path().join("recover"),
-            adapter: "fixture".into(),
         };
         fs::create_dir(&target.library_path).unwrap();
-        fs::create_dir(&target.recovery_dir).unwrap();
         let request_file = dir.path().join("request.yaml");
         Self {
             _dir: dir,
@@ -78,12 +75,10 @@ impl WriteAdapter for Adapter {
         self.prepared.push(id.into());
         if let Some(source) = source {
             self.staged_source = Some(source.clone());
-            self.staged_bytes = fs::read(&source.path).unwrap();
         }
         if let Some(path) = self.swap_source.take() {
-            let bytes = fs::read(&path).unwrap();
             fs::rename(&path, path.with_extension("parked")).unwrap();
-            fs::write(path, bytes).unwrap();
+            fs::write(path, b"replacement after staging").unwrap();
         }
         if self.fail_prepare == Some(id) {
             Err("precondition mismatch".into())
@@ -95,6 +90,9 @@ impl WriteAdapter for Adapter {
         let id = id(operation);
         assert_eq!(plan["id"], id);
         self.committed.push(id.into());
+        if let Some(source) = &self.staged_source {
+            self.staged_bytes = fs::read(&source.path).unwrap();
+        }
         if self.lose_receipt == Some(id) {
             Err("lost commit receipt".into())
         } else {

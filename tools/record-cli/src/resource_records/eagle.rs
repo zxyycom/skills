@@ -3,6 +3,7 @@
 mod http;
 mod index;
 mod projection;
+mod service;
 mod write;
 
 #[cfg(test)]
@@ -34,6 +35,11 @@ pub(super) struct Eagle {
     library_id: String,
     transport: Box<dyn Transport>,
     index_cache: Option<PathBuf>,
+    fixed_index_id: Option<String>,
+    fixed_trial: bool,
+    fixed_trial_seed: Option<String>,
+    fixed_writer: RefCell<Option<File>>,
+    fixed_attempt: Option<write::FixedAttempt>,
     #[cfg(test)]
     fixture_cache_home: Option<PathBuf>,
     read_snapshot: RefCell<Option<index::Loaded>>,
@@ -53,7 +59,19 @@ struct Item {
 
 impl Eagle {
     pub(super) fn open(library: &Path, library_id: &str) -> Result<Self, String> {
-        Self::with_transport(library, library_id, Box::new(Loopback))
+        let fixed = fixed_id_from_env()?;
+        let trial = index::FixedTrial::from_environment(library, library_id)?;
+        let fixed_trial = trial.is_some();
+        let fixed_trial_seed = (fixed_trial && fixed.is_some())
+            .then(trial_seed_from_env)
+            .transpose()?;
+        let transport =
+            service::configured_transport(library, library_id, fixed.as_deref(), trial)?;
+        let mut eagle = Self::with_transport(library, library_id, transport)?;
+        eagle.fixed_index_id = fixed;
+        eagle.fixed_trial = fixed_trial;
+        eagle.fixed_trial_seed = fixed_trial_seed;
+        Ok(eagle)
     }
 
     fn with_transport(
@@ -73,6 +91,11 @@ impl Eagle {
             library_id: library_id.into(),
             transport,
             index_cache: None,
+            fixed_index_id: None,
+            fixed_trial: false,
+            fixed_trial_seed: None,
+            fixed_writer: RefCell::new(None),
+            fixed_attempt: None,
             #[cfg(test)]
             fixture_cache_home: None,
             read_snapshot: RefCell::new(None),
@@ -156,6 +179,19 @@ impl Eagle {
 
     // Never derive a path from an Eagle ID or open metadata/thumbnail paths.
     fn original(&self, item: &Item, expected: &str) -> Result<File, String> {
+        self.original_for_verification(item, valid_hash(expected))
+    }
+
+    fn original_for_verification(&self, item: &Item, verify_content: bool) -> Result<File, String> {
+        self.original_with_path(item, verify_content)
+            .map(|(file, _)| file)
+    }
+
+    fn original_with_path(
+        &self,
+        item: &Item,
+        verify_content: bool,
+    ) -> Result<(File, PathBuf), String> {
         let observed = item
             .file_path
             .as_deref()
@@ -165,21 +201,28 @@ impl Eagle {
         if same_path(&file, &self.library) || !within(&file, &self.library) {
             return Err("Eagle ORIGINAL_UNVERIFIED: original outside bound library".into());
         }
-        check_thumbnail(item, observed, &file, expected)?;
+        check_thumbnail(item, observed, &file, verify_content)?;
         if !fs::metadata(&file).is_ok_and(|meta| meta.is_file()) {
             return Err("Eagle ORIGINAL_UNAVAILABLE: not a regular file".into());
         }
-        File::open(file).map_err(|e| format!("Eagle ORIGINAL_UNAVAILABLE: {e}"))
+        let original = File::open(&file).map_err(|e| format!("Eagle ORIGINAL_UNAVAILABLE: {e}"))?;
+        Ok((original, file))
     }
 
-    fn verified_object(&self, id: &str, expected: &str) -> Result<File, String> {
-        use std::io::Seek;
+    fn open_bound_object(&self, id: &str, expected: &str) -> Result<File, String> {
         if !valid_item_id(id) || !valid_hash(expected) {
             return Err("Eagle INVALID_OBJECT: invalid ID or expected SHA-256".into());
         }
         self.check_path()?;
         let item = self.by_id(id)?.ok_or("Eagle ITEM_NOT_FOUND: object")?;
-        let mut original = self.original(&item, expected)?;
+        let original = self.original(&item, expected)?;
+        self.check_path()?;
+        Ok(original)
+    }
+
+    fn verified_object(&self, id: &str, expected: &str) -> Result<File, String> {
+        use std::io::Seek;
+        let mut original = self.open_bound_object(id, expected)?;
         verify(&mut original, expected)?;
         original
             .rewind()
@@ -189,18 +232,34 @@ impl Eagle {
     }
 }
 
+fn fixed_id_from_env() -> Result<Option<String>, String> {
+    match std::env::var("RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID") {
+        Ok(id) if valid_item_id(&id) => Ok(Some(id)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        _ => Err("Eagle INVALID_ARGUMENT: invalid RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID".into()),
+    }
+}
+
+fn trial_seed_from_env() -> Result<String, String> {
+    let seed = std::env::var("RESOURCE_RECORDS_EAGLE_TRIAL_SEED_TAG")
+        .map_err(|_| "Eagle INVALID_ARGUMENT: bind RESOURCE_RECORDS_EAGLE_TRIAL_SEED_TAG from initialization receipt")?;
+    index::valid_trial_seed(&seed)
+        .then_some(seed)
+        .ok_or_else(|| "Eagle INVALID_ARGUMENT: invalid fixed trial seed tag".into())
+}
+
 fn check_thumbnail(
     item: &Item,
     observed: &Path,
     file: &Path,
-    expected: &str,
+    verify_content: bool,
 ) -> Result<(), String> {
     let Some(thumb) = &item.thumbnail_path else {
         return Ok(());
     };
     let aliases = same_path(thumb, observed)
         || fs::canonicalize(thumb).is_ok_and(|resolved| same_path(&resolved, file));
-    if aliases && (item.no_thumbnail != Some(true) || !valid_hash(expected)) {
+    if aliases && (item.no_thumbnail != Some(true) || !verify_content) {
         return Err("Eagle ORIGINAL_UNVERIFIED: original aliases thumbnail".into());
     }
     Ok(())

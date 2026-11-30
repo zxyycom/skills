@@ -10,21 +10,14 @@ const EDIT: &str = "library_id: demo\noperations:\n  - {action: metadata-update,
 struct Fixture {
     _dir: tempfile::TempDir,
     root: PathBuf,
-    recovery: PathBuf,
 }
 
 impl Fixture {
     fn new(card: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("library");
-        let recovery = dir.path().join("recover");
-        let fixture = Self {
-            _dir: dir,
-            root,
-            recovery,
-        };
+        let fixture = Self { _dir: dir, root };
         fs::create_dir_all(fixture.root.join("resources/records")).unwrap();
-        fs::create_dir(&fixture.recovery).unwrap();
         fs::write(fixture.card(), card).unwrap();
         fs::write(fixture.collection(), COLLECTION).unwrap();
         let (index, _) = storage::scan(&fixture.root, "resources").unwrap();
@@ -55,12 +48,10 @@ impl Fixture {
     fn apply(&self, yaml: &str) -> Value {
         let result = apply(
             &Request::parse(yaml).unwrap(),
-            &self.recovery.join("request.yaml"),
+            &self._dir.path().join("request.yaml"),
             &Target {
                 library_id: "demo".into(),
                 library_path: self.root.clone(),
-                recovery_dir: self.recovery.clone(),
-                adapter: "markdown".into(),
             },
             &mut self.adapter(),
         )
@@ -150,7 +141,6 @@ fn markdown_later_unrepresentable_relation_prevents_supported_tag_edit() {
     assert_eq!(output["operations"][1]["status"], "not-applied");
     assert_eq!(fs::read(fixture.card()).unwrap(), CARD.as_bytes());
     assert_eq!(fs::read(fixture.index()).unwrap(), before);
-    assert_eq!(fs::read_dir(&fixture.recovery).unwrap().count(), 0);
 }
 
 #[test]
@@ -164,7 +154,6 @@ fn markdown_later_title_change_blocks_supported_tag_edit() {
     assert_eq!(output["operations"][1]["status"], "not-applied");
     assert_eq!(fs::read(fixture.card()).unwrap(), CARD.as_bytes());
     assert_eq!(fs::read(fixture.index()).unwrap(), index);
-    assert_eq!(fs::read_dir(&fixture.recovery).unwrap().count(), 0);
 }
 
 #[test]
@@ -189,7 +178,6 @@ fn markdown_later_unwritable_layout_blocks_all_tag_changes() {
     assert_eq!(fs::read(fixture.card()).unwrap(), CARD.as_bytes());
     assert_eq!(fs::read(path).unwrap(), before);
     assert_eq!(fs::read(fixture.index()).unwrap(), index);
-    assert_eq!(fs::read_dir(&fixture.recovery).unwrap().count(), 0);
 }
 
 #[test]

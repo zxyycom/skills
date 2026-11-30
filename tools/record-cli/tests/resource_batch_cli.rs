@@ -24,7 +24,6 @@ fn run(root: &Path, args: &[&str], expected_code: i32) -> Value {
 fn markdown_preview_does_not_require_or_create_a_library() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("absent-library");
-    let recovery = temp.path().join("absent-recovery");
     let request = temp.path().join("batch.yaml");
     let yaml = "library_id: fixture\noperations:\n  - {action: metadata-update, id: A, expected: {tags: [original]}, set: {tags: [changed]}}\n";
     fs::write(&request, yaml).unwrap();
@@ -43,16 +42,6 @@ fn markdown_preview_does_not_require_or_create_a_library() {
             .unwrap()
             .contains(&json!("library identity"))
     );
-    let mut recovery_without_apply = args.to_vec();
-    recovery_without_apply.extend(["--recovery-dir", recovery.to_str().unwrap()]);
-    let refused = run(&root, &recovery_without_apply, 2);
-    assert_eq!(refused["error"]["code"], "invalid-arguments");
-    assert!(
-        refused["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("--recovery-dir requires --apply")
-    );
     assert_eq!(fs::read(&request).unwrap(), yaml.as_bytes());
     let entries = fs::read_dir(temp.path())
         .unwrap()
@@ -66,9 +55,7 @@ fn markdown_conflict_keeps_verified_prefix_and_stops_the_suffix() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("library");
     let records = root.join("resources/records");
-    let recovery = temp.path().join("recovery");
     fs::create_dir_all(&records).unwrap();
-    fs::create_dir(&recovery).unwrap();
     fs::write(
         records.join("collection.md"),
         "---\nschemaVersion: 1\nkind: collection\nid: root\ntitle: Root\n---\n",
@@ -97,8 +84,6 @@ fn markdown_conflict_keeps_verified_prefix_and_stops_the_suffix() {
             request.to_str().unwrap(),
             "--library-id",
             "fixture",
-            "--recovery-dir",
-            recovery.to_str().unwrap(),
             "--apply",
         ],
         1,
@@ -129,4 +114,27 @@ fn markdown_conflict_keeps_verified_prefix_and_stops_the_suffix() {
     for (path, original) in &cards[1..] {
         assert_eq!(fs::read(path).unwrap(), original.as_bytes(), "{path:?}");
     }
+
+    fs::write(
+        &request,
+        "library_id: fixture
+operations:
+  - {action: metadata-update, id: C, expected: {tags: [original]}, set: {tags: [changed-c]}}
+",
+    )
+    .unwrap();
+    run(
+        &root,
+        &[
+            "batch",
+            "--request-file",
+            request.to_str().unwrap(),
+            "--library-id",
+            "fixture",
+            "--apply",
+        ],
+        0,
+    );
+    let observed = run(&root, &["show", "C"], 0);
+    assert_eq!(observed["result"]["record"]["tags"], json!(["changed-c"]));
 }

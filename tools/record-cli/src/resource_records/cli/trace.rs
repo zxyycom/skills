@@ -1,6 +1,6 @@
 use super::Args;
 use crate::resource_records::projection::{
-    Edge, ExactRef, MemberTarget, ProjectedMember, RecordKind, Snapshot,
+    Edge, ExactRef, MemberTarget, ProjectedMember, ProjectedVersion, RecordKind, Snapshot,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -40,44 +40,62 @@ pub(super) fn run(a: &Args, snapshot: &Snapshot) -> Result<Value, String> {
     }))
 }
 
-fn anchors(
-    snapshot: &Snapshot,
-    input: &str,
-    types: &[&str],
-) -> Result<(String, String, Vec<String>), String> {
+fn anchors(snapshot: &Snapshot, input: &str, types: &[&str]) -> Result<Anchors, String> {
     if !input.contains('@') {
-        if snapshot.record(input)?.kind != RecordKind::Collection {
-            return Err("trace a resource using its exact RESOURCE@VERSION reference".into());
-        }
-        return Ok((input.into(), input.into(), vec![input.into()]));
+        return collection_anchors(snapshot, input);
     }
     let reference = ExactRef::parse(input)?;
     let (version, member) = reference.locate(snapshot)?;
     let canonical = reference.to_string();
     let resolved = resolve_anchor(snapshot, member, types)?
-        .unwrap_or_else(|| reference_key(reference, member));
+        .unwrap_or_else(|| reference_key(reference, version, member));
     let mut starts = vec![canonical.clone()];
     if resolved != canonical {
         starts.push(resolved.clone());
     }
     if reference.member.is_none() {
-        // Only a bare version observes sibling member facts; synthetic /main may resolve to the version key.
-        starts.extend(
-            version
-                .members
-                .iter()
-                .map(|member| format!("{canonical}/{}", member.id)),
-        );
+        starts.extend(member_keys(reference, version));
     }
     Ok((canonical, resolved, starts))
 }
 
-fn reference_key(reference: ExactRef<'_>, member: Option<&ProjectedMember>) -> String {
-    if member.is_some() {
-        reference.to_string()
-    } else {
-        reference.version_ref()
+type Anchors = (String, String, Vec<String>);
+
+fn collection_anchors(snapshot: &Snapshot, input: &str) -> Result<Anchors, String> {
+    if snapshot.record(input)?.kind != RecordKind::Collection {
+        return Err("trace a resource using its exact RESOURCE@VERSION reference".into());
     }
+    Ok((input.into(), input.into(), vec![input.into()]))
+}
+
+fn member_keys(
+    reference: ExactRef<'_>,
+    version: &ProjectedVersion,
+) -> impl Iterator<Item = String> {
+    version
+        .members
+        .iter()
+        .map(move |member| reference.with_member(&member.id).to_string())
+        .chain(
+            version
+                .has_synthetic_main()
+                .then(|| reference.with_member("main").to_string()),
+        )
+}
+
+fn reference_key(
+    reference: ExactRef<'_>,
+    version: &ProjectedVersion,
+    member: Option<&ProjectedMember>,
+) -> String {
+    if reference.member == Some("main")
+        && member.is_none()
+        && let Some(id) = &version.primary_member_id
+    {
+        // Markdown exposes the same sole file by its declared ID and /main.
+        return reference.with_member(id).to_string();
+    }
+    reference.to_string()
 }
 
 fn resolve_anchor(
@@ -92,8 +110,8 @@ fn resolve_anchor(
         return Ok(None);
     };
     let target = ExactRef::parse(reference)?;
-    let (_, member) = target.locate(snapshot)?;
-    Ok(Some(reference_key(target, member)))
+    let (version, member) = target.locate(snapshot)?;
+    Ok(Some(reference_key(target, version, member)))
 }
 
 #[derive(Clone, Copy, Serialize)]

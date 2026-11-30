@@ -1,3 +1,4 @@
+mod detail;
 mod filters;
 
 use super::{Args, Output, PageWindow, markdown::Markdown};
@@ -16,7 +17,7 @@ pub(super) fn run(
     markdown: Option<&Markdown>,
 ) -> Result<Output, String> {
     if let Some(target) = a.positionals.first() {
-        return detail(adapter, snapshot, target, markdown.is_some()).map(Output::Json);
+        return detail::run(adapter, snapshot, target, markdown.is_some()).map(Output::Json);
     }
     let (page, window) = search_page(a, adapter, snapshot)?;
     if let (false, Some(view), Some(markdown)) = (a.json, a.view, markdown) {
@@ -70,43 +71,6 @@ fn page_json(page: &[Candidate<'_>], window: PageWindow, body: bool, markdown: b
         "truncated":window.total > window.offset.saturating_add(page.len()),
         "coverage":if body {"index-and-markdown-body"} else {"index"},
         "freshness":if markdown {"unchecked"} else {"current-index"},
-    })
-}
-
-fn detail(
-    adapter: &dyn ReadAdapter,
-    snapshot: &Snapshot,
-    target: &str,
-    markdown: bool,
-) -> Result<Value, String> {
-    let reference = target
-        .contains('@')
-        .then(|| ExactRef::parse(target))
-        .transpose()?;
-    let id = reference.map_or(target, |r| r.resource);
-    snapshot.record(id)?;
-    let mut value = adapter.detail(snapshot, id)?;
-    if !value.is_object() {
-        return Err("adapter detail must be a JSON object".into());
-    }
-    if let Some(reference) = reference {
-        if markdown {
-            Markdown::attach_selection(&mut value, reference)?;
-        } else {
-            value["selected"] = select_eagle(snapshot, reference)?;
-        }
-    }
-    value["ref"] = json!(target);
-    Ok(value)
-}
-
-fn select_eagle(snapshot: &Snapshot, reference: ExactRef<'_>) -> Result<Value, String> {
-    let (version, member) = reference.locate(snapshot)?;
-    Ok(match member {
-        None => json!({
-            "version":version.id,"members":version.members.iter().map(|m| &m.id).collect::<Vec<_>>(),
-        }),
-        Some(member) => json!({"member":member.id}),
     })
 }
 
@@ -201,7 +165,7 @@ fn default_hits(record: &ProjectedRecord) -> Vec<Hit<'_>> {
     record
         .versions
         .iter()
-        .map(|v| hit(record, format!("{}@{}", record.id, v.id), vec![]))
+        .map(|v| hit(record, ExactRef::for_version(record, v).to_string(), vec![]))
         .collect()
 }
 
@@ -266,20 +230,32 @@ impl VersionMatches<'_> {
         version: &ProjectedVersion,
         index: usize,
     ) -> Vec<Hit<'a>> {
-        let version_ref = format!("{}@{}", record.id, version.id);
+        let reference = ExactRef::for_version(record, version);
         let matched_main = version
             .file
             .as_ref()
             .filter(|file| self.filename_matches(file));
-        let fields = self.fields(version, index, matched_main.is_some());
+        let explicit_main = matched_main.is_some() && version.single_file().is_none();
+        let fields = self.fields(version, index, matched_main.is_some() && !explicit_main);
         let mut hits = Vec::new();
         if !fields.is_empty() {
-            hits.push(hit(record, version_ref.clone(), fields));
+            hits.push(hit(record, reference.to_string(), fields));
+        }
+        if explicit_main {
+            hits.push(hit(
+                record,
+                reference.with_member("main").to_string(),
+                vec!["filename".into()],
+            ));
         }
         for member in &version.members {
             let fields = self.member_fields(member, matched_main);
             if !fields.is_empty() {
-                hits.push(hit(record, format!("{version_ref}/{}", member.id), fields));
+                hits.push(hit(
+                    record,
+                    reference.with_member(&member.id).to_string(),
+                    fields,
+                ));
             }
         }
         hits
