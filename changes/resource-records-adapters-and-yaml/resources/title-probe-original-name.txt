@@ -1,1 +1,0 @@
-Synthetic resource for the independent title and original filename probes.
