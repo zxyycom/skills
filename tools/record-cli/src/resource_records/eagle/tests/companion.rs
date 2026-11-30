@@ -1,6 +1,7 @@
 //! Real mailbox exchange and Node companion, with no running Eagle or network.
 
 mod guards;
+mod lifecycle;
 
 use super::{super::service::Companion, *};
 use std::process::{Child, Command};

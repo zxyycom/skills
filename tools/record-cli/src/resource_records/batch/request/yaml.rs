@@ -1,3 +1,4 @@
+use crate::resource_records::batch::{MAX_REQUEST_BYTES, REQUEST_TOO_LARGE};
 use serde_json::{Map, Number, Value};
 use yaml_rust2::{
     Yaml,
@@ -5,13 +6,12 @@ use yaml_rust2::{
     scanner::TScalarStyle,
 };
 
-const MAX_BYTES: usize = 1024 * 1024;
 const MAX_NODES: usize = 10_000;
 const MAX_DEPTH: usize = 40;
 
 pub(super) fn document(text: &str) -> Result<Value, String> {
-    if text.len() > MAX_BYTES {
-        return Err("request exceeds 1 MiB".into());
+    if text.len() > MAX_REQUEST_BYTES {
+        return Err(REQUEST_TOO_LARGE.into());
     }
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     validate_directive(text)?;

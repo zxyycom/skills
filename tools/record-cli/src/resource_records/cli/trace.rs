@@ -158,7 +158,7 @@ struct Walk<'a> {
 
 struct ResultBudget<'a> {
     limits: Limits,
-    nodes: HashSet<String>,
+    nodes: HashSet<&'a str>,
     emitted: HashMap<usize, usize>,
     edges: Vec<MatchedEdge<'a>>,
     truncated: bool,
@@ -173,14 +173,14 @@ struct Step<'a> {
 }
 
 impl<'a> Walk<'a> {
-    fn new(edges: &'a [Edge], types: &[&str], limits: Limits, anchor: &str) -> Self {
+    fn new(edges: &'a [Edge], types: &[&str], limits: Limits, anchor: &'a str) -> Self {
         let mut walk = Self {
             edges,
             outbound: HashMap::new(),
             inbound: HashMap::new(),
             result: ResultBudget {
                 limits,
-                nodes: HashSet::from([anchor.into()]),
+                nodes: HashSet::from([anchor]),
                 emitted: HashMap::new(),
                 edges: Vec::new(),
                 truncated: false,
@@ -249,7 +249,7 @@ impl<'a> ResultBudget<'a> {
             return false;
         }
         if let Some(node) = step.next {
-            self.nodes.insert(node.into());
+            self.nodes.insert(node);
         }
         let index = self.emitted.entry(step.index).or_insert_with(|| {
             self.edges.push(MatchedEdge {

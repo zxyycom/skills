@@ -32,17 +32,6 @@ test("incremental Gate invalidates Novel Cards consumers for representative shar
     ];
     await prepareFixtureInputBaseline(fixture, inputs);
     for (const source of inputs) {
-      const warm = await prepareFixtureActivation(fixture);
-      for (const checkId of [
-        "script:check:skill-updaters",
-        "test:novel-cards:card-and-query-contract"
-      ]) {
-        assert.equal(
-          warm.decisions.find((item) => item.checkId === checkId)?.action,
-          "reuse",
-          source
-        );
-      }
       await observeFixtureInputChange(fixture, source, (changed) => {
         for (const checkId of [
           "script:check:skill-updaters",
@@ -58,6 +47,17 @@ test("incremental Gate invalidates Novel Cards consumers for representative shar
           );
         }
       });
+    }
+    const restored = await prepareFixtureActivation(fixture);
+    for (const checkId of [
+      "script:check:skill-updaters",
+      "test:novel-cards:card-and-query-contract"
+    ]) {
+      assert.equal(
+        restored.decisions.find((item) => item.checkId === checkId)?.action,
+        "reuse",
+        checkId
+      );
     }
   });
 });

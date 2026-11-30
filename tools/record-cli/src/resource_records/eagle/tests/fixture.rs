@@ -218,6 +218,15 @@ impl Fixture {
         }
     }
 
+    pub(super) fn writable_fixed(resources: Value) -> Self {
+        let f = Self::new();
+        f.fixed(
+            &json!({"schemaVersion":1,"libraryId":"fixture","resources":resources,"relations":[]}),
+        );
+        f.probe.borrow_mut().replacement = Some(ReplaceFixture::SaveWithoutReceipt);
+        f
+    }
+
     pub(super) fn reopen(&self) -> Eagle {
         self.open_with_id("fixture")
     }

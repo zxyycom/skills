@@ -1,6 +1,6 @@
 # Markdown 资源记录模型
 
-本页定义 Markdown 卡与其索引的字段、引用和跨字段约束；机器结构见[记录 schema](resource-record.schema.json)及[索引 schema](resource-index.schema.json)。Eagle 库的条目不是这些 Markdown 文件。这里描述可读记录的结构，不把每个字段宣称为 YAML 可写；具体写入范围见 [YAML 请求](batch-requests.md#静态预检与应用)。两种存储的操作入口见[CLI 契约](cli-operations.md)。
+本页定义 Markdown 源卡与派生索引的字段、引用和跨字段约束；机器结构见[记录 schema](resource-record.schema.json)及[索引 schema](resource-index.schema.json)。可读结构与写入能力分开定义：CLI 支持的编辑范围见 [YAML 请求](batch-requests.md#静态预检与应用)，Eagle 的读写绑定见 [CLI 契约](cli-operations.md#绑定目标和授权)。
 
 ## 存放、身份与字段
 

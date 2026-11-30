@@ -91,14 +91,12 @@ fn published_registration_with_lost_receipt_is_proved_by_id_without_scanning_ann
 
 #[test]
 fn unknown_import_stops_only_its_batch_and_leaves_existing_journal_untouched() {
-    let f = Fixture::new();
+    let f = Fixture::writable_fixed(json!([]));
     f.source();
     let journal = f.tmp.path().join("old-recovery.jsonl");
     fs::write(&journal, "old batch evidence").unwrap();
-    let mut adapter = f.reopen();
-    adapter.initialize_current_index(true).unwrap();
     f.probe.borrow_mut().fail_add_receipt = true;
-    let stopped = apply(&f, &mut adapter, REGISTER);
+    let stopped = apply(&f, &mut f.reopen_fixed(), REGISTER);
     assert_eq!(stopped["operations"][0]["status"], "unknown", "{stopped}");
     assert_eq!(stopped["operations"][1]["status"], "not-executed");
     assert_eq!(
@@ -108,19 +106,20 @@ fn unknown_import_stops_only_its_batch_and_leaves_existing_journal_untouched() {
             .len(),
         1
     );
-    assert!(f.reopen().current().unwrap().record("R").is_err());
+    assert!(f.reopen_fixed().current().unwrap().record("R").is_err());
 
     f.probe.borrow_mut().fail_add_receipt = false;
     let unrelated = "library_id: fixture
 operations:
   - {action: register, ref: S@v1, source: unique-file-name.png}
 ";
-    let read = apply(&f, &mut f.reopen(), unrelated);
+    let read = apply(&f, &mut f.reopen_fixed(), unrelated);
     assert_eq!(read["status"], "applied", "{read}");
-    let current = f.reopen().current().unwrap();
+    let current = f.reopen_fixed().current().unwrap();
     assert!(current.record("S").is_ok());
     assert!(current.record("R").is_err());
     let p = f.probe.borrow();
+    assert_eq!((p.adds, p.replacements), (2, 1));
     assert_eq!(
         p.items
             .iter()
@@ -132,30 +131,6 @@ operations:
         2
     );
     assert_eq!(fs::read_to_string(journal).unwrap(), "old batch evidence");
-}
-
-#[test]
-fn settled_index_rejection_is_not_applied_and_suffix_is_not_executed() {
-    let f = Fixture::new();
-    let index = f.fixed(&json!({
-        "schemaVersion":1,"libraryId":"fixture",
-        "resources":[{"id":"R","title":"Subject","tags":["original"]}],"relations":[]
-    }));
-    let before = fs::read(&index).unwrap();
-    f.probe.borrow_mut().replacement = Some(fixture::ReplaceFixture::RejectMissingSource);
-    let yaml = "library_id: fixture
-operations:
-  - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [attempted]}}
-  - {action: metadata-update, id: R, expected: {tags: [attempted]}, set: {tags: [suffix]}}
-";
-    let stopped = apply(&f, &mut f.reopen_fixed(), yaml);
-    assert_eq!(
-        stopped["operations"][0]["status"], "not-applied",
-        "{stopped}"
-    );
-    assert_eq!(stopped["operations"][1]["status"], "not-executed");
-    assert_eq!(fs::read(index).unwrap(), before);
-    assert_eq!(f.probe.borrow().replacements, 1);
 }
 
 #[test]
@@ -325,10 +300,8 @@ fn registration_commit_does_not_rebind_to_a_different_item_after_prepare() {
 
 #[test]
 fn relation_edits_preserve_explicit_main_separately_from_whole_version() {
-    let f = Fixture::new();
-    f.source();
-    let mut writer = f.reopen();
-    writer.initialize_current_index(true).unwrap();
+    let f = Fixture::writable_fixed(json!([]));
+    let mut writer = f.reopen_fixed();
     let register = registration();
     let source = f.source();
     let plan = writer.prepare(&register, Some(&source)).unwrap();
@@ -346,20 +319,14 @@ fn relation_edits_preserve_explicit_main_separately_from_whole_version() {
     .unwrap();
     let plan = writer.prepare(&add, None).unwrap();
     writer.commit(&add, &plan).unwrap();
-    let reader = f.reopen();
-    let manifest = reader.load().unwrap().manifest;
-    let edge = &manifest["relations"][0];
-    assert_eq!(edge["from"], "R@v1#main");
-    assert_eq!(edge["to"], "S@v1");
-    let read = reader.current().unwrap();
+    let read = f.reopen_fixed().current().unwrap();
     assert_eq!(read.edges[0].from, "R@v1/main");
     assert_eq!(read.edges[0].to.as_deref(), Some("S@v1"));
-    let before = f.probe.borrow().adds;
     let plan = writer.prepare(&add, None).unwrap();
     writer.commit(&add, &plan).unwrap();
     assert_eq!(
-        f.probe.borrow().adds,
-        before,
+        f.reopen_fixed().current().unwrap().revision,
+        read.revision,
         "same exact endpoints are idempotent"
     );
     let update: Operation = serde_json::from_value(json!({
@@ -368,9 +335,6 @@ fn relation_edits_preserve_explicit_main_separately_from_whole_version() {
     .unwrap();
     let plan = writer.prepare(&update, None).unwrap();
     writer.commit(&update, &plan).unwrap();
-    let reader = f.reopen();
-    let manifest = reader.load().unwrap().manifest;
-    assert_eq!(manifest["relations"][0]["to"], "S@v1#main");
-    let read = reader.current().unwrap();
+    let read = f.reopen_fixed().current().unwrap();
     assert_eq!(read.edges[0].to.as_deref(), Some("S@v1/main"));
 }

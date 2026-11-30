@@ -1,4 +1,5 @@
 use super::super::{
+    byte_copy::valid_sha256,
     graph,
     model::{self, Entry, Index},
 };
@@ -34,11 +35,15 @@ pub(in crate::resource_records) fn safe_dir(
     }
     Ok(p)
 }
-pub(in crate::resource_records) fn read_file(p: &Path) -> Result<Vec<u8>, String> {
+pub(super) fn require_regular_file(p: &Path) -> Result<(), String> {
     let m = fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
     if !m.is_file() || m.file_type().is_symlink() {
         return Err(format!("not a regular file: {}", p.display()));
     }
+    Ok(())
+}
+pub(in crate::resource_records) fn read_file(p: &Path) -> Result<Vec<u8>, String> {
+    require_regular_file(p)?;
     fs::read(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 pub(in crate::resource_records) fn scan(
@@ -98,33 +103,39 @@ pub(in crate::resource_records) fn decode_index(
     }
     let mut previous: Option<&str> = None;
     let mut paths = HashSet::new();
+    let source_prefix = format!("{dir}/records/");
     for e in &idx.records {
         model::validate_record(&e.record)?;
         if previous.is_some_and(|id| id >= e.record.id()) || !paths.insert(&e.source_path) {
             return Err("index records must have unique paths and sorted unique IDs".into());
         }
         previous = Some(e.record.id());
-        let Some(digest) = e.source_revision.strip_prefix("sha256:") else {
-            return Err("invalid sourceRevision".into());
-        };
-        if digest.len() != 64
-            || !digest
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            return Err("invalid sourceRevision".into());
-        }
-        if !safe_relative(&e.source_path)
-            || !e.source_path.starts_with(&format!("{dir}/records/"))
-            || e.source_path[format!("{dir}/records/").len()..].contains('/')
-            || !e.source_path.ends_with(".md")
-        {
-            return Err("invalid index sourcePath".into());
-        }
+        validate_index_source(e, &source_prefix)?;
     }
     let edges = graph::build(&idx.records)?;
     Ok((idx, edges))
 }
+
+fn validate_index_source(entry: &Entry, source_prefix: &str) -> Result<(), String> {
+    if !entry
+        .source_revision
+        .strip_prefix("sha256:")
+        .is_some_and(valid_sha256)
+    {
+        return Err("invalid sourceRevision".into());
+    }
+    if !safe_relative(&entry.source_path)
+        || entry
+            .source_path
+            .strip_prefix(source_prefix)
+            .is_none_or(|name| name.contains('/'))
+        || !entry.source_path.ends_with(".md")
+    {
+        return Err("invalid index sourcePath".into());
+    }
+    Ok(())
+}
+
 pub(in crate::resource_records) fn encode(idx: &Index) -> Result<Vec<u8>, String> {
     let mut b = serde_json::to_vec_pretty(idx).map_err(|e| e.to_string())?;
     b.push(b'\n');

@@ -229,8 +229,7 @@ impl Eagle {
     }
 
     fn decode_plan(&self, operation: &Operation, value: &Value) -> Result<Plan, String> {
-        let plan: Plan = serde_json::from_value(value.clone())
-            .map_err(|_| "Eagle INVALID_PLAN: malformed plan")?;
+        let plan = Plan::deserialize(value).map_err(|_| "Eagle INVALID_PLAN: malformed plan")?;
         if plan.library_id != self.library_id
             || !valid_hash(&plan.revision)
             || !valid_hash(&plan.after)

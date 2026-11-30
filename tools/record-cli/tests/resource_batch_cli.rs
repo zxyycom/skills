@@ -26,7 +26,9 @@ fn markdown_preview_does_not_require_or_create_a_library() {
     let root = temp.path().join("absent-library");
     let request = temp.path().join("batch.yaml");
     let yaml = "library_id: fixture\noperations:\n  - {action: metadata-update, id: A, expected: {tags: [original]}, set: {tags: [changed]}}\n";
-    fs::write(&request, yaml).unwrap();
+    let mut bytes = yaml.as_bytes().to_vec();
+    bytes.push(b'#');
+    bytes.resize(1024 * 1024, b'x');
     let args = [
         "batch",
         "--request-file",
@@ -34,6 +36,7 @@ fn markdown_preview_does_not_require_or_create_a_library() {
         "--library-id",
         "fixture",
     ];
+    fs::write(&request, &bytes).unwrap();
     let output = run(&root, &args, 0);
     assert_eq!(output["result"]["status"], "static-passed");
     assert!(
@@ -42,7 +45,12 @@ fn markdown_preview_does_not_require_or_create_a_library() {
             .unwrap()
             .contains(&json!("library identity"))
     );
-    assert_eq!(fs::read(&request).unwrap(), yaml.as_bytes());
+    assert_eq!(fs::read(&request).unwrap(), bytes);
+    bytes.push(b'x');
+    fs::write(&request, &bytes).unwrap();
+    let refused = run(&root, &args, 1);
+    assert_eq!(refused["error"]["message"], "request exceeds 1 MiB");
+    assert_eq!(fs::read(&request).unwrap(), bytes);
     let entries = fs::read_dir(temp.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name())

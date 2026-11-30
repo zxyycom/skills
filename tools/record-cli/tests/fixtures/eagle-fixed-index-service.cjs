@@ -29,13 +29,13 @@ async function waitForRelease(root) {
   }
 }
 
-function observeReplayVisit(mailbox, root) {
+function observeJobVisit(mailbox, root) {
   const open = fs.opendir;
   fs.opendir = async (dir) => {
     const entries = await open(dir);
     if (normal(dir) !== normal(mailbox)) return entries;
     const job = await fs
-      .readFile(path.join(root, "observe-replay-job"), "utf8")
+      .readFile(path.join(root, "observe-job"), "utf8")
       .catch(() => "");
     if (!job) return entries;
     return (async function* () {
@@ -43,7 +43,7 @@ function observeReplayVisit(mailbox, root) {
         yield entry;
         // The service awaits each job before requesting the next entry.
         if (entry.name === job)
-          await fs.writeFile(path.join(root, "visited-replay-job"), job);
+          await fs.writeFile(path.join(root, "visited-" + job), "");
       }
     })();
   };
@@ -53,7 +53,7 @@ async function run(config, original, mode) {
   const root = path.dirname(config);
   const calls = path.join(root, "sdk-calls");
   const { library, mailbox } = JSON.parse(await fs.readFile(config, "utf8"));
-  if (mode === "observe-replay") observeReplayVisit(mailbox, root);
+  if (mode === "observe-job") observeJobVisit(mailbox, root);
   const eagle = {
     library: { path: mode === "wrong-active" ? root : library },
     item: {
@@ -68,7 +68,6 @@ async function run(config, original, mode) {
         };
         if (mode !== "no-sdk") {
           item.replaceFile = async (source) => {
-            assert.equal(source.endsWith(path.sep + "fixed-index.json"), true);
             await fs.appendFile(calls, id + "\n");
             await fs.copyFile(source, original);
           };

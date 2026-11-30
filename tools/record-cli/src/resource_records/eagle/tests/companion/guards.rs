@@ -38,6 +38,14 @@ impl Offer {
         wait_file(&path);
         serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
     }
+
+    fn wait_for_processed_entry(&self, fixture: &Mailbox) {
+        let root = fixture.f.tmp.path();
+        let job = self.request["requestId"].as_str().unwrap();
+        fs::write(root.join("observe-job"), job).unwrap();
+        wake(fixture);
+        wait_file(&root.join(format!("visited-{job}")));
+    }
 }
 
 fn now_ms() -> u128 {
@@ -70,7 +78,7 @@ fn candidate(prior: &str, id: &str) -> Vec<u8> {
 #[test]
 fn companion_refuses_unbound_or_invalid_offers_and_never_replays_claimed_work() {
     let fixture = Mailbox::new();
-    let _host = fixture.host("observe-replay");
+    let _host = fixture.host("observe-job");
     let old = fs::read(&fixture.index).unwrap();
     let prior = sha(&old);
     let next = candidate(&prior, "FIXED");
@@ -102,7 +110,7 @@ fn companion_refuses_unbound_or_invalid_offers_and_never_replays_claimed_work() 
     let mut injection = Offer::new(&fixture, &prior, Some(&next));
     injection.request["missingSource"] = json!(true);
     injection.publish(&fixture);
-    wait_file(&injection.dir.path().join("claimed"));
+    injection.wait_for_processed_entry(&fixture);
     assert!(!injection.dir.path().join("receipt.json").exists());
     assert!(fixture.calls().is_empty());
     assert_eq!(fs::read(&fixture.index).unwrap(), old);
@@ -115,14 +123,7 @@ fn companion_refuses_unbound_or_invalid_offers_and_never_replays_claimed_work() 
     fs::write(&fixture.index, &old).unwrap();
     let receipt = offer.dir.path().join("receipt.json");
     fs::remove_file(&receipt).unwrap();
-    let root = fixture.f.tmp.path();
-    fs::write(
-        root.join("observe-replay-job"),
-        offer.request["requestId"].as_str().unwrap(),
-    )
-    .unwrap();
-    wake(&fixture);
-    wait_file(&root.join("visited-replay-job"));
+    offer.wait_for_processed_entry(&fixture);
     assert!(now_ms() < u128::from(offer.request["expiresAt"].as_u64().unwrap()));
     assert!(!receipt.exists());
     assert_eq!(fixture.calls(), "FIXED\n");

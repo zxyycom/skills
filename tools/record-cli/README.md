@@ -17,9 +17,9 @@ bun run test:record-delivery
 bun run check -- --scope record-rust
 ```
 
-资源领域的本地构建目标为 `resource-records`；构建后使用该二进制的 help，并按 [Resource Records](../../skills/resource-records/SKILL.md) 操作。构建成功、平台验收、发布和安装分别取证，不由源码存在推断。
+构建后用各二进制的帮助核对实际参数。决策和调查用 `help <command>`，以 `--root` 指定工作区；资源用 `resource-records --help`，分别按 [Markdown 或 Eagle 绑定](../../skills/resource-records/references/cli-operations.md#绑定目标和授权)操作。Windows Eagle 固定索引后台服务是另行启用的[伴随插件](eagle-fixed-index-service/README.md)，资源 CLI 的常规读操作不依赖它。
 
-具体命令和选项以二进制 `help <command>` 为入口，`--root` 指向工作区，领域目录选项为工作区相对路径。验证写操作须使用独立私有 fixture 和真实 Git 状态，不以示例目录指向真实记录。`smoke:record-rust` 默认读取 `tools/record-cli/target/release` 下的三个领域可执行文件，并自行创建私有 Git fixture；若构建时指定了 `--target` 或其他目标目录，通过环境变量 `RECORD_CLI_BIN_DIR` 指向包含三个可执行文件的 release 目录。`test:record-rust` 运行 Cargo 全 target 测试及 ignored 节点；scope 还包含格式、clippy、离线交付和项目代码质量检查。quick 不要求 Rust 工具链。执行命令不意味着目标平台或所有行为已经验收。
+`smoke:record-rust` 默认读取 `tools/record-cli/target/release` 下的三个领域可执行文件，并自行创建私有 Git fixture；若构建时指定了 `--target` 或其他目标目录，用 `RECORD_CLI_BIN_DIR` 指向三份同版可执行文件所在的 release 目录。验证写操作用独立 fixture；涉及 Git 的验收使用真实 Git 状态。`test:record-rust` 运行 Cargo 全 target 测试及 ignored 节点；`record-rust` scope 还包含格式、Clippy、离线交付和项目代码质量检查。quick 不要求 Rust 工具链。
 
 ## 仓库运行时
 

@@ -1,6 +1,13 @@
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 
+pub(super) fn valid_sha256(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 pub(super) fn digest_copy(reader: &mut dyn Read, writer: &mut dyn Write) -> io::Result<String> {
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 16 * 1024];

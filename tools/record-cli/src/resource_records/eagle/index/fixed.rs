@@ -4,6 +4,7 @@ use super::{
     super::http::{IndexReplacement, Replacement},
     *,
 };
+use crate::resource_records::byte_copy::digest_copy;
 use serde_json::value::RawValue;
 
 const FORMAT: &str = "resource-records-fixed-index-v1";
@@ -176,8 +177,10 @@ impl Eagle {
         let stage = self.stage_dir()?;
         let path = stage.path().join("fixed-index.json");
         fs::write(&path, &next.bytes).map_err(|e| format!("Eagle index stage: {e}"))?;
-        let staged = fs::read(&path).map_err(|e| format!("Eagle index stage: {e}"))?;
-        if sha(&staged) != next.revision {
+        let mut staged = File::open(&path).map_err(|e| format!("Eagle index stage: {e}"))?;
+        let digest = digest_copy(&mut staged, &mut io::sink())
+            .map_err(|e| format!("Eagle index stage: {e}"))?;
+        if digest != next.revision {
             return Err("Eagle FINGERPRINT_MISMATCH: staged index bytes".into());
         }
 

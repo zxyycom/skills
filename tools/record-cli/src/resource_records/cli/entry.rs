@@ -15,7 +15,7 @@ fn fail(command: &str, message: &str, status: i32) -> Value {
     } else if message.starts_with("Eagle INDEX_REQUIRED") {
         (
             "index-required",
-            "单独运行 maintenance initialize-index 预检；仅获准后加 --apply",
+            "请库维护方核对并绑定固定索引 ID；普通模式下 maintenance initialize-index 仅检查",
         )
     } else if message.starts_with("Eagle WRONG_LIBRARY") || message.contains("library identity") {
         (

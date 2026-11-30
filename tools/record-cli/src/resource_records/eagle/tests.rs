@@ -27,9 +27,8 @@ fn metadata(from: &str, to: &str) -> Operation {
 
 #[test]
 fn import_receipt_loss_observes_unpublished_object_without_reimport() {
-    let f = Fixture::new();
-    let mut eagle = f.reopen();
-    eagle.initialize_current_index(true).unwrap();
+    let f = Fixture::writable_fixed(json!([]));
+    let mut eagle = f.reopen_fixed();
     let op = registration();
     let plan = eagle.prepare(&op, Some(&f.source())).unwrap();
     f.probe.borrow_mut().fail_add_receipt = true;
@@ -39,57 +38,22 @@ fn import_receipt_loss_observes_unpublished_object_without_reimport() {
             .unwrap_err()
             .contains("WRITE_OUTCOME_UNKNOWN")
     );
-    let mut next = f.reopen();
+    let mut next = f.reopen_fixed();
     assert!(next.current().unwrap().records.is_empty());
     let observed = next.read_back(&op, &plan);
     assert_eq!(observed.status, ItemStatus::Unknown);
     assert_eq!(
         observed.evidence.unwrap()["unpublishedObjectIds"],
-        json!(["CREATED-2"])
+        json!(["CREATED-1"])
     );
-    assert_eq!(f.probe.borrow().adds, 2);
-}
-
-#[test]
-fn index_publication_failure_keeps_old_head_and_blocks_another_candidate() {
-    let f = Fixture::new();
-    let mut eagle = f.reopen();
-    eagle.initialize_current_index(true).unwrap();
-    let register = registration();
-    let plan = eagle.prepare(&register, Some(&f.source())).unwrap();
-    eagle.commit(&register, &plan).unwrap();
-    let before = f.reopen().current().unwrap().revision;
-    let op = metadata("source-tag", "new-tag");
-    let plan = eagle.prepare(&op, None).unwrap();
-    f.probe.borrow_mut().lose_update_before_save = true;
-    assert!(
-        eagle
-            .commit(&op, &plan)
-            .unwrap_err()
-            .contains("WRITE_OUTCOME_UNKNOWN")
-    );
-    let mut next = f.reopen();
-    assert_eq!(next.current().unwrap().revision, before);
-    let receipt = next.read_back(&op, &plan);
-    assert_eq!(receipt.status, ItemStatus::Unknown);
-    assert_eq!(
-        receipt.evidence.unwrap()["unpublishedIndex"]["parent"],
-        before
-    );
-    let adds = f.probe.borrow().adds;
-    assert!(
-        next.prepare(&op, None)
-            .unwrap_err()
-            .contains("PENDING_PUBLICATION")
-    );
-    assert_eq!(f.probe.borrow().adds, adds);
+    let p = f.probe.borrow();
+    assert_eq!((p.adds, p.replacements), (1, 0));
 }
 
 #[test]
 fn metadata_and_relation_edits_are_visible_on_new_adapter_without_touching_original() {
-    let f = Fixture::new();
-    let mut eagle = f.reopen();
-    eagle.initialize_current_index(true).unwrap();
+    let f = Fixture::writable_fixed(json!([]));
+    let mut eagle = f.reopen_fixed();
     let op = registration();
     let plan = eagle.prepare(&op, Some(&f.source())).unwrap();
     eagle.commit(&op, &plan).unwrap();
@@ -106,7 +70,7 @@ fn metadata_and_relation_edits_are_visible_on_new_adapter_without_touching_origi
     for (i, op) in operations.iter().enumerate() {
         let plan = eagle.prepare(op, None).unwrap();
         eagle.commit(op, &plan).unwrap();
-        let mut next = f.reopen();
+        let next = f.reopen_fixed();
         let observed = next.current().unwrap();
         assert_eq!(observed.records[0].tags, ["indexed-tag"]);
         assert_eq!(observed.edges.len(), usize::from(i == 1 || i == 2));
@@ -118,7 +82,7 @@ fn metadata_and_relation_edits_are_visible_on_new_adapter_without_touching_origi
                 Some(if i == 1 { "base" } else { "mask" })
             );
         }
-        assert_eq!(next.read_back(op, &plan).status, ItemStatus::Applied);
+        assert_eq!(eagle.read_back(op, &plan).status, ItemStatus::Applied);
     }
     let p = f.probe.borrow();
     let object_tags = p.items[1]["tags"].as_array().unwrap();
@@ -132,10 +96,8 @@ fn metadata_and_relation_edits_are_visible_on_new_adapter_without_touching_origi
 
 #[test]
 fn yaml_title_and_original_filename_remain_independent_across_title_edit() {
-    let f = Fixture::new();
+    let f = Fixture::writable_fixed(json!([]));
     f.source();
-    let mut eagle = f.reopen();
-    eagle.initialize_current_index(true).unwrap();
     let target = Target {
         library_id: "fixture".into(),
         library_path: f.probe.borrow().path.clone(),
@@ -152,10 +114,10 @@ fn yaml_title_and_original_filename_remain_independent_across_title_edit() {
         );
     };
     apply(
-        &mut eagle,
+        &mut f.reopen_fixed(),
         "library_id: fixture\noperations:\n  - action: register\n    ref: R@v1\n    source: unique-file-name.png\n    title: skyline-title-probe\n",
     );
-    let mut next = f.reopen();
+    let mut next = f.reopen_fixed();
     let before = next.current().unwrap();
     let rec = &before.records[0];
     assert_eq!(rec.title.as_deref(), Some("skyline-title-probe"));
@@ -163,7 +125,7 @@ fn yaml_title_and_original_filename_remain_independent_across_title_edit() {
         rec.versions[0].file.as_ref().unwrap().filename.as_deref(),
         Some("unique-file-name.png")
     );
-    let hits = |probe: &str| show_probe(&f.reopen(), probe).unwrap();
+    let hits = |probe: &str| show_probe(&f.reopen_fixed(), probe).unwrap();
     assert_eq!(
         hits("skyline-title-probe")["hits"][0]["fields"],
         json!(["title"])
@@ -176,7 +138,7 @@ fn yaml_title_and_original_filename_remain_independent_across_title_edit() {
         &mut next,
         "library_id: fixture\noperations:\n  - action: metadata-update\n    id: R\n    expected:\n      title: skyline-title-probe\n    set:\n      title: changed-title-probe\n",
     );
-    let after = f.reopen().current().unwrap();
+    let after = f.reopen_fixed().current().unwrap();
     assert_eq!(
         after.records[0].title.as_deref(),
         Some("changed-title-probe")

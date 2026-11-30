@@ -7,6 +7,7 @@ mod tests;
 
 use super::{
     batch::{Metadata, Observation, Operation, Source, WriteAdapter},
+    byte_copy::valid_sha256,
     cli::storage,
     model::{self, Record},
 };
@@ -176,19 +177,14 @@ fn check_card_layout(current: &str, edit: &Edit<'_>) -> Result<(), String> {
 }
 
 fn checked_plan(edit: &Edit<'_>, value: &Value) -> Result<Plan, String> {
-    let plan: Plan = serde_json::from_value(value.clone()).map_err(|_| "invalid Markdown plan")?;
+    let plan = Plan::deserialize(value).map_err(|_| "invalid Markdown plan")?;
     if plan.version != 1 || plan.id != edit.id {
         return Err("Markdown plan binding mismatch".into());
     }
     for fingerprint in [&plan.before, &plan.after] {
         if [&fingerprint.card_sha256, &fingerprint.index_sha256]
             .into_iter()
-            .any(|s| {
-                s.len() != 64
-                    || !s
-                        .bytes()
-                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            })
+            .any(|s| !valid_sha256(s))
         {
             return Err("invalid Markdown plan fingerprint".into());
         }

@@ -8,20 +8,14 @@ fn register(reference: &str, filename: &str) -> Operation {
 
 #[test]
 fn existing_version_without_a_member_declaration_cannot_be_extended() {
-    let f = Fixture::new();
-    f.add_legacy(
-        None,
-        &json!({"schemaVersion":1,"libraryId":"fixture",
-            "resources":[{"id":"R","versions":[{"id":"v1"}]}],"relations":[]}),
-    );
-    let mut adapter = f.reopen();
-    adapter.initialize_current_index(true).unwrap();
+    let f = Fixture::writable_fixed(json!([{"id":"R","versions":[{"id":"v1"}]}]));
+    let mut adapter = f.reopen_fixed();
     let revision = adapter.current().unwrap().revision;
     let source = f.source();
     let existing = register("R@v1/mask", "unique-file-name.png");
     let before = {
         let p = f.probe.borrow();
-        (p.adds, p.updates, p.items.clone())
+        (p.adds, p.replacements)
     };
 
     let error = adapter.prepare(&existing, Some(&source)).unwrap_err();
@@ -29,17 +23,14 @@ fn existing_version_without_a_member_declaration_cannot_be_extended() {
     assert!(error.contains("member"), "{error}");
     {
         let p = f.probe.borrow();
-        assert_eq!(
-            (p.adds, p.updates, &p.items),
-            (before.0, before.1, &before.2)
-        );
+        assert_eq!((p.adds, p.replacements), before);
     }
-    assert_eq!(f.reopen().current().unwrap().revision, revision);
+    assert_eq!(f.reopen_fixed().current().unwrap().revision, revision);
 
     let fresh = register("R@v2/mask", "unique-file-name.png");
     let plan = adapter.prepare(&fresh, Some(&source)).unwrap();
     adapter.commit(&fresh, &plan).unwrap();
-    let observed = f.reopen().current().unwrap();
+    let observed = f.reopen_fixed().current().unwrap();
     let record = observed.record("R").unwrap();
     assert!(
         record
@@ -57,9 +48,8 @@ fn existing_version_without_a_member_declaration_cannot_be_extended() {
 
 #[test]
 fn member_filename_hit_is_exact_even_when_main_and_member_bytes_match() {
-    let f = Fixture::new();
-    let mut adapter = f.reopen();
-    adapter.initialize_current_index(true).unwrap();
+    let f = Fixture::writable_fixed(json!([]));
+    let mut adapter = f.reopen_fixed();
     let main = f.source();
     let mask_path = main.path.with_file_name("matte-only.png");
     fs::copy(&main.path, &mask_path).unwrap();
@@ -75,7 +65,7 @@ fn member_filename_hit_is_exact_even_when_main_and_member_bytes_match() {
         let plan = adapter.prepare(&op, Some(source)).unwrap();
         adapter.commit(&op, &plan).unwrap();
     }
-    let fresh = f.reopen();
+    let fresh = f.reopen_fixed();
     let observed = fresh.current().unwrap();
     let version = &observed.record("R").unwrap().versions[0];
     let MemberTarget::Object(member) = &version.members[0].target else {
@@ -106,9 +96,8 @@ fn pack(reference: &str) -> Operation {
 }
 
 fn frozen_pack_fixture() -> (Fixture, Source) {
-    let f = Fixture::new();
-    let mut adapter = f.reopen();
-    adapter.initialize_current_index(true).unwrap();
+    let f = Fixture::writable_fixed(json!([]));
+    let mut adapter = f.reopen_fixed();
     let source = f.source();
     for reference in ["R@v1", "R@v1/mask"] {
         let op = register(reference, "unique-file-name.png");
@@ -124,7 +113,7 @@ fn frozen_pack_fixture() -> (Fixture, Source) {
 #[test]
 fn frozen_pack_preserves_member_order_and_verifies_target_originals() {
     let (f, source) = frozen_pack_fixture();
-    let mut next = f.reopen();
+    let mut next = f.reopen_fixed();
     let current = next.current().unwrap();
     let members = &current.record("P").unwrap().versions[0].members;
     assert_eq!(members.len(), 3);
@@ -147,7 +136,7 @@ fn frozen_pack_preserves_member_order_and_verifies_target_originals() {
         .as_ref()
         .unwrap();
     let p = f.probe.borrow();
-    let writes = (p.adds, p.updates);
+    let writes = (p.adds, p.replacements);
     let item = p
         .items
         .iter()
@@ -161,13 +150,13 @@ fn frozen_pack_preserves_member_order_and_verifies_target_originals() {
             .contains("FINGERPRINT_MISMATCH")
     );
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates), writes);
+    assert_eq!((p.adds, p.replacements), writes);
 }
 
 #[test]
 fn published_pack_projects_a_distinct_member_edge_for_each_alias() {
     let (f, _) = frozen_pack_fixture();
-    let observed = f.reopen().current().unwrap();
+    let observed = f.reopen_fixed().current().unwrap();
     let mut member_edges: Vec<_> = observed
         .edges
         .iter()
@@ -188,7 +177,7 @@ fn published_pack_projects_a_distinct_member_edge_for_each_alias() {
 #[test]
 fn replaying_a_frozen_pack_accepts_separator_aliases_but_not_changed_targets_or_order() {
     let (f, _) = frozen_pack_fixture();
-    let mut next = f.reopen();
+    let mut next = f.reopen_fixed();
     let before = next.current().unwrap().revision;
     let mut same = pack("P@v1");
     let Operation::PackCreate { members, .. } = &mut same else {
@@ -199,7 +188,7 @@ fn replaying_a_frozen_pack_accepts_separator_aliases_but_not_changed_targets_or_
     let plan = next.prepare(&same, None).unwrap();
     next.commit(&same, &plan).unwrap();
     assert_eq!(next.read_back(&same, &plan).status, ItemStatus::Applied);
-    assert_eq!(f.reopen().current().unwrap().revision, before);
+    assert_eq!(f.reopen_fixed().current().unwrap().revision, before);
 
     for change_order in [false, true] {
         let mut changed = pack("P@v1");
@@ -219,7 +208,7 @@ fn replaying_a_frozen_pack_accepts_separator_aliases_but_not_changed_targets_or_
             "{error}"
         );
     }
-    assert_eq!(f.reopen().current().unwrap().revision, before);
+    assert_eq!(f.reopen_fixed().current().unwrap().revision, before);
 }
 
 #[test]

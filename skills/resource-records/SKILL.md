@@ -4,15 +4,15 @@ description: >-
   从 Markdown 记录或 Eagle 库查找资源、追溯版本和素材关系、取回验真文件，
   或用 YAML 请求登记及编辑资源。
 metadata:
-  version: "9"
+  version: "10"
 ---
 
 # Resource Records
 
 先确认目标工作区或库和本次授权。使用同版包的 `bin/resource-records`（Windows 为 `bin/resource-records.exe`）；先核对 `--version` 和 `--help`。第一次使用，从[隔离示例](references/examples.md)跑通；连接现有数据时，按[目标绑定](references/cli-operations.md#绑定目标和授权)选择 Markdown 或 Eagle。
 
-- **Markdown**：工作区索引用于查找和追溯，源卡用于核对详情；可登记可变目录或文档入口，`batch` 只支持现有资源卡的标签编辑。
-- **Eagle**：查询按固定 ID 刷新查询副本，对库只读；刷新失败不使用旧缓存冒充结果。日常固定索引写入默认关闭：满足[写入启用门槛](references/cli-operations.md#eagle-写入启用门槛)且显式绑定同版后台伴随插件后，才按授权用 `batch --apply`。
+- **Markdown**：用工作区索引找候选、回读源卡核对详情。源卡可描述可变目录或文档入口；`batch` 只改已有资源卡的标签。
+- **Eagle**：查询对库只读。显式绑定[固定索引条目 ID](references/cli-operations.md#eagle-当前索引)才按该 ID 刷新本机副本；未绑定时只兼容读取历史索引。读不到有效索引就报告失败。写入默认关闭，按[写入门槛与插件绑定](references/cli-operations.md#eagle-写入启用门槛)启用后，仍须取得本次写入授权。
 
 | 要回答的问题 | 入口 | 核对结果 |
 | --- | --- | --- |

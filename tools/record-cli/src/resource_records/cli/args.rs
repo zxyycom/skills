@@ -53,7 +53,8 @@ pub(super) const HELP: &str = concat!(
     "  batch --request-file <edit.yaml> [--apply]\n",
     "  maintenance check-index (Markdown, read-only)\n",
     "  maintenance rebuild-index --apply (Markdown derived index only; authorized maintenance)\n",
-    "  maintenance initialize-index [--apply] (Eagle; explicit binding and authorized upgrade)\n",
+    "  maintenance initialize-index (Eagle; inspect the bound fixed index or historical status)\n",
+    "       Ordinary mode is read-only; --apply can seed only the explicit isolated trial.\n",
     "  Exact refs accept /member or #member. No query edits the library."
 );
 

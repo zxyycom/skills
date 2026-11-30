@@ -5,7 +5,7 @@
 ## Markdown 从零到取件及改标签
 
 1. 创建全新的临时目录，分设 `workspace`、`cache` 两个同级目录。在 `workspace/resources/records/` 保存下文[四张样例卡](#样例卡集合版本图包与逻辑入口)（每个 YAML 围栏的全部内容各存为一个 UTF-8 `.md` 文件，包括 `---` 和正文）。创建 `workspace/fixture/`，在其中的 `filename-marker.txt` 写入五字节 `hello`（无 BOM、无换行）；PowerShell 可在 `workspace` 下用 `Set-Content -LiteralPath fixture/filename-marker.txt -Value hello -NoNewline -Encoding utf8NoBOM`。将 [markdown-tags.yaml](../examples/markdown-tags.yaml) 复制到 `workspace`。
-2. 进入 `workspace`，逐条执行，下步仅在上步成功时继续。索引生成、标签修改和缓存写入仅对本夹具执行：
+2. 进入 `workspace`。以下命令只对本夹具生成索引、查询和取件；上步失败就停止。执行 `fetch` 前，从详情 JSON 的 `result.references[]` 找到 `ref` 为 `demo-image@v1` 的项，在 `members[]` 中取出 `demo-image@v1/main`，原样用于取件：
 
    ```sh
    resource-records maintenance rebuild-index --root . --apply
@@ -25,9 +25,7 @@
    resource-records maintenance check-index --root .
    ```
 
-   应用应返回该项已生效；两个新进程分别核对标签由 `候选` 变为 `留用`、索引仍一致。需要核对项目选择、正文搜索和图包时再看[附加查询](#markdown-附加查询)。
-
-   要从查询结果继续取件，从详情 JSON 的 `result.references` 选中 v1 的成员，将返回的 `demo-image@v1/main` 原样代入上面的 `fetch`。不要把同一条目下的整版引用 `demo-image@v1` 当成指定主文件。
+   应用应返回该项 `applied`；用后两条命令分别在新进程核对标签由 `候选` 变为 `留用`、索引仍一致。需要核对项目选择、正文搜索和图包时再看[附加查询](#markdown-附加查询)。
 
 ## 样例卡：集合、版本、图包与逻辑入口
 
@@ -174,7 +172,15 @@ resource-records fetch 'demo-pack@v1/main-view' --root . --cache-dir ../cache --
 
 ## YAML 离线预检示例
 
-离线预检只需同版程序、随包 YAML 和登记的本地原件，不接触 Eagle。把三个 Eagle 请求复制到同一新目录，在其下创建 `originals/`。以下 PowerShell 从该新目录写入两张不同的 16×16 合成 PNG，与登记示例的 SHA-256 对应；不需要下载素材。
+离线预检只需同版程序、随包 YAML 和登记的本地原件，不接触 Eagle。把三个请求复制到同一新目录：
+
+| 请求文件 | 验证什么 |
+| --- | --- |
+| [eagle-register-pack.yaml](../examples/eagle-register-pack.yaml) | 登记两份原件、输入关系和有序图包。 |
+| [eagle-edit.yaml](../examples/eagle-edit.yaml) | 编辑资源字段和关系角色。 |
+| [eagle-remove-relation.yaml](../examples/eagle-remove-relation.yaml) | 按 ID 解除关系；不删除原件。 |
+
+从该新目录执行以下 PowerShell，写入与登记摘要对应的两张 16×16 合成 PNG：
 
 ```powershell
 New-Item -ItemType Directory originals | Out-Null
@@ -188,4 +194,4 @@ New-Item -ItemType Directory originals | Out-Null
 
 ### 这些 Eagle 示例只做预检
 
-三个 YAML 展示请求形状：登记原件、输入关系和图包，编辑字段和关系角色，解除关系而不删除原件。本示例只执行离线预检；获准的真实写入另按[启用门槛及绑定说明](cli-operations.md#eagle-写入启用门槛)操作。
+这三个预检无需库绑定或插件。它们核对请求形状和登记字节；库内操作能力、旧值和回读须在获准的目标上另按[写入门槛及绑定说明](cli-operations.md#eagle-写入启用门槛)验证。

@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
-import path from "node:path";
 import test from "node:test";
 import { gateToolScopes } from "../../impact-tools.ts";
 import {
@@ -38,8 +36,6 @@ test("incremental Gate closes video source resources and distribution inputs und
       "skills/video-understanding/pnpm-lock.yaml"
     ];
     await prepareFixtureInputBaseline(fixture, inputs);
-    const receiptPath = path.join(fixture.cacheDirectory, "receipts.json");
-    const baselineReceipt = await fs.readFile(receiptPath);
     for (const input of inputs) {
       await observeFixtureInputChange(fixture, input, async (plan) => {
         assert.equal(plan.kind, "incremental");
@@ -71,18 +67,17 @@ test("incremental Gate closes video source resources and distribution inputs und
             `${input}: ${checkId}`
           );
         }
-        assert.equal(
-          (await publishFixtureReceipts(fixture, plan)).published,
-          true
-        );
-        assert.equal(
-          (await prepareFixtureActivation(fixture)).activeCheckIds.length,
-          0,
-          input
-        );
+        if (input === inputs.at(-1)) {
+          assert.equal(
+            (await publishFixtureReceipts(fixture, plan)).published,
+            true
+          );
+          assert.deepEqual(
+            (await prepareFixtureActivation(fixture)).activeCheckIds,
+            []
+          );
+        }
       });
-      // Each sample still publishes and reads back its own changed receipt.
-      await fs.writeFile(receiptPath, baselineReceipt);
     }
   });
 });

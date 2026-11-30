@@ -107,7 +107,13 @@ async function invokeSdk(replace, source) {
     const outcome = returned === false ? 'rejected' : returned === true ? 'returned-true' : 'non-boolean';
     return { outcome, returnedType };
   } catch (error) {
-    const errorCode = /^[A-Z][A-Z0-9_]{0,40}$/.test(error?.code) ? error.code : 'NO_CODE';
+    let errorCode = 'NO_CODE';
+    try {
+      const code = error?.code;
+      if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,40}$/.test(code)) errorCode = code;
+    } catch {
+      // SDK errors may expose an unreadable code property.
+    }
     return { outcome: 'rejected', errorCode };
   }
 }
@@ -131,26 +137,35 @@ async function replaceOnce(binding, input, status) {
   await approvedLibrary(binding.library);
   ensure(Date.now() < req.expiresAt, '请求已经超时');
   status.textContent = '正在等待 Eagle SDK 结算…';
-  const receipt = await sendReceipt(dir, req, await invokeSdk(replace, argument));
-  status.textContent = JSON.stringify(receipt, null, 2) + '\n请以 CLI 按同一 ID 回读的字节判定结果。';
+  try {
+    const result = await invokeSdk(replace, argument);
+    const receipt = await sendReceipt(dir, req, result);
+    status.textContent = JSON.stringify(receipt, null, 2) + '\n请以 CLI 按同一 ID 回读的字节判定结果。';
+  } catch {
+    status.textContent = 'SDK 调用后未能完成结算或发布回执。请按原固定 ID 独立回读原件真实字节，不要重试。';
+  }
 }
 
+let submitting = false;
 eagle.onPluginCreate(() => {
   const form = document.querySelector('#trial');
   const button = document.querySelector('#run');
   const status = document.querySelector('#status');
-  button.disabled = false;
-  form.addEventListener('submit', async event => {
+  button.disabled = submitting;
+  form.onsubmit = async event => {
     event.preventDefault();
+    if (submitting) return;
+    submitting = true;
     button.disabled = true;
     try {
       const input = id => document.getElementById(id).value.trim();
       const binding = { library: input('library'), id: input('item-id'), seed: input('seed') };
       await replaceOnce(binding, input('request'), status);
     } catch (error) {
-      status.textContent = String(error);
+      status.textContent = '未调用 SDK：' + String(error);
     } finally {
+      submitting = false;
       button.disabled = false;
     }
-  });
+  };
 });

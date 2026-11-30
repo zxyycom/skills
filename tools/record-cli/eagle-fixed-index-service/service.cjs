@@ -148,7 +148,7 @@ async function serviceJobs(eagle, binding, enabled) {
   }
 }
 
-async function start(eagle, configFile) {
+async function start(eagle, configFile, onWatchFailure) {
   const binding = await wire.loadBinding(configFile);
   let running = true;
   const enabled = async () => {
@@ -167,10 +167,15 @@ async function start(eagle, configFile) {
     if (name === null || name.startsWith("wake-")) void wake();
   });
   const stop = () => {
+    if (!running) return;
     running = false;
     watcher.close();
   };
-  watcher.on("error", stop);
+  watcher.on("error", () => {
+    if (!running) return;
+    stop();
+    onWatchFailure?.();
+  });
   void wake();
   return stop;
 }

@@ -19,11 +19,20 @@ const version =
     }
   ]);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "record-cli-smoke-"));
+// Both direct Git calls and Git launched by the record CLI must see only this fixture.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([key]) => !key.toUpperCase().startsWith("GIT_")
+  )
+);
+env.GIT_CONFIG_NOSYSTEM = "1";
+env.GIT_CONFIG_GLOBAL = path.join(root, "fixture.gitconfig");
 const binary = (name: string) =>
   path.join(bins, name + (process.platform === "win32" ? ".exe" : ""));
 function run(command: string, args: string[], expected = 0) {
   const result = spawnSync(command, args, {
     cwd: root,
+    env,
     encoding: "utf8",
     timeout: 30000,
     maxBuffer: 1024 * 1024
@@ -183,7 +192,7 @@ try {
   const original = fs.readFileSync(fixture, "utf8");
   fs.writeFileSync(path.join(decisions, "record.md"), original);
   cli("decision-records", ["sync-index", "--decisions-dir", "records"]);
-  git("init", "-q");
+  git("init", "-q", "--template=");
   git("config", "core.autocrlf", "false");
   git("config", "commit.gpgsign", "false");
   git("config", "user.name", "Fixture");

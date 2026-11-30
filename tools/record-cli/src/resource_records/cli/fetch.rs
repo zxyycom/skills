@@ -1,6 +1,6 @@
 use crate::{
     resource_records::{
-        byte_copy::digest_copy,
+        byte_copy::{digest_copy, valid_sha256},
         projection::{ExactRef, MemberTarget, Object, ProjectedVersion, ReadAdapter, Snapshot},
     },
     source::{self, RelativePath},
@@ -60,7 +60,7 @@ fn resolve<'a>(
     let mut visited = HashSet::new();
     let mut expected_digests = Vec::new();
     let object = loop {
-        if !visited.insert(reference.to_string()) {
+        if !visited.insert(reference) {
             return Err("pack alias cycle".into());
         }
         adapter.verify_fetch(snapshot, reference.resource)?;
@@ -104,17 +104,10 @@ fn validate_object(object: &Object, expected_digests: &[&String]) -> Result<(), 
     {
         return Err("pack member fingerprint does not match the target revision".into());
     }
-    if object.locator.is_empty() || !valid_digest(&object.sha256) {
+    if object.locator.is_empty() || !valid_sha256(&object.sha256) {
         return Err("no locally retrievable original with a registered SHA-256".into());
     }
     Ok(())
-}
-
-fn valid_digest(digest: &str) -> bool {
-    digest.len() == 64
-        && digest
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 fn existing(path: &Path) -> bool {

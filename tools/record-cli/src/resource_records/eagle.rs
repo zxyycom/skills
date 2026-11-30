@@ -10,6 +10,7 @@ mod write;
 mod tests;
 
 use self::http::{Loopback, Tool, Transport};
+use super::byte_copy::valid_sha256 as valid_hash;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -294,13 +295,6 @@ fn valid_item_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-}
-
-fn valid_hash(hash: &str) -> bool {
-    hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn sha(bytes: &[u8]) -> String {

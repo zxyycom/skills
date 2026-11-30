@@ -1,5 +1,5 @@
 mod relations;
-use crate::resource_records::projection::ExactRef;
+use crate::resource_records::{byte_copy::valid_sha256, projection::ExactRef};
 use relations::Relations;
 
 use super::{Metadata, Operation, PackMember, Request};
@@ -280,12 +280,7 @@ fn registration_fields(source: &str, digest: Option<&str>) -> Result<(), String>
     if source.split(['/', '\\']).any(|part| part == "..") {
         return Err("source must stay beneath path_root; parent segments are not supported".into());
     }
-    if digest.is_some_and(|s| {
-        s.len() != 64
-            || !s
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    }) {
+    if digest.is_some_and(|s| !valid_sha256(s)) {
         return Err("expected_sha256 must be 64 lowercase hexadecimal characters".into());
     }
     Ok(())
