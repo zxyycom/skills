@@ -2,6 +2,7 @@
   "id": "ZRRXFIXEDSV01",
   "version": "0.0.1",
   "name": "Resource Records 固定索引服务",
+  "keywords": [],
   "platform": "win",
   "logo": "/logo.png",
   "devTools": false,
