@@ -1,7 +1,7 @@
 ### Case TEST-EVIDENCE-PROJECT-SOURCE-DRIFT-001: 项目生产器拒绝注册期间变更的源输入
 
 Tests:
-- `test:0c1fb0df0ce52758f84cabf5d26ef7351f66093ef6c6f1d4dc1ca61e2d882d45`
+- `test:c2a600ed835357926f1f283f2d0e052b236708cb1a084c808bddd849e028184b`
 
 Tags:
 - `repository-tooling`
