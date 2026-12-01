@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  prepareChangedFixtureActivation,
+  observeFixtureInputChange,
+  prepareFixtureInputBaseline,
   withImpactFixture
 } from "./impact-test-support.ts";
 
 test("incremental Gate selects write and canonical consumer tests for their leaves", async () => {
   await withImpactFixture(async (fixture) => {
-    for (const [input, checkId] of [
+    const inputs = [
       [
         "tools/shared/tests/version-control/blob/version-control-blob-write.test.ts",
         "script:test:version-control"
@@ -28,11 +29,17 @@ test("incremental Gate selects write and canonical consumer tests for their leav
         "scripts/lib/vibe-gate/impact/tests/impact-write-canonical-inputs.test.ts",
         "script:test:check"
       ]
-    ] as const) {
-      const plan = await prepareChangedFixtureActivation(fixture, input);
-      assert.equal(plan.kind, "incremental");
-      assert.deepEqual(plan.snapshot.unclassifiedPaths, []);
-      assert.ok(plan.activeCheckIds.includes(checkId), input);
+    ] as const;
+    await prepareFixtureInputBaseline(
+      fixture,
+      inputs.map(([input]) => input)
+    );
+    for (const [input, checkId] of inputs) {
+      await observeFixtureInputChange(fixture, input, (plan) => {
+        assert.equal(plan.kind, "incremental");
+        assert.deepEqual(plan.snapshot.unclassifiedPaths, []);
+        assert.ok(plan.activeCheckIds.includes(checkId), input);
+      });
     }
   });
 });

@@ -76,7 +76,9 @@ void test("migration restores verified bytes after a concurrent legacy-directory
     const oldIndexPath = path.join(root, "test-evidence-index.json");
     const oldIndex = await fs.readFile(oldIndexPath, "utf8");
     const oldIndexMode = (await fs.stat(oldIndexPath)).mode & 0o777;
-    assert.equal(oldIndexMode, 0o640);
+    // Windows reports a synthesized mode, not distinct POSIX permission bits.
+    // Both platforms still compare the restored modes to the observed originals.
+    if (process.platform !== "win32") assert.equal(oldIndexMode, 0o640);
     const concurrentDirectory = path.join(root, "access-control");
     const concurrentPath = path.join(concurrentDirectory, "concurrent.txt");
     const concurrentBytes = "preserve this concurrent file\n";
@@ -124,7 +126,7 @@ void test("migration preserves a source replaced after preflight instead of unli
     const root = path.join(workspaceRoot, "docs/test-evidence");
     const oldCasePath = path.join(root, "access-control/auth-role-access.md");
     const oldCase = await fs.readFile(oldCasePath, "utf8");
-    const oldCaseIdentity = await fs.lstat(oldCasePath);
+    const oldCaseIdentity = await fs.lstat(oldCasePath, { bigint: true });
     const oldIndexPath = path.join(root, "test-evidence-index.json");
     const oldIndex = await fs.readFile(oldIndexPath, "utf8");
     const replacementPath = path.join(root, "replacement.md");
@@ -163,7 +165,7 @@ void test("migration preserves a source replaced after preflight instead of unli
         "test did not replace the source after preflight"
       );
       assert.equal(await fs.readFile(oldCasePath, "utf8"), oldCase);
-      const replacementIdentity = await fs.lstat(oldCasePath);
+      const replacementIdentity = await fs.lstat(oldCasePath, { bigint: true });
       assert.notEqual(replacementIdentity.ino, oldCaseIdentity.ino);
       assert.equal(await fs.readFile(oldIndexPath, "utf8"), oldIndex);
       await assert.rejects(fs.lstat(path.join(root, "cases")));

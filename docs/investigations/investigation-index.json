@@ -1344,6 +1344,34 @@
       ],
       "title": "Absorbed submodule 环境任务根发现失败"
     },
+    "261130-windows-selected-gate-fixtures": {
+      "formedAt": "2026-11-30T16:08:37Z",
+      "name": "windows-selected-gate-fixtures",
+      "question": "资源 CLI 的 Windows 选定门禁为什么报告失败与超时，怎样区分检查器、测试环境和产品缺陷？",
+      "relations": [],
+      "resourceIds": [],
+      "sourcePath": "261130-windows-selected-gate-fixtures.md",
+      "tags": [
+        "gate-execution",
+        "regression-testing",
+        "windows"
+      ],
+      "title": "Windows 上资源门禁的换行、夹具与执行预算"
+    },
+    "261201-eagle-request-expiry-clock-boundary": {
+      "formedAt": "2026-12-01T07:39:35Z",
+      "name": "eagle-request-expiry-clock-boundary",
+      "question": "为什么有机会在 30 秒有效期内拒绝刚提交的替换，哪些证据能区分提前过期、路径错误和 SDK 失败？",
+      "relations": [],
+      "resourceIds": [],
+      "sourcePath": "261201-eagle-request-expiry-clock-boundary.md",
+      "tags": [
+        "eagle",
+        "resource-records",
+        "windows"
+      ],
+      "title": "Eagle 固定索引替换请求的提前过期"
+    },
     "adopt-native-lock-and-atomic-write-libraries": {
       "formedAt": "2026-08-07T01:45:30+08:00",
       "name": "adopt-native-lock-and-atomic-write-libraries",
@@ -2077,6 +2105,8 @@
       "261110-native-full-check-io-costs": "sha256:d932360808c439e55d5683f838d8e58be8da082f29d0f8e1ad0412410f158f56",
       "261110-rust-byte-literal-function-metrics-boundary": "sha256:ac2065a8b224e66cb0db544ea1ffc0fd0c27a74240d1ea6c25151ed12a7c8783",
       "261114-absorbed-submodule-task-root": "sha256:856d84883d4a3bf15d14659555bdbbe00be5fa2dbdcd97d2d2c7859a42b5b631",
+      "261130-windows-selected-gate-fixtures": "sha256:0bbd6d2f823c7c6d760e6e74094cdd91e36b9974df1cbe96f58de3be79277859",
+      "261201-eagle-request-expiry-clock-boundary": "sha256:8e338da0f6824caa9b1a7853ad9ff572d334e1e0b9d1dc7832a5efc5cd3bb7a4",
       "adopt-native-lock-and-atomic-write-libraries": "sha256:512b8f0c5b6466034d7d851032bf41af7413a227bdd19c62959fc2ad343d495c",
       "adopt-preflight-warning-and-single-predecessor-collapse": "sha256:343e4b0b69f8d4a7c6c86076b32e6ccaed33de6e1d7ce2b1c3da47c7af6ad81a",
       "align-prompt-optimize-name-and-trigger": "sha256:e4e01b8bb7928330e3e81cf7fd359ddbfb90f1f229de8de540eefe9cb6c441e4",

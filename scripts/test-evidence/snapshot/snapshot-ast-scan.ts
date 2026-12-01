@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { AstGrepMatch } from "./snapshot-types.ts";
 import {
+  commandDiagnostic,
   isWithin,
   posixRelative,
   runSnapshotCommand,
@@ -147,7 +148,7 @@ function astGrepFileBatches(
   return batches;
 }
 
-function parseAstGrepMatches(
+export function parseAstGrepMatches(
   value: unknown,
   workspaceRoot: string,
   expectedSourcePaths: ReadonlySet<string>
@@ -252,7 +253,8 @@ export async function astGrepPatternsJson(
   workspaceRoot: string,
   patterns: readonly string[],
   filePaths: readonly string[],
-  modules: SnapshotModuleScan
+  modules: SnapshotModuleScan,
+  runCommand = runSnapshotCommand
 ): Promise<ReadonlyMap<string, readonly AstGrepMatch[]>> {
   const combined: string[] = [];
   const compatible: string[] = [];
@@ -285,7 +287,7 @@ export async function astGrepPatternsJson(
     )
     .join("\n---\n");
   for (const batch of astGrepFileBatches(workspaceRoot, combined)) {
-    const result = await runSnapshotCommand(
+    const result = await runCommand(
       executable,
       ["scan", "--inline-rules", rules, ...batch, "--json=compact"],
       workspaceRoot
@@ -293,11 +295,11 @@ export async function astGrepPatternsJson(
     // info 规则命中也应为 0；任何非零状态都是扫描失败。
     if (result.exitCode !== 0) {
       throw snapshotFailure(
-        `ast-grep scan failed for a ${batch.length}-file batch: ${result.output.trim()}`
+        `ast-grep scan failed for a ${batch.length}-file batch: ${commandDiagnostic(result)}`
       );
     }
     appendRuleMatches(
-      parseAstGrepOutput(result.output, batch.length),
+      parseAstGrepOutput(result.stdout, batch.length),
       workspaceRoot,
       new Set(batch),
       byRule
@@ -308,18 +310,25 @@ export async function astGrepPatternsJson(
       byPattern
         .get(pattern)
         ?.push(
-          ...(await astGrepJson(executable, workspaceRoot, pattern, compatible))
+          ...(await astGrepJson(
+            executable,
+            workspaceRoot,
+            pattern,
+            compatible,
+            runCommand
+          ))
         );
     }
   }
   return byPattern;
 }
 
-export async function astGrepJson(
+async function astGrepJson(
   executable: string,
   workspaceRoot: string,
   pattern: string,
-  filePaths: readonly string[]
+  filePaths: readonly string[],
+  runCommand: typeof runSnapshotCommand
 ): Promise<readonly AstGrepMatch[]> {
   const expectedSourcePaths = new Set(
     filePaths.map((filePath) => posixRelative(workspaceRoot, filePath))
@@ -330,19 +339,19 @@ export async function astGrepJson(
     throw snapshotFailure("ast-grep batch requires at least one source file");
   }
   for (const batch of batches) {
-    const result = await runSnapshotCommand(
+    const result = await runCommand(
       executable,
       ["run", "--pattern", pattern, "--lang", "ts", ...batch, "--json=compact"],
       workspaceRoot
     );
     if (result.exitCode !== 0 && result.exitCode !== 1) {
       throw snapshotFailure(
-        `ast-grep failed for a ${batch.length}-file batch: ${result.output.trim()}`
+        `ast-grep failed for a ${batch.length}-file batch: ${commandDiagnostic(result)}`
       );
     }
     matches.push(
       ...parseAstGrepMatches(
-        parseAstGrepOutput(result.output, batch.length),
+        parseAstGrepOutput(result.stdout, batch.length),
         workspaceRoot,
         expectedSourcePaths
       )

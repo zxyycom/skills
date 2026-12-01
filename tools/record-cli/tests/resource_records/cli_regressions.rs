@@ -25,7 +25,12 @@ fn literal_fixture() -> tempfile::TempDir {
         "dash",
         "---\nschemaVersion: 1\nkind: collection\nid: -Base\ntitle: dash\n---\nline one\nline two --help\n",
     );
-    assert!(run(d.path(), &["sync-index"]).0.status.success());
+    assert!(
+        run(d.path(), &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
     d
 }
 
@@ -42,7 +47,7 @@ fn dash_prefixed_id_is_a_valid_positional() {
 fn help_text_can_be_a_literal_search_term() {
     let d = literal_fixture();
     assert_eq!(
-        run_literal(d.path(), "search", "--help")["result"]["total"],
+        run(d.path(), &["show", "--body", "--query=--help"]).1["result"]["total"],
         1
     );
 }
@@ -50,9 +55,16 @@ fn help_text_can_be_a_literal_search_term() {
 #[test]
 fn literal_search_matches_across_lines() {
     let d = literal_fixture();
+    let query = "line one\nline two";
+    let indexed = successful_result(d.path(), &["show", "--query", query]);
+    assert_eq!(indexed["total"], 0);
+    assert_eq!(indexed["coverage"], "index");
+    let body = successful_result(d.path(), &["show", "--body", "--query", query]);
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["coverage"], "index-and-markdown-body");
     assert_eq!(
-        run(d.path(), &["search", "line one\nline two"]).1["result"]["total"],
-        1
+        body["hits"],
+        serde_json::json!([{"id":"-Base","ref":"-Base","fields":["body"]}])
     );
 }
 
@@ -82,19 +94,25 @@ fn assert_parameter_error(output: Output, json_command: Option<&str>, diagnostic
 fn parameter_errors_use_parsed_output_mode_and_command() {
     let binary = env!("CARGO_BIN_EXE_resource-records");
     let plain = Command::new(binary)
-        .args(["list", "--collection", "--json", "--not-an-option"])
+        .args(["show", "--collection", "--json", "--not-an-option"])
         .output()
         .unwrap();
-    assert_parameter_error(plain, None, "unknown option --not-an-option");
+    assert_parameter_error(plain, Some("show"), "--collection requires a value");
 
     let json = Command::new(binary)
-        .args(["--not-an-option", "--root", "show", "list", "--json"])
+        .args([
+            "--not-an-option",
+            "--root",
+            "literal-root",
+            "show",
+            "--json",
+        ])
         .output()
         .unwrap();
-    assert_parameter_error(json, Some("list"), "unknown option --not-an-option");
+    assert_parameter_error(json, Some("show"), "unknown option --not-an-option");
 
     let empty_command = Command::new(binary)
-        .args(["", "list", "--json"])
+        .args(["", "show", "--json"])
         .output()
         .unwrap();
     assert_parameter_error(empty_command, Some(""), "unknown or missing command");
@@ -115,12 +133,12 @@ fn non_unicode_arguments_use_normal_parameter_diagnostics() {
     };
     let binary = env!("CARGO_BIN_EXE_resource-records");
     let json = Command::new(binary)
-        .args(["--root", "show", "list", "--tag"])
+        .args(["--root", "show", "show", "--tag"])
         .arg(&invalid)
         .arg("--json")
         .output()
         .unwrap();
-    assert_parameter_error(json, Some("list"), "--tag value must be valid Unicode");
+    assert_parameter_error(json, Some("show"), "--tag value must be valid Unicode");
 
     let plain = Command::new(binary)
         .args(["show", "--"])
@@ -144,7 +162,7 @@ fn closed_stdout_after_sync_reports_committed_state_without_panic() {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
         let child = Command::new(env!("CARGO_BIN_EXE_resource-records"))
-            .arg("sync-index")
+            .args(["maintenance", "rebuild-index", "--apply"])
             .arg("--root")
             .arg(p)
             .arg("--json")
@@ -161,9 +179,9 @@ fn closed_stdout_after_sync_reports_committed_state_without_panic() {
             "must report committed index state: {err}"
         );
         assert!(
-            err.contains("check") || err.contains("sync-index"),
+            err.contains("maintenance"),
             "must suggest how to confirm or recover index state: {err}"
         );
-        assert!(run(p, &["check"]).0.status.success());
+        assert!(run(p, &["maintenance", "check-index"]).0.status.success());
     }
 }

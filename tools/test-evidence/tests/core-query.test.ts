@@ -21,8 +21,8 @@ import {
 } from "../src/core-schemas.ts";
 import { fixture, fs, path, temporaryRoot } from "./core-test-support.ts";
 
-test("Case-only index queries and tags do not need a snapshot", async () => {
-  const root = await fixture();
+test("Case-only index queries and tags do not need a snapshot", async (context) => {
+  const root = await fixture(context);
   const sync = await syncTestEvidenceIndex({
     workspaceRoot: root,
     mode: "write"
@@ -66,8 +66,8 @@ test("Case-only index queries and tags do not need a snapshot", async () => {
     ).success
   );
 });
-test("show rejects Case revision drift after an in-place append", async () => {
-  const root = await fixture();
+test("show rejects Case revision drift after an in-place append", async (context) => {
+  const root = await fixture(context);
   await syncTestEvidenceIndex({ workspaceRoot: root, mode: "write" });
   assert.equal(
     (
@@ -92,8 +92,8 @@ test("show rejects Case revision drift after an in-place append", async () => {
     ["state-index.index-stale"]
   );
 });
-test("reference validation has explicit snapshot states and allows unreferenced entities", async () => {
-  const root = await fixture();
+test("reference validation has explicit snapshot states and allows unreferenced entities", async (context) => {
+  const root = await fixture(context);
   const source = {
     projectId: "skills",
     scopeId: "registered-tests",
@@ -136,7 +136,7 @@ test("reference validation has explicit snapshot states and allows unreferenced 
     ).state,
     "references-invalid"
   );
-  const emptyRoot = await temporaryRoot("test-evidence-empty-");
+  const emptyRoot = await temporaryRoot(context, "test-evidence-empty-");
   await fs.mkdir(path.join(emptyRoot, "docs/test-evidence/cases"), {
     recursive: true
   });
@@ -151,8 +151,8 @@ test("reference validation has explicit snapshot states and allows unreferenced 
     "valid"
   );
 });
-test("Case validation rejects a duplicate ID", async () => {
-  const root = await fixture();
+test("Case validation rejects a duplicate ID", async (context) => {
+  const root = await fixture(context);
   await fs.copyFile(
     path.join(root, "docs/test-evidence/cases/access.md"),
     path.join(root, "docs/test-evidence/cases/duplicate.md")
@@ -163,8 +163,8 @@ test("Case validation rejects a duplicate ID", async () => {
   );
 });
 
-test("Case validation rejects unsupported Case filenames", async () => {
-  const root = await fixture();
+test("Case validation rejects unsupported Case filenames", async (context) => {
+  const root = await fixture(context);
   await fs.writeFile(
     path.join(root, "docs/test-evidence/cases/not_a_case.md"),
     "unsupported member\n"
@@ -175,8 +175,8 @@ test("Case validation rejects unsupported Case filenames", async () => {
   );
 });
 
-test("Case validation reports an unreadable UTF-8 Case source", async () => {
-  const root = await fixture();
+test("Case validation reports an unreadable UTF-8 Case source", async (context) => {
+  const root = await fixture(context);
   await fs.writeFile(
     path.join(root, "docs/test-evidence/cases/broken.md"),
     new Uint8Array([0xff])
@@ -187,8 +187,8 @@ test("Case validation reports an unreadable UTF-8 Case source", async () => {
   );
 });
 
-test("Case validation rejects unsupported catalog root members", async () => {
-  const root = await fixture();
+test("Case validation rejects unsupported catalog root members", async (context) => {
+  const root = await fixture(context);
   await fs.writeFile(
     path.join(root, "docs/test-evidence/unexpected.json"),
     "{}\n"
@@ -201,8 +201,8 @@ test("Case validation rejects unsupported catalog root members", async () => {
   );
 });
 
-test("Case grammar requires a first-line fixed ID and one complete Case", async () => {
-  const root = await fixture();
+test("Case grammar requires a first-line fixed ID and one complete Case", async (context) => {
+  const root = await fixture(context);
   const cases = path.join(root, "docs/test-evidence/cases");
   await fs.writeFile(
     path.join(cases, "leading.md"),
@@ -250,8 +250,8 @@ test("Case grammar requires a first-line fixed ID and one complete Case", async 
       JSON.stringify(report)
     );
 });
-test("moving a Case preserves its ID while changing only its entry revision", async () => {
-  const root = await fixture();
+test("moving a Case preserves its ID while changing only its entry revision", async (context) => {
+  const root = await fixture(context);
   const indexPath = path.join(
     root,
     "docs/test-evidence/test-evidence-index.json"
@@ -287,8 +287,8 @@ test("moving a Case preserves its ID while changing only its entry revision", as
     "cases/moved.md"
   );
 });
-test("Case revisions normalize CRLF and isolate membership changes", async () => {
-  const root = await fixture();
+test("Case revisions normalize CRLF and isolate membership changes", async (context) => {
+  const root = await fixture(context);
   const indexPath = path.join(
     root,
     "docs/test-evidence/test-evidence-index.json"
@@ -328,8 +328,8 @@ test("Case revisions normalize CRLF and isolate membership changes", async () =>
   );
 });
 
-test("index keys are fixed Case IDs and states cannot repeat their identity", async () => {
-  const root = await fixture();
+test("index keys are fixed Case IDs and states cannot repeat their identity", async (context) => {
+  const root = await fixture(context);
   const indexPath = path.join(
     root,
     "docs/test-evidence/test-evidence-index.json"

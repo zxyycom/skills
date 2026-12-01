@@ -8,7 +8,11 @@ import {
   type Artifact
 } from "./snapshot-cargo-messages.ts";
 import { cargoTestCommand } from "./snapshot-commands.ts";
-import { runSnapshotCommand, snapshotFailure } from "./snapshot-files.ts";
+import {
+  commandDiagnostic,
+  runSnapshotCommand,
+  snapshotFailure
+} from "./snapshot-files.ts";
 import type { RepositoryTestEntity } from "./snapshot-types.ts";
 
 export function cargoTestId(targetKey: string, name: string): string {
@@ -67,8 +71,10 @@ export async function collectCargoEntities(
     root
   );
   if (metadata.exitCode !== 0)
-    throw snapshotFailure(`cargo metadata failed: ${metadata.output}`);
-  const pkg = cargoPackage(metadata.output);
+    throw snapshotFailure(
+      `cargo metadata failed: ${commandDiagnostic(metadata)}`
+    );
+  const pkg = cargoPackage(metadata.stdout);
   const build = await runSnapshotCommand(
     "cargo",
     [
@@ -83,8 +89,10 @@ export async function collectCargoEntities(
     root
   );
   if (build.exitCode !== 0)
-    throw snapshotFailure(`Cargo test build failed: ${build.output}`);
-  const artifacts = cargoArtifacts(build.output, pkg);
+    throw snapshotFailure(
+      `Cargo test build failed: ${commandDiagnostic(build)}`
+    );
+  const artifacts = cargoArtifacts(build.stdout, pkg);
   return await listCargoEntities(root, artifacts);
 }
 
@@ -102,7 +110,9 @@ async function listCargoEntities(
       root
     );
     if (listed.exitCode !== 0)
-      throw snapshotFailure(`Cargo test listing failed: ${key}`);
+      throw snapshotFailure(
+        `Cargo test listing failed: ${key}: ${commandDiagnostic(listed)}`
+      );
     const kind = artifact.target.kind;
     const selector = kind.includes("lib")
       ? "--lib"
@@ -113,7 +123,7 @@ async function listCargoEntities(
           : null;
     if (selector === null)
       throw snapshotFailure(`unsupported Cargo target kind: ${key}`);
-    for (const name of cargoTestNames(listed.output)) {
+    for (const name of cargoTestNames(listed.stdout)) {
       entities.push({
         id: cargoTestId(key, name),
         name,

@@ -25,9 +25,9 @@ Check 样本只取原生本轮实际 execution/settlement 时长：null、未执
 
 ## 调度与命令执行
 
-Gate 最多并行 4 项，外部进程容量为 3、仓库扫描容量为 2；release CPU 容量为 4，版本管理测试独占全部 CPU 容量。资源从准入持有到结算，性能 history 不能越过硬约束。history 缺失或不可用不改变质量结论，无依赖 Check 即使已有其他失败仍独立结算；隔离的理由与复核条件见[独立资源边界决策](decisions/retain-release-version-control-isolation.md)。
+Gate 最多并行 4 项，外部进程容量为 3、仓库扫描容量为 2。`script:test:check` 和 `test:record-rust:cargo` 各占全部 3 个外部进程名额；Test Evidence 的 `case-runtime`、`project-snapshot`、`project-reference-check` 各占 2 个，三者不互相并跑，但可与占 1 个名额的检查并跑。这些配额不新增成功前置。release CPU 容量为 4，版本管理测试独占全部 CPU 容量。资源从准入持有到结算，性能 history 不能越过硬约束。history 缺失或不可用不改变质量结论，无依赖 Check 即使已有其他失败仍独立结算；release CPU 隔离见[独立资源边界决策](decisions/retain-release-version-control-isolation.md)。
 
-每个命令 Check 从项目根以独立 argv 和继承环境运行，保留完整 transcript；环境命令超时 30s、stdout/stderr 各限 1 MiB，其余命令超时 120s、各限 16 MiB。非零退出失败，无法启动、超时、取消或捕获不完整按 unavailable 结算。失败提示给出重跑命令和 transcript 路径；原始输出不嵌入 machine data。
+每个命令 Check 从项目根以独立 argv 和继承环境运行，保留完整 transcript。环境命令超时 30s、stdout/stderr 各限 1 MiB；其余命令 stdout/stderr 各限 16 MiB，默认超时 120s。独占外部进程容量的两个完整套件各有期限：`script:test:check` 为 240s，`test:record-rust:cargo`（`--all-targets -- --include-ignored`）为 360s。非零退出失败，无法启动、超时、取消或捕获不完整按 unavailable 结算。失败提示给出重跑命令和 transcript 路径；原始输出不嵌入 machine data。
 
 ## 原生材料范围与质量政策
 

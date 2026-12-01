@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gateToolScopes } from "../../impact-tools.ts";
 import {
+  observeFixtureInputChange,
   prepareChangedFixtureActivation,
   prepareFixtureActivation,
+  prepareFixtureInputBaseline,
   publishFixtureReceipts,
   withImpactFixture,
   writeImpactFixture
@@ -16,7 +18,7 @@ test("incremental Gate closes video source resources and distribution inputs und
       ".gitignore",
       ".log/\n*.fixture\n"
     );
-    for (const input of [
+    const inputs = [
       "tools/video-understanding/src/video.ts",
       "tools/video-understanding/resources/scripts/media.py",
       "tools/video-understanding/resources/scripts/runtime.env",
@@ -32,46 +34,50 @@ test("incremental Gate closes video source resources and distribution inputs und
       "skills/video-understanding/runtime/prepare-ocr.py",
       "skills/video-understanding/package.json",
       "skills/video-understanding/pnpm-lock.yaml"
-    ]) {
-      const plan = await prepareChangedFixtureActivation(fixture, input);
-      assert.equal(plan.kind, "incremental");
-      assert.deepEqual(plan.snapshot.unclassifiedPaths, [], input);
-      assert.ok(plan.activeToolIds.includes("video-understanding"), input);
-      for (const checkId of [
-        "test:video-understanding:source-contracts",
-        "test:video-understanding:source-cli",
-        "test:video-understanding:public-distribution",
-        "script:check:skill-updaters"
-      ]) {
-        assert.equal(
-          plan.decisions.find((decision) => decision.checkId === checkId)
-            ?.action,
-          "execute",
-          `${input}: ${checkId}`
-        );
-      }
-      for (const checkId of [
-        ...(input.startsWith("scripts/")
-          ? []
-          : ["test:novel-cards:card-and-query-contract"]),
-        "script:test:index-runtime"
-      ]) {
-        assert.equal(
-          plan.decisions.find((decision) => decision.checkId === checkId)
-            ?.action,
-          "reuse",
-          `${input}: ${checkId}`
-        );
-      }
-      assert.equal(
-        (await publishFixtureReceipts(fixture, plan)).published,
-        true
-      );
-      assert.equal(
-        (await prepareFixtureActivation(fixture)).activeCheckIds.length,
-        0,
-        input
-      );
+    ];
+    await prepareFixtureInputBaseline(fixture, inputs);
+    for (const input of inputs) {
+      await observeFixtureInputChange(fixture, input, async (plan) => {
+        assert.equal(plan.kind, "incremental");
+        assert.deepEqual(plan.snapshot.unclassifiedPaths, [], input);
+        assert.ok(plan.activeToolIds.includes("video-understanding"), input);
+        for (const checkId of [
+          "test:video-understanding:source-contracts",
+          "test:video-understanding:source-cli",
+          "test:video-understanding:public-distribution",
+          "script:check:skill-updaters"
+        ]) {
+          assert.equal(
+            plan.decisions.find((decision) => decision.checkId === checkId)
+              ?.action,
+            "execute",
+            `${input}: ${checkId}`
+          );
+        }
+        for (const checkId of [
+          ...(input.startsWith("scripts/")
+            ? []
+            : ["test:novel-cards:card-and-query-contract"]),
+          "script:test:index-runtime"
+        ]) {
+          assert.equal(
+            plan.decisions.find((decision) => decision.checkId === checkId)
+              ?.action,
+            "reuse",
+            `${input}: ${checkId}`
+          );
+        }
+        if (input === inputs.at(-1)) {
+          assert.equal(
+            (await publishFixtureReceipts(fixture, plan)).published,
+            true
+          );
+          assert.deepEqual(
+            (await prepareFixtureActivation(fixture)).activeCheckIds,
+            []
+          );
+        }
+      });
     }
   });
 });

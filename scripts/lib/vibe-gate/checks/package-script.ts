@@ -1,6 +1,5 @@
 import { commandCheck } from "@zxyycom/vibe-check";
 import {
-  externalProcessClaim,
   gateCheckDeclaration,
   projectActivationCondition,
   type GateCheckConfiguration
@@ -9,7 +8,7 @@ import {
   gateCodeToolIds,
   type GateToolSubscription
 } from "../impact/impact-tools.ts";
-import { gateCommandPolicy } from "../command-runner.ts";
+import { gateCommandExecutionPolicy } from "../command-runner.ts";
 
 export const compatibilityTestPackageScripts = [
   "test:change-plan-cli",
@@ -96,6 +95,8 @@ export function createPackageScriptCheck(
   configuration: GateCheckConfiguration = {}
 ) {
   const checkId = packageScriptCheckId(script);
+  const { resourceClaims, ...commandPolicy } =
+    gateCommandExecutionPolicy(checkId);
   const generationSkillNames =
     script === "check:skill-updaters" && configuration.scope === "selected"
       ? configuration.generationSkillNames
@@ -113,7 +114,7 @@ export function createPackageScriptCheck(
     ...gateCheckDeclaration(
       checkId,
       configuration,
-      externalProcessClaim,
+      resourceClaims,
       packageScriptDependencies[script],
       projectActivationCondition(
         configuration.scope === "selected" &&
@@ -125,7 +126,7 @@ export function createPackageScriptCheck(
         configuration
       )
     ),
-    ...gateCommandPolicy,
+    ...commandPolicy,
     executable: "bun",
     arguments: [
       "run",

@@ -1,36 +1,24 @@
 ---
 name: resource-records
 description: >-
-  为持续演进的目录或文档登记逻辑资源，为确切文件或图包登记可追溯版本；
-  按集合、标签或用途查找已登记资源，维护用途选择并校验索引。
+  从 Markdown 记录或 Eagle 库查找资源、追溯版本和素材关系、取回验真文件，
+  或用 YAML 请求登记及编辑资源。
 metadata:
-  version: "7"
+  version: "16"
 ---
 
 # Resource Records
 
-## 何时使用
+先确认目标工作区或库和本次授权。使用同版包的 `bin/resource-records`（Windows 为 `bin/resource-records.exe`）；先核对 `--version` 和 `--help`。第一次使用，从[隔离示例](references/examples.md)跑通；连接现有数据时，按[目标绑定](references/cli-operations.md#绑定目标和授权)选择 Markdown 或 Eagle。
 
-希望以后能找到一组持续变化的内容时，登记目录或文档入口即可，里面的文件可保持原样。需要选用或追溯某个确切文件时，再登记文件及版本。
+- **Markdown**：用工作区索引找候选、回读源卡核对详情。源卡可描述可变目录或文档入口；`batch` 只改已有资源卡的标签。
+- **Eagle**：查询对库只读，须显式绑定[当前固定索引](references/cli-operations.md#eagle-当前索引)。索引缺失、不可读或要求迁移时，交由[库维护方检查](references/cli-operations.md#显式维护恢复与旧归档)，不猜值或回退。写入须满足[启用门槛](references/cli-operations.md#eagle-写入启用门槛)并取得本次授权。
 
-探索过程的调用和观察保存在项目记录中；资源卡记录值得留用、独立修改或复用的对象。媒体保管、备份和验收由项目负责。
+| 要回答的问题 | 入口 | 核对结果 |
+| --- | --- | --- |
+| 有哪些候选？这个 ID 指什么？ | [`show`](references/cli-operations.md#show列表筛选搜索详情) 列表、搜索或回读 ID；按适配器选择正文搜索。 | 看命中字段、分页和确切版本；候选不等于已经选用。 |
+| 哪个文件是实际输入？还有哪里用了它？ | `trace` 从指定版本／成员追溯；要汇集整版成员关系才加 `--include-members`。 | 区分实际输入与普通参考，检查方向、证据、终点及截断。 |
+| 如何把这个版本交给制作工具？ | `fetch` 指定版本，图包按成员取件。 | 直接使用查询返回的确切引用，核对返回的库、引用、SHA-256 和本机缓存位置；缓存副本不是备份。 |
+| 如何登记原件或编辑记录？ | 按 [YAML 契约](references/batch-requests.md)编写请求，先用 `batch` 预检；写入已启用且获准后才用 `--apply`。 | 静态通过不证明库内状态。应用后核对逐项回执及新进程回读；结果未知先对账。 |
 
-## 按任务读取
-
-- 查询、同步和恢复：读 [CLI 操作](references/cli-operations.md)，参数以实际 `--help` 为准。
-- 判断对象粒度和用途选择：读 [组织与选择](references/organization.md)。
-- 填写或审阅记录：读 [记录模型](references/record-model.md) 和链接的 schema；按需复制[集合模板](templates/collection.md)、[资源模板](templates/resource.md)或[逻辑入口模板](templates/logical-resource.md)，替换占位内容。
-- 学习完整记录和查询：读[共享示例](references/examples.md)。
-
-## 查询：从候选到可用结果
-
-1. 确定工作区和用途。已知集合、标签或用途槽用 `list`；线索是名称或已登记路径用 `search --metadata`；线索在记录正文中用 `search`。这些命令查的是记录，不是入口所指目录的内容。
-2. 用 `show` 回读当前源记录，核对所选版本、成员或用途。需要解释来源时用 `trace`，检查关系类型、方向、终点和截断。空结果只说明本次查询范围没有命中。
-3. 交付可回查的入口或精确引用、依据及未核实之处。只读任务保持工作区不变；索引缺失、过期或 CLI 不可用时，按[失败分流](references/cli-operations.md#失败分流)回读源记录并说明覆盖范围。
-
-## 维护：登记并验证
-
-1. 先查询已有记录，按[组织与选择](references/organization.md)确定身份粒度。导航到持续变化的内容用逻辑入口；固定某次选用的文件用确切版本和成员。
-2. 在授权范围内编辑源 Markdown。保留历史和可回查证据；未知来源、未知哈希或位置、已知文件缺失分别说明。原始调用、媒体保管和核验由项目负责。
-3. 有用途选择时，在相应集合的 slot 记录目标、scope、证据和 basis，区分代理暂选、用户偏好和用户确认。更改已确认选择须有当次授权。
-4. 维护授权包括必要的 `sync-index` 和 `check`；通过后用 `show` 或按需 `trace` 回读。交付实际改动、验证结果和待决定事项。记录校验不证明媒体可用、许可或备份，也不授予媒体操作权限。
+Markdown 可用逻辑版本指向持续演进的目录或说明；固定历史选用则引用确切版本和成员。查[组织与选择](references/organization.md)区分标签、关系与用户确认，查[记录模型](references/record-model.md)理解源卡。交付时给出目标、确切引用及证据；拒绝、索引不可读或覆盖不足不等于无命中。

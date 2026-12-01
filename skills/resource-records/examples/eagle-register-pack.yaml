@@ -1,0 +1,32 @@
+# 示例摘要对应 references/examples.md 的两张合成 PNG；换原件须重新核准摘要。
+# 三个资源 ID 均按首次建立填写 title；它不是文件名或版本名。
+library_id: demo-eagle
+path_root: originals
+operations:
+  - action: register
+    ref: demo-base@v1
+    title: 示例底图
+    source: base.png
+    expected_sha256: '033c63b827fe63f807bf1181d5363202b2e7ac70da8a2730961c37f9a8a952be'
+    tags: [底图]
+  - action: register
+    ref: demo-edit@v1
+    title: violet-title-before
+    source: granite-original.png
+    expected_sha256: 'dfb6a671ce4e3460cd45d3b15e535560c42bee6dfad9fad7fe7056160ded3ea8'
+    tags: [候选]
+    body: 隔离示例结果，尚未确认选用
+  - action: relation-add
+    id: demo-edit-input
+    type: input
+    from: demo-edit@v1
+    to: demo-base@v1
+    role: 底图
+    order: 1
+    evidence: evidence/demo-call.md#edit-1
+  - action: pack-create
+    ref: demo-pack@v1
+    title: 示例对比图包
+    members:
+      - {id: base, target: demo-base@v1}
+      - {id: edited, target: demo-edit@v1}

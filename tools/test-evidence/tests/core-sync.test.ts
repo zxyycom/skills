@@ -3,8 +3,8 @@ import test from "node:test";
 import { syncTestEvidenceIndex } from "../src/core.ts";
 import { fixture, fs, path } from "./core-test-support.ts";
 
-test("selected sync validates every Case while updating only selected entries", async () => {
-  const root = await fixture();
+test("selected sync validates every Case while updating only selected entries", async (context) => {
+  const root = await fixture(context);
   const indexPath = path.join(
     root,
     "docs/test-evidence/test-evidence-index.json"
@@ -63,8 +63,8 @@ test("selected sync validates every Case while updating only selected entries", 
   assert.equal(await fs.readFile(indexPath, "utf8"), afterBytes);
 });
 
-test("selected sync rejects malformed Case IDs before writing an index", async () => {
-  const root = await fixture();
+test("selected sync rejects malformed Case IDs before writing an index", async (context) => {
+  const root = await fixture(context);
   const indexPath = path.join(
     root,
     "docs/test-evidence/test-evidence-index.json"

@@ -1,10 +1,35 @@
 # 资源记录示例
 
-本页提供一个可在独立工作区验证的共享场景；字段契约见[记录模型](record-model.md)，命令契约见 [CLI 操作](cli-operations.md)。
+用同版 `resource-records`（Windows 为 `resource-records.exe`；示例中的命令名须解析到这个程序），先核对 `--version`、`--help`。第一次使用选 [Markdown 本机路径](#markdown-从零到取件及改标签)，不需要 Eagle；只想编写登记请求则选 [Eagle 离线预检](#yaml-离线预检示例)。
 
-## 隔离示例：集合、版本与图包
+## Markdown 从零到取件及改标签
 
-下列两段分别是完整记录，文件名可为 `collection.md` 和 `resource.md`，只在独立测试工作区使用；真实使用须替换身份、事实与证据。无哈希和位置不表示文件已丢失。示例不声称已有用户确认。
+1. 创建全新的临时目录，分设 `workspace`、`cache` 两个同级目录。在 `workspace/resources/records/` 保存下文[四张样例卡](#样例卡集合版本图包与逻辑入口)（每个 YAML 围栏的全部内容各存为一个 UTF-8 `.md` 文件，包括 `---` 和正文）。创建 `workspace/fixture/`，在其中的 `filename-marker.txt` 写入五字节 `hello`（无 BOM、无换行）；PowerShell 可在 `workspace` 下用 `Set-Content -LiteralPath fixture/filename-marker.txt -Value hello -NoNewline -Encoding utf8NoBOM`。将 [markdown-tags.yaml](../examples/markdown-tags.yaml) 复制到 `workspace`。
+2. 进入 `workspace`。以下命令只对本夹具生成索引、查询和取件；上步失败就停止。执行 `fetch` 前，从详情 JSON 的 `result.references[]` 找到 `ref` 为 `demo-image@v1` 的项，在 `members[]` 中取出 `demo-image@v1/main`，原样用于取件：
+
+   ```sh
+   resource-records maintenance rebuild-index --root . --apply
+   resource-records show --root . --query "sample look" --json
+   resource-records show 'demo-image@v1/main' --root . --json
+   resource-records trace 'demo-image@v1/main' --root . --type input --direction downstream --json
+   resource-records fetch 'demo-image@v1/main' --root . --cache-dir ../cache --json
+   resource-records batch --request-file markdown-tags.yaml --json
+   resource-records maintenance check-index --root .
+   ```
+
+   预期：标题命中 `demo-image`；输入反链来自 v2；取件 SHA-256 等于样例卡主文件的摘要；预检返回 `static-passed`，索引检查通过。随后按[应用契约](batch-requests.md#静态预检与应用)核对同版帮助，仅对该隔离工作区执行：
+
+   ```sh
+   resource-records batch --request-file markdown-tags.yaml --adapter markdown --root . --library-id demo-markdown --apply --json
+   resource-records show demo-image --root . --json
+   resource-records maintenance check-index --root .
+   ```
+
+   应用应返回该项 `applied`；用后两条命令分别在新进程核对标签由 `候选` 变为 `留用`、索引仍一致。需要核对项目选择、正文搜索和图包时再看[附加查询](#markdown-附加查询)。
+
+## 样例卡：集合、版本、图包与逻辑入口
+
+四段依次保存为 `collection.md`、`resource.md`、`pack.md`、`logical.md`。证据路径和用途都是演示；未配置位置或哈希的文件不等于已丢失。
 
 ```yaml
 ---
@@ -33,16 +58,17 @@ selections:
 schemaVersion: 1
 kind: resource
 id: demo-image
-title: 示例主图
+title: 标题线索 Sample Look
 collection: demo-form
+tags: [候选]
 versions:
   - id: v1
     files:
       - id: main
         role: primary
-        sha256: null
-        locations: []
-        gap: 示例未提供哈希和稳定位置
+        sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+        locations:
+          - {kind: workspace, path: fixture/filename-marker.txt}
       - id: preview
         role: derivative
         sha256: null
@@ -101,7 +127,7 @@ versions:
 
 示例中 v2 以 v1 为制作前序，另有调用证据声明 v1 主图是实际输入；两条关系分别有其证据含义，不能互相推导。选择仍指向 v1，不因为 v2 出现而变化。占位证据仅为展示结构，不证明调用或媒体存在；真实登记须引用可回查的原始条目。
 
-## 逻辑入口示例
+### 逻辑入口示例
 
 同一集合用以下资源登记批次入口。目录或说明可变化，路径是导航而非历史快照。
 
@@ -124,28 +150,48 @@ versions:
 实验入口；实际调用和观察保留在原说明中。
 ```
 
-## 查询示例
+## Markdown 附加查询
 
-将以上四段分别保存为隔离工作区 `resources/records/` 下的 Markdown。以下 `resource-records` 代表安装包中实际可执行文件，Windows 使用 `resource-records.exe`；不在 PATH 时替换为其路径。`--root .` 表示当前目录是示例工作区；可换成工作区绝对路径。获准维护示例工作区后，先建索引并检查：
-
-```sh
-resource-records sync-index --root .
-resource-records check --root .
-```
-
-再查询：
+以下接续同一个 `workspace`；示例筛选反映改标签后的状态：
 
 ```sh
-resource-records list --slot appearance --root .
-resource-records search projects/demo/experiment --metadata --root .
-resource-records show demo-batch --version v1 --root .
-resource-records list --tree --root .
-resource-records show demo-form --root .
-resource-records show demo-image --version v2 --member main --root .
-resource-records trace demo-image --version v2 --type version-parent --direction upstream --depth 2 --max-nodes 20 --max-edges 20 --root .
-resource-records trace demo-image --version v2 --member main --type input --direction upstream --depth 2 --max-nodes 20 --max-edges 20 --root .
-resource-records trace demo-pack --version v1 --member main-view --type member --direction upstream --depth 2 --max-nodes 20 --max-edges 20 --root .
-resource-records trace demo-image --version v1 --member main --type selection --direction downstream --root .
+resource-records show --root . --collection demo-form --kind resource --tag 留用 --query "sample look" --json
+resource-records show --root . --query filename-marker --json
+resource-records show --root . --query 隔离示例 --body --json
+resource-records show --root . --query projects/demo/experiment --json
+resource-records show --root . --slot appearance --tree
+resource-records show 'demo-batch@v1' --root . --json
+resource-records show demo-form --root . --json
+resource-records trace 'demo-image@v1/main' --root . --type input --direction both --depth 2 --json
+resource-records trace 'demo-pack@v1/main-view' --root . --type member --json
+resource-records trace 'demo-image@v1/main' --root . --type selection --direction downstream --json
+resource-records fetch 'demo-pack@v1/main-view' --root . --cache-dir ../cache --json
 ```
 
-路径搜索只匹配登记的字符串。`show demo-form` 回读两个用途槽：`experiment-guide` 指向整个可变批次，`appearance` 固定到 `demo-image@v1#main`。`list` 反映索引快照，当前选择以源记录为准。前面三条 `trace` 分别追踪版本沿革、文件输入和图包别名；最后一条从精确文件反查直接选择它的集合。检查 `truncated`、`unexpandedTerminals`、证据及 `freshness`，不要把有限结果当全图；找到集合后以 `show` 回读其当前选择。
+标题和文件名线索分别命中 `title` 和源卡的 `locations[].path`（不同于下文 Eagle 的 `filename`）。入口路径命中 `entries`，不会搜索目录里的文件。`show demo-form` 回读两个用途槽：`experiment-guide` 指向整个可变批次，`appearance` 固定到 `demo-image@v1/main`，两者都是代理暂选。关系查询区别实际输入、图包别名和项目选择。改取整个图包或 `demo-batch@v1` 应拒绝；不会把路径或任意图包成员当成唯一原件。
+
+## YAML 离线预检示例
+
+离线预检只需同版程序、随包 YAML 和登记的本地原件，不接触 Eagle。把三个请求复制到同一新目录：
+
+| 请求文件 | 验证什么 |
+| --- | --- |
+| [eagle-register-pack.yaml](../examples/eagle-register-pack.yaml) | 两项原件登记、一条实际输入和一个有序图包。示例假设三个资源 ID 均为首次建立，因此三个定义各自填写 `title`。 |
+| [eagle-edit.yaml](../examples/eagle-edit.yaml) | 编辑资源字段和关系角色。 |
+| [eagle-remove-relation.yaml](../examples/eagle-remove-relation.yaml) | 按 ID 解除关系；不删除原件。 |
+
+从该新目录执行以下 PowerShell，写入与登记摘要对应的两张 16×16 合成 PNG：
+
+```powershell
+New-Item -ItemType Directory originals | Out-Null
+[IO.File]::WriteAllBytes("$PWD/originals/base.png", [Convert]::FromBase64String(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGMwathNEmIY1TCqYfhqAACCwm0QOr9/fgAAAABJRU5ErkJggg=='))
+[IO.File]::WriteAllBytes("$PWD/originals/granite-original.png", [Convert]::FromBase64String(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNYm3SEJMQwqmFUw/DVAAAt9dMQr3Le5gAAAABJRU5ErkJggg=='))
+```
+
+逐份运行 `resource-records batch --request-file <文件名> --json`；核对 `static-passed`、操作顺序、登记原件 SHA-256 与 `unchecked`。可在 YAML 副本中把**第二项**的 `expected_sha256` 改成第一项的摘要：预检应拒绝，证明格式正确不等于实际字节匹配。自行替换素材时须重新核准和钉住摘要，见[锁定登记字节](batch-requests.md#锁定登记字节)。
+
+### 这些 Eagle 示例只做预检
+
+这三个预检无需库绑定或插件。它们核对请求形状和登记字节，不判定目标 ID 是否已存在。对已命名 ID 追加版本不必重填标题；改名和首次建立用[各自的标题规则](batch-requests.md#eagle-资源标题)。库内能力、旧值和写后可见性须在获准目标上另验，见[写入门槛](cli-operations.md#eagle-写入启用门槛)。

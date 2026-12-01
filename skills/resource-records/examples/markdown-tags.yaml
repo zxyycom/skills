@@ -1,0 +1,7 @@
+# For the isolated Markdown workspace in references/examples.md.
+library_id: demo-markdown
+operations:
+  - action: metadata-update
+    id: demo-image
+    expected: {tags: [候选]}
+    set: {tags: [留用]}

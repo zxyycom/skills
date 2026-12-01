@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>固定索引单次替换试验</title>
+<h2>仅用于获准的隔离 test.library</h2>
+<form id="trial">
+  <p><label>获准测试库绝对路径 <input id="library" size="64" required></label></p>
+  <p><label>初始化回执的 itemId <input id="item-id" size="64" required></label></p>
+  <p><label>初始化回执的 seed 标签 <input id="seed" size="64" required></label></p>
+  <p><label>CLI 输出的一次性请求 <input id="request" size="64" required></label></p>
+  <button id="run" disabled>确认对同一个条目替换一次</button>
+</form>
+<pre id="status" role="status"></pre>
+<script src="trial.js"></script>
+</html>

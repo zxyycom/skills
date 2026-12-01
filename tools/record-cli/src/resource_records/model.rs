@@ -166,12 +166,6 @@ impl Record {
             Self::Collection { id, .. } | Self::Resource { id, .. } => id,
         }
     }
-    pub fn kind(&self) -> &str {
-        match self {
-            Self::Collection { .. } => "collection",
-            Self::Resource { .. } => "resource",
-        }
-    }
     pub fn tags(&self) -> &[String] {
         match self {
             Self::Collection { tags, .. } | Self::Resource { tags, .. } => tags,

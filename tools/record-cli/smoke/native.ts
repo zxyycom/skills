@@ -19,11 +19,20 @@ const version =
     }
   ]);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "record-cli-smoke-"));
+// Both direct Git calls and Git launched by the record CLI must see only this fixture.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([key]) => !key.toUpperCase().startsWith("GIT_")
+  )
+);
+env.GIT_CONFIG_NOSYSTEM = "1";
+env.GIT_CONFIG_GLOBAL = path.join(root, "fixture.gitconfig");
 const binary = (name: string) =>
   path.join(bins, name + (process.platform === "win32" ? ".exe" : ""));
 function run(command: string, args: string[], expected = 0) {
   const result = spawnSync(command, args, {
     cwd: root,
+    env,
     encoding: "utf8",
     timeout: 30000,
     maxBuffer: 1024 * 1024
@@ -80,15 +89,31 @@ try {
     "resource-records"
   ]) {
     assert.equal(run(binary(name), ["--version"]).trim(), `${name} ${version}`);
+    const help = run(binary(name), ["--help"]);
     assert.match(
-      run(binary(name), ["--help"]),
-      name === "resource-records" ? /resource-records <list/ : /Usage:/
+      help,
+      name === "resource-records"
+        ? /resource-records <show\|trace\|fetch\|batch>/
+        : /Usage:/
     );
   }
+  // Exercise the shipped batch entry without a library or write authorization.
+  const request = path.join(root, "edit.yaml");
+  fs.writeFileSync(
+    request,
+    "library_id: demo-markdown\noperations:\n  - action: metadata-update\n    id: absent\n    expected: {tags: [before]}\n    set: {tags: [after]}\n"
+  );
+  const preflight = cli("resource-records", [
+    "batch",
+    "--request-file",
+    request
+  ]);
+  assert.equal(preflight.status, "static-passed");
+  assert.equal(fs.existsSync(path.join(root, "resources")), false);
   fs.mkdirSync(path.join(root, "resources", "records"), { recursive: true });
-  cli("resource-records", ["sync-index"]);
-  cli("resource-records", ["check"]);
-  cli("resource-records", ["list"]);
+  cli("resource-records", ["maintenance", "rebuild-index", "--apply"]);
+  cli("resource-records", ["maintenance", "check-index"]);
+  cli("resource-records", ["show"]);
   cli("resource-records", ["show", "missing"], 1);
   const created = cli("decision-records", [
     "new",
@@ -167,7 +192,7 @@ try {
   const original = fs.readFileSync(fixture, "utf8");
   fs.writeFileSync(path.join(decisions, "record.md"), original);
   cli("decision-records", ["sync-index", "--decisions-dir", "records"]);
-  git("init", "-q");
+  git("init", "-q", "--template=");
   git("config", "core.autocrlf", "false");
   git("config", "commit.gpgsign", "false");
   git("config", "user.name", "Fixture");

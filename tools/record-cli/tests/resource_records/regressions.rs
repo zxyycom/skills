@@ -17,9 +17,9 @@ fn deep_specs_never_publish_an_unreadable_index() {
         ),
     )
     .unwrap();
-    let (out, result) = run(p, &["sync-index"]);
+    let (out, result) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     if out.status.success() {
-        let (checked, diagnostic) = run(p, &["check"]);
+        let (checked, diagnostic) = run(p, &["maintenance", "check-index"]);
         assert!(
             checked.status.success(),
             "published index must be readable: {diagnostic}"
@@ -34,7 +34,12 @@ fn deep_specs_never_publish_an_unreadable_index() {
 fn index_path_and_external_location_shape_are_enforced() {
     let d = fixture();
     let p = d.path();
-    assert!(run(p, &["sync-index"]).0.status.success());
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
     let path = p.join("resources/resource-index.json");
     let mut index: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let entry = index["records"]
@@ -70,7 +75,7 @@ fn external_location_rejects_nul() {
         1,
     );
     fs::write(base, invalid).unwrap();
-    let (out, result) = run(p, &["sync-index"]);
+    let (out, result) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -82,16 +87,17 @@ fn external_location_rejects_nul() {
 fn downstream_selection_of_pack_member_keeps_original_anchor() {
     let d = fixture();
     let p = d.path();
-    assert!(run(p, &["sync-index"]).0.status.success());
+    assert!(
+        run(p, &["maintenance", "rebuild-index", "--apply"])
+            .0
+            .status
+            .success()
+    );
     let (out, v) = run(
         p,
         &[
             "trace",
-            "pack",
-            "--version",
-            "v1",
-            "--member",
-            "frame",
+            "pack@v1/frame",
             "--type",
             "selection",
             "--direction",
@@ -99,13 +105,13 @@ fn downstream_selection_of_pack_member_keeps_original_anchor() {
         ],
     );
     assert!(out.status.success(), "{v}");
-    assert_eq!(v["result"]["anchor"], "pack@v1#frame");
+    assert_eq!(v["result"]["anchor"], "pack@v1/frame");
     assert!(
         v["result"]["edges"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|e| e["type"] == "selection" && e["from"] == "root" && e["to"] == "pack@v1#frame"),
+            .any(|e| e["type"] == "selection" && e["from"] == "root" && e["to"] == "pack@v1/frame"),
         "{v}"
     );
 }
@@ -129,7 +135,7 @@ fn deep_valid_version_chain_has_bounded_trace_without_stack_overflow() {
     }
     record.push_str("---\n");
     write(p, "chain", &record);
-    let (out, v) = run(p, &["sync-index"]);
+    let (out, v) = run(p, &["maintenance", "rebuild-index", "--apply"]);
     assert!(
         out.status.success(),
         "valid chain must sync without overflow: status {:?}, {v}",
@@ -137,19 +143,59 @@ fn deep_valid_version_chain_has_bounded_trace_without_stack_overflow() {
     );
     let (out, v) = run(
         p,
-        &[
-            "trace",
-            "chain",
-            "--version",
-            "v9999",
-            "--depth",
-            "1",
-            "--max-nodes",
-            "2",
-        ],
+        &["trace", "chain@v9999", "--depth", "1", "--max-nodes", "2"],
     );
     assert!(out.status.success(), "{v}");
     assert_eq!(v["result"]["nodes"], 2);
     assert_eq!(v["result"]["edges"].as_array().unwrap().len(), 1);
     assert_eq!(v["result"]["truncated"], true);
+}
+
+#[test]
+fn markdown_main_member_reverse_trace_excludes_sibling_users() {
+    let d = fixture();
+    let p = d.path();
+    let card = p.join("resources/records/base.md");
+    let contents = fs::read_to_string(&card)
+        .unwrap()
+        .replace("original", "main");
+    fs::write(card, contents).unwrap();
+    successful_result(p, &["maintenance", "rebuild-index", "--apply"]);
+
+    let detail = successful_result(p, &["show", "base"]);
+    let whole = detail["references"][0]["ref"].as_str().unwrap();
+    let main = detail["references"][0]["members"][0].as_str().unwrap();
+    assert_eq!((whole, main), ("base@v1", "base@v1/main"));
+    let reverse = |anchor, include_members| {
+        let mut args = vec![
+            "trace",
+            anchor,
+            "--direction",
+            "downstream",
+            "--type",
+            "preview-of",
+            "--type",
+            "member",
+        ];
+        if include_members {
+            args.push("--include-members");
+        }
+        successful_result(p, &args)
+    };
+    let exact = reverse(main, false);
+    assert_eq!(exact["resolvedAnchor"], main);
+    assert_eq!(exact["edges"].as_array().unwrap().len(), 1, "{exact}");
+    assert_eq!(exact["edges"][0]["from"], "base@v1/crop");
+    assert_eq!(exact["edges"][0]["to"], main);
+    let default_version = reverse(whole, false);
+    assert_eq!(default_version["edges"], serde_json::json!([]));
+    let version = reverse(whole, true);
+    assert!(
+        version["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|edge| { edge["from"] == "pack@v1/frame" && edge["to"] == "base@v1/crop" }),
+        "{version}"
+    );
 }

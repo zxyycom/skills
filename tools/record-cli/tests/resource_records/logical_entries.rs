@@ -33,14 +33,20 @@ fn logical_entries_round_trip_alongside_exact_versions() {
     );
 
     // Both entry paths start absent; the old file, pack and selection are valid in the same index.
-    assert_eq!(successful_result(p, &["sync-index"])["changed"], true);
-    let list = successful_result(p, &["list", "--kind", "resource"]);
+    assert_eq!(
+        successful_result(p, &["maintenance", "rebuild-index", "--apply"])["changed"],
+        true
+    );
+    let list = successful_result(p, &["show", "--kind", "resource"]);
     let records = list["records"].as_array().unwrap();
-    let version = |id: &str| {
-        &records
+    assert!(
+        records
             .iter()
-            .find(|entry| entry["record"]["id"] == id)
-            .unwrap_or_else(|| panic!("missing {id}: {records:?}"))["record"]["versions"][0]
+            .any(|entry| entry["id"] == "logical" && entry["versions"] == json!(["v1"]))
+    );
+    let version = |id: &str| {
+        let target = format!("{id}@v1");
+        successful_result(p, &["show", &target])["selected"]["version"].clone()
     };
     assert_eq!(
         version("logical")["entries"],
@@ -54,41 +60,39 @@ fn logical_entries_round_trip_alongside_exact_versions() {
     fs::create_dir_all(p.join("missing/assets")).unwrap();
     fs::write(p.join("missing/assets/process.txt"), "process note").unwrap();
     fs::write(p.join("missing/readme.md"), "updated description").unwrap();
-    assert_eq!(successful_result(p, &["sync-index"])["changed"], false);
+    assert_eq!(
+        successful_result(p, &["maintenance", "rebuild-index", "--apply"])["changed"],
+        false
+    );
 }
 
 #[test]
 fn show_exposes_logical_entries_only_at_version_scope() {
     let d = logical_fixture(GUIDE);
     let p = d.path();
-    successful_result(p, &["sync-index"]);
+    successful_result(p, &["maintenance", "rebuild-index", "--apply"]);
     write(
         p,
         "logical",
         &logical("[{kind: directory, path: current/guide}]"),
     );
 
-    let show = successful_result(p, &["show", "logical", "--version", "v1"]);
+    let show = successful_result(p, &["show", "logical@v1"]);
     assert_eq!(
         show["selected"]["version"]["entries"],
         json!([{"kind": "directory", "path": "current/guide"}])
     );
     assert_eq!(show["freshness"], "stale");
-    assert_error(
-        p,
-        &["show", "logical", "--version", "v1", "--member", "guide"],
-        1,
-        &["member not found"],
-    );
+    assert_error(p, &["show", "logical@v1/guide"], 1, &["member not found"]);
 }
 
 #[test]
 fn metadata_search_finds_a_logical_entry_path() {
     let d = logical_fixture(GUIDE);
     let p = d.path();
-    successful_result(p, &["sync-index"]);
+    successful_result(p, &["maintenance", "rebuild-index", "--apply"]);
 
-    let search = successful_result(p, &["search", "missing/guide", "--metadata"]);
+    let search = successful_result(p, &["show", "--query", "missing/guide"]);
     assert_eq!(search["total"], 1);
     assert_eq!(search["hits"][0]["id"], "logical");
     assert!(
@@ -106,7 +110,12 @@ fn logical_entries_are_nonempty_and_exclude_exact_contents() {
     let d = logical_fixture("[]");
     let p = d.path();
     let expected = ["logical.md", "versions.v1", "nonempty and exclusive"];
-    assert_error(p, &["sync-index"], 1, &expected);
+    assert_error(
+        p,
+        &["maintenance", "rebuild-index", "--apply"],
+        1,
+        &expected,
+    );
     for (empty, populated) in [
         (
             "files: []",
@@ -118,7 +127,12 @@ fn logical_entries_are_nonempty_and_exclude_exact_contents() {
         ),
     ] {
         write(p, "logical", &logical(GUIDE).replace(empty, populated));
-        assert_error(p, &["sync-index"], 1, &expected);
+        assert_error(
+            p,
+            &["maintenance", "rebuild-index", "--apply"],
+            1,
+            &expected,
+        );
     }
 }
 
@@ -132,7 +146,12 @@ fn logical_entry_deserialization_rejects_invalid_shapes() {
         ("[{kind: document, path: a, extra: x}]", "`extra`"),
     ] {
         write(p, "logical", &logical(entries));
-        assert_error(p, &["sync-index"], 1, &["logical.md", cause]);
+        assert_error(
+            p,
+            &["maintenance", "rebuild-index", "--apply"],
+            1,
+            &["logical.md", cause],
+        );
     }
 }
 
@@ -141,7 +160,7 @@ fn every_logical_entry_requires_a_safe_relative_path() {
     let d = logical_fixture("[{kind: directory, path: assets}, {kind: document, path: ../secret}]");
     assert_error(
         d.path(),
-        &["sync-index"],
+        &["maintenance", "rebuild-index", "--apply"],
         1,
         &["logical.md", "entries[1].path", "relative path"],
     );
@@ -170,7 +189,7 @@ versions:
     );
     assert_error(
         p,
-        &["sync-index"],
+        &["maintenance", "rebuild-index", "--apply"],
         1,
         &["pack.md", "member frame", "owned file"],
     );
@@ -208,7 +227,7 @@ versions:
     );
     assert_error(
         p,
-        &["sync-index"],
+        &["maintenance", "rebuild-index", "--apply"],
         1,
         &["preview.md", "files.crop.relations", "target missing"],
     );
@@ -232,7 +251,7 @@ selections:
 ---
 "#;
     write(p, "root", root);
-    successful_result(p, &["sync-index"]);
+    successful_result(p, &["maintenance", "rebuild-index", "--apply"]);
     let show = successful_result(p, &["show", "root"]);
     assert_eq!(
         show["record"]["selections"][0]["target"],
@@ -249,7 +268,7 @@ selections:
     );
     assert_error(
         p,
-        &["sync-index"],
+        &["maintenance", "rebuild-index", "--apply"],
         1,
         &["root.md", "selections.reference", "target missing"],
     );

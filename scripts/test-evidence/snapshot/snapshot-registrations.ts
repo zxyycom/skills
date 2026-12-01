@@ -5,7 +5,7 @@ import { commandKey } from "./snapshot-commands.ts";
 import { astGrepPatternsJson } from "./snapshot-ast-scan.ts";
 import {
   posixRelative,
-  resolveAstGrep,
+  probeAstGrep,
   snapshotFailure
 } from "./snapshot-files.ts";
 
@@ -25,7 +25,7 @@ export async function assertSupportedRegistrationShape(
   commands: readonly TestCommand[],
   modules: SnapshotModuleScan
 ): Promise<ReadonlyMap<string, readonly AstGrepMatch[]>> {
-  const executable = await resolveAstGrep(workspaceRoot);
+  const { executable } = await probeAstGrep(workspaceRoot);
   const entries = commands.flatMap(({ files }) =>
     files.map((file) => path.resolve(workspaceRoot, file))
   );
