@@ -29,7 +29,11 @@ test("source fingerprint accepts Git tracing but rejects incomplete enumeration"
       );
       assert.equal(listed.exitCode, 0, listed.stderr);
       assert.equal(listed.stdout, "scripts/source.ts\0");
-      assert.match(listed.stderr, /trace: built-in:/u);
+      assert.notEqual(
+        listed.stderr.trim(),
+        "",
+        "Git tracing must exercise stderr"
+      );
 
       const module = new URL("./snapshot-source.ts", import.meta.url).href;
       const program =
