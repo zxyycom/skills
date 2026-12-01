@@ -309,9 +309,6 @@ impl Eagle {
     }
 
     fn observe_unpublished(&self, plan: &Plan, mut evidence: Value) -> Result<Observation, String> {
-        if let Some(staged) = self.pending_publication(&plan.revision)? {
-            evidence["unpublishedIndex"] = json!(staged);
-        }
         if let Some(reg) = plan.registration.as_ref().filter(|reg| reg.fresh) {
             let ids: Vec<_> = self
                 .registration_objects(reg)?

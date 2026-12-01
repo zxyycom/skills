@@ -14,10 +14,6 @@ impl Eagle {
         if self.fixed_trial {
             return self.initialize_fixed_trial(apply);
         }
-        #[cfg(test)]
-        if self.transport.can_publish_legacy_fixture() {
-            return self.initialize_legacy_fixture(apply);
-        }
         if apply {
             return Err(LEGACY_WRITE_DISABLED.into());
         }
@@ -32,7 +28,8 @@ impl Eagle {
     fn inspect_historical(&self) -> Result<Value, String> {
         self.check_path()?;
         if let Some(anchor) = self.anchor()? {
-            return self.existing_index(&anchor);
+            let loaded = self.load_from_anchor(&anchor)?;
+            return self.inspection_receipt("existing", &loaded);
         }
         if let Some(legacy) = self.legacy()? {
             self.check_path()?;
@@ -40,11 +37,6 @@ impl Eagle {
         }
         self.assert_empty()?;
         Ok(json!({"status":"read-only","libraryId":self.library_id}))
-    }
-
-    pub(super) fn existing_index(&self, anchor: &Anchor) -> Result<Value, String> {
-        let loaded = self.load_from_anchor(anchor)?;
-        self.inspection_receipt("existing", &loaded)
     }
 
     fn inspection_receipt(&self, status: &str, loaded: &Loaded) -> Result<Value, String> {
@@ -57,16 +49,11 @@ impl Eagle {
         Ok(receipt)
     }
 
-    pub(super) fn initialization_receipt(
-        &self,
-        status: &str,
-        revision: &str,
-        item_id: Option<&str>,
-    ) -> Value {
+    fn initialization_receipt(&self, status: &str, revision: &str, item_id: Option<&str>) -> Value {
         json!({"status":status,"libraryId":self.library_id,"revision":revision,"itemId":item_id})
     }
 
-    pub(super) fn assert_empty(&self) -> Result<(), String> {
+    fn assert_empty(&self) -> Result<(), String> {
         self.check_path()?;
         if !self
             .items(json!({"fullDetails":false,"limit":1,"offset":0}))?
@@ -118,7 +105,7 @@ impl Eagle {
         Ok(receipt)
     }
 
-    pub(super) fn legacy(&self) -> Result<Option<Loaded>, String> {
+    fn legacy(&self) -> Result<Option<Loaded>, String> {
         if !self.tagged_page(REVISION_TAG, 1, 0)?.is_empty() {
             return Err(
                 "Eagle INDEX_CONFLICT: native revisions exist but the current pointer is missing"

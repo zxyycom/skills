@@ -45,7 +45,6 @@ fn maintenance_can_inspect_untitled_history_without_enabling_daily_reads() {
     let revision = f.add_legacy(None, &json!({"schemaVersion":1,"libraryId":"fixture",
         "resources":[{"id":"legacy-resource","versions":[]},{"id":"legacy-collection","kind":"collection","title":" "}],
         "relations":[]}));
-    f.probe.borrow_mut().block_legacy_publication = true;
     let eagle = f.reopen();
     let error = eagle_query_probe(&eagle, &["show"]).unwrap_err();
     assert!(
@@ -62,7 +61,7 @@ fn maintenance_can_inspect_untitled_history_without_enabling_daily_reads() {
     );
     assert!(!f.tmp.path().join("stable-cache").exists());
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates, p.replacements), (0, 0, 0));
+    assert_eq!((p.adds, p.replacements), (0, 0));
 }
 
 #[test]

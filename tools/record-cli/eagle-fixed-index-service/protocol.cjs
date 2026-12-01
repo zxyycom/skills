@@ -18,8 +18,10 @@ const id = (value) =>
 const text = (bytes) =>
   new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 
+class ProtocolError extends Error {}
+
 function need(condition, code) {
-  if (!condition) throw new Error(code);
+  if (!condition) throw new ProtocolError(code);
 }
 
 function exactKeys(value, keys) {
@@ -78,16 +80,18 @@ async function directory(value) {
 async function readBounded(file, limit) {
   const real = await fs.realpath(file);
   need(same(file, real), "path");
-  const entry = await fs.lstat(real);
-  need(entry.isFile() && entry.nlink === 1, "path");
+  const entry = await fs.lstat(real, { bigint: true });
+  need(entry.isFile() && entry.nlink === 1n, "path");
   const handle = await fs.open(real, "r");
   try {
-    const stat = await handle.stat();
+    const stat = await handle.stat({ bigint: true });
     need(
-      stat.ino === entry.ino && stat.dev === entry.dev && stat.size <= limit,
+      stat.ino === entry.ino &&
+        stat.dev === entry.dev &&
+        stat.size <= BigInt(limit),
       "path"
     );
-    return await readExact(handle, stat.size);
+    return await readExact(handle, Number(stat.size));
   } finally {
     await handle.close();
   }
@@ -154,9 +158,15 @@ function checkMailbox(mailbox, library) {
 
 function readRequest(bytes, binding) {
   const req = JSON.parse(text(bytes));
-  need(exactKeys(req, ["library", "libraryId", "itemId", "prior", "next"]) &&
-    same(req.library, binding.library) && req.libraryId === binding.libraryId &&
-    req.itemId === binding.itemId && hash(req.prior) && hash(req.next), "binding");
+  need(
+    exactKeys(req, ["library", "libraryId", "itemId", "prior", "next"]) &&
+      same(req.library, binding.library) &&
+      req.libraryId === binding.libraryId &&
+      req.itemId === binding.itemId &&
+      hash(req.prior) &&
+      hash(req.next),
+    "binding"
+  );
   return req;
 }
 
@@ -170,8 +180,12 @@ function candidateSeed(bytes, req, binding) {
   const raw = envelope.slice(prefix[0].length, -1);
   need(digest(raw) === prefix[1], "candidate");
   const payload = JSON.parse(raw);
-  need(payload.itemId === binding.itemId && payload.parent === req.prior &&
-    payload.manifest?.libraryId === binding.libraryId, "candidate");
+  need(
+    payload.itemId === binding.itemId &&
+      payload.parent === req.prior &&
+      payload.manifest?.libraryId === binding.libraryId,
+    "candidate"
+  );
   return payload.seedTag ?? null;
 }
 
@@ -181,6 +195,7 @@ function currentSeed(bytes, prior) {
 }
 
 module.exports = {
+  ProtocolError,
   digest,
   directory,
   indexLimit,

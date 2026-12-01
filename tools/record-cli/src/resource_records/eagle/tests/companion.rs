@@ -6,11 +6,9 @@ mod lifecycle;
 use super::{super::service::Companion, *};
 use std::process::{Child, Command};
 
-const REGISTER: &str = "library_id: fixture
-operations:
-  - {action: register, ref: R@v1, source: unique-file-name.png, title: Original, tags: [original]}
-  - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [updated]}}
-";
+const REGISTER_ONLY: &str = "library_id: fixture\noperations:\n  - {action: register, ref: R@v1, source: unique-file-name.png, title: Original, tags: [original]}\n";
+const UPDATE_TAGS: &str =
+    "  - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [updated]}}\n";
 
 struct Mailbox {
     f: Fixture,
@@ -37,14 +35,13 @@ impl Mailbox {
         }
     }
 
-    fn host(&self, mode: &str) -> Host {
+    fn host(&self) -> Host {
         let script = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/eagle-fixed-index-service.cjs");
         let child = Command::new("node")
             .arg(script)
             .arg(&self.config)
             .arg(&self.index)
-            .arg(mode)
             .spawn()
             .expect("Node is required for the offline Eagle companion fixture");
         let host = Host(child);
@@ -53,7 +50,11 @@ impl Mailbox {
     }
 
     fn calls(&self) -> String {
-        fs::read_to_string(self.f.tmp.path().join("sdk-calls")).unwrap_or_default()
+        match fs::read_to_string(self.f.tmp.path().join("sdk-calls")) {
+            Ok(calls) => calls,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(e) => panic!("cannot verify SDK calls: {e}"),
+        }
     }
 
     fn writer(&self) -> Eagle {
@@ -67,13 +68,13 @@ impl Mailbox {
         eagle
     }
 
-    fn apply(&self, mut adapter: Eagle) -> Value {
+    fn apply_register(&self, following_operations: &str, mut adapter: Eagle) -> Value {
         let target = Target {
             library_id: "fixture".into(),
             library_path: self.f.probe.borrow().path.clone(),
         };
         let report = batch::apply(
-            &Request::parse(REGISTER).unwrap(),
+            &Request::parse(&format!("{REGISTER_ONLY}{following_operations}")).unwrap(),
             &self.f.tmp.path().join("request.yaml"),
             &target,
             &mut adapter,
@@ -92,6 +93,23 @@ impl Drop for Host {
     }
 }
 
+fn plugin_fixture(file: &str, name: &str) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(file);
+    let result = Command::new("node")
+        .args(["--test", "--test-reporter=tap", "--test-name-pattern", name])
+        .arg(fixture)
+        .output()
+        .expect("Node is required for the offline Eagle plugin lifecycle fixtures");
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && stdout.lines().any(|line| line == format!("ok 1 - {name}")),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
 fn wait_file(path: &Path) {
     let until = Instant::now() + Duration::from_secs(4);
     while !path.is_file() {
@@ -103,9 +121,9 @@ fn wait_file(path: &Path) {
 #[test]
 fn ordinary_batch_publishes_through_the_event_driven_companion_and_reads_back() {
     let fixture = Mailbox::new();
-    let _host = fixture.host("normal");
+    let _host = fixture.host();
     let before = sha(&fs::read(&fixture.index).unwrap());
-    let report = fixture.apply(fixture.writer());
+    let report = fixture.apply_register(UPDATE_TAGS, fixture.writer());
     assert_eq!(report["status"], "applied", "{report}");
     let read = fixture.f.reopen_fixed().current().unwrap();
     assert_eq!(read.record("R").unwrap().tags, ["updated"]);
@@ -127,7 +145,7 @@ fn missing_companion_leaves_a_reusable_import_and_stops_the_batch() {
         "FIXED",
         Duration::from_millis(250),
     );
-    let report = fixture.apply(writer);
+    let report = fixture.apply_register(UPDATE_TAGS, writer);
     assert_eq!(report["operations"][0]["status"], "unknown", "{report}");
     assert_eq!(
         report["operations"][0]["evidence"]["unpublishedObjectIds"],
@@ -139,8 +157,9 @@ fn missing_companion_leaves_a_reusable_import_and_stops_the_batch() {
     assert_eq!(fs::read(&fixture.index).unwrap(), before);
     assert_eq!(fs::read_dir(&fixture.dir).unwrap().count(), 0);
 
-    let _host = fixture.host("normal");
-    let report = fixture.apply(fixture.writer());
+    let _host = fixture.host();
+    let report = fixture.apply_register("", fixture.writer());
+    assert_eq!(fixture.calls(), "FIXED\n");
     assert_eq!(report["status"], "applied", "{report}");
     assert_eq!(fixture.f.probe.borrow().adds, 1);
     assert_eq!(
@@ -152,7 +171,7 @@ fn missing_companion_leaves_a_reusable_import_and_stops_the_batch() {
             .record("R")
             .unwrap()
             .tags,
-        ["updated"]
+        ["original"]
     );
 }
 
@@ -168,7 +187,7 @@ fn registration_readback_requires_complete_revision_not_only_logical_manifest() 
     ] {
         let fixture = Mailbox::new();
         fixture.f.probe.borrow_mut().replacement = Some(outcome);
-        let report = fixture.apply(fixture.f.reopen_fixed());
+        let report = fixture.apply_register(UPDATE_TAGS, fixture.f.reopen_fixed());
         assert_eq!(report["operations"][0]["status"], expected, "{report}");
         let read = fixture.f.reopen_fixed().current().unwrap();
         assert_eq!(

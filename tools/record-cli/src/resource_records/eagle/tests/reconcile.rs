@@ -232,7 +232,7 @@ fn ambiguous_or_unverified_prior_import_never_falls_back_to_add() {
             "{field}: {stopped}"
         );
         let p = f.probe.borrow();
-        assert_eq!((p.adds, p.updates, p.replacements), (1, 0, 1), "{field}");
+        assert_eq!((p.adds, p.replacements), (1, 1), "{field}");
         assert_eq!(fs::read(index).unwrap(), before, "{field}");
     }
 }
@@ -294,7 +294,7 @@ fn registration_commit_does_not_rebind_to_a_different_item_after_prepare() {
     let receipt = writer.commit(&op, &plan);
     assert!(receipt.unwrap_err().contains("STALE_PLAN"));
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates, p.replacements), (1, 0, 1));
+    assert_eq!((p.adds, p.replacements), (1, 1));
     assert_eq!(fs::read(index).unwrap(), before);
 }
 

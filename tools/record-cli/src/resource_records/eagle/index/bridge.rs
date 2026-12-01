@@ -5,7 +5,7 @@ use super::{
     *,
 };
 
-const PROTOCOL: &str = "resource-records-eagle-trial-v1";
+const PROTOCOL: &str = "resource-records-eagle-trial-v2";
 const TRIAL_LIBRARY_ID: &str = "fixed-index-trial";
 const TRIAL_VARIABLE: &str = "RESOURCE_RECORDS_EAGLE_TRIAL_LIBRARY";
 const MISSING_SOURCE_VARIABLE: &str = "RESOURCE_RECORDS_EAGLE_TRIAL_MISSING_SOURCE";
@@ -46,14 +46,9 @@ impl FixedTrial {
             .parent()
             .ok_or("fixed trial source has no parent")?;
         let request = dir.join("replace-request.json");
-        let expires = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            + HANDOFF_TIMEOUT;
         let body = json!({
             "format":PROTOCOL, "library":offer.library, "itemId":offer.id, "seedTag":seed,
-            "prior":offer.prior, "next":offer.next, "missingSource":self.missing_source,
-            "expiresAt":expires.as_millis()
+            "prior":offer.prior, "next":offer.next, "missingSource":self.missing_source
         });
         fs::write(&request, body.to_string()).map_err(|e| e.to_string())?;
         eprintln!(

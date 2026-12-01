@@ -4,7 +4,7 @@ description: >-
   从 Markdown 记录或 Eagle 库查找资源、追溯版本和素材关系、取回验真文件，
   或用 YAML 请求登记及编辑资源。
 metadata:
-  version: "16"
+  version: "17"
 ---
 
 # Resource Records
@@ -12,7 +12,7 @@ metadata:
 先确认目标工作区或库和本次授权。使用同版包的 `bin/resource-records`（Windows 为 `bin/resource-records.exe`）；先核对 `--version` 和 `--help`。第一次使用，从[隔离示例](references/examples.md)跑通；连接现有数据时，按[目标绑定](references/cli-operations.md#绑定目标和授权)选择 Markdown 或 Eagle。
 
 - **Markdown**：用工作区索引找候选、回读源卡核对详情。源卡可描述可变目录或文档入口；`batch` 只改已有资源卡的标签。
-- **Eagle**：查询对库只读，须显式绑定[当前固定索引](references/cli-operations.md#eagle-当前索引)。索引缺失、不可读或要求迁移时，交由[库维护方检查](references/cli-operations.md#显式维护恢复与旧归档)，不猜值或回退。写入须满足[启用门槛](references/cli-operations.md#eagle-写入启用门槛)并取得本次授权。
+- **Eagle**：查询对库只读，须显式绑定[当前固定索引](references/cli-operations.md#eagle-当前索引)。索引缺失、不可读或要求迁移时，交由[库维护方检查](references/cli-operations.md#显式维护恢复与旧归档)，不猜值或回退。写入须满足[启用门槛](references/eagle-write.md#eagle-写入启用门槛)并取得本次授权。
 
 | 要回答的问题 | 入口 | 核对结果 |
 | --- | --- | --- |

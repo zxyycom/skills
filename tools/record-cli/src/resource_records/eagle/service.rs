@@ -97,6 +97,7 @@ impl Companion {
             self.readback_timeout,
         )
         .map(Replacement::Submitted)
+        .map_err(|e| format!("could not submit fixed index: {e}"))
     }
 }
 

@@ -21,8 +21,6 @@ pub(super) enum Tool {
     AppInfo,
     Get,
     Add,
-    #[cfg(test)]
-    Update,
 }
 
 impl Tool {
@@ -31,8 +29,6 @@ impl Tool {
             Self::AppInfo => "get_app_info",
             Self::Get => "item_get",
             Self::Add => "item_add",
-            #[cfg(test)]
-            Self::Update => "item_update",
         }
     }
 }
@@ -56,11 +52,6 @@ pub(super) struct IndexReplacement<'a> {
 }
 
 pub(super) trait Transport {
-    #[cfg(test)]
-    fn can_publish_legacy_fixture(&self) -> bool {
-        false
-    }
-
     fn can_replace_index(&self) -> bool {
         false
     }
@@ -289,35 +280,21 @@ impl Eagle {
             .ok_or("Eagle INVALID_SOURCE: import path is not Unicode")?;
         let item =
             json!({"source":{"type":"path","path":path},"tags":tags,"annotation":annotation});
-        self.write_item(Tool::Add, item, "itemId")
-    }
-
-    #[cfg(test)]
-    pub(super) fn update_item(&self, item: Value) -> Result<(), String> {
-        let expected = item["id"].clone();
-        let actual = self.write_item(Tool::Update, item, "id")?;
-        if actual != expected {
-            return Err("Eagle WRITE_OUTCOME_UNKNOWN: unexpected item_update receipt ID".into());
-        }
-        Ok(())
-    }
-
-    fn write_item(&self, tool: Tool, item: Value, receipt_id: &str) -> Result<String, String> {
         self.check_path()?;
         let response = self
             .transport
-            .call(tool, json!({"items":[item]}))
-            .map_err(|e| format!("Eagle WRITE_OUTCOME_UNKNOWN: {}; {e}", tool.name()))?;
-        receipt(&response, receipt_id).map(str::to_owned)
+            .call(Tool::Add, json!({"items":[item]}))
+            .map_err(|e| format!("Eagle WRITE_OUTCOME_UNKNOWN: item_add; {e}"))?;
+        import_receipt(&response).map(str::to_owned)
     }
 }
 
-fn receipt<'a>(value: &'a Value, field: &str) -> Result<&'a str, String> {
+fn import_receipt(value: &Value) -> Result<&str, String> {
     let rows = value
         .as_array()
         .filter(|rows| rows.len() == 1)
         .ok_or("Eagle WRITE_OUTCOME_UNKNOWN: invalid write receipt")?;
-    rows[0][field]
+    rows[0]["itemId"]
         .as_str()
         .filter(|id| rows[0]["success"] == true && valid_item_id(id))
         .ok_or_else(|| {

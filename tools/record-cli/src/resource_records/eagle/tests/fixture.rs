@@ -11,14 +11,9 @@ pub(super) struct Plugin {
     pub(super) items: Vec<Value>,
     pub(super) gets: Vec<Value>,
     pub(super) adds: usize,
-    pub(super) updates: usize,
     pub(super) replacements: usize,
-    pub(super) block_legacy_publication: bool,
     pub(super) replacement: Option<ReplaceFixture>,
     pub(super) fail_add_receipt: bool,
-    pub(super) fail_before_add: bool,
-    pub(super) lose_update_before_save: bool,
-    pub(super) lose_update_receipt_after_save: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -34,10 +29,6 @@ pub(super) enum ReplaceFixture {
 struct Fake(Probe);
 
 impl Transport for Fake {
-    fn can_publish_legacy_fixture(&self) -> bool {
-        !self.0.borrow().block_legacy_publication
-    }
-
     fn can_replace_index(&self) -> bool {
         self.0.borrow().replacement.is_some()
     }
@@ -125,9 +116,6 @@ impl Transport for Fake {
             }
             Tool::Add => {
                 p.adds += 1;
-                if p.fail_before_add {
-                    return Err("receipt lost before visibility".into());
-                }
                 let input = &params["items"][0];
                 let src = PathBuf::from(input["source"]["path"].as_str().unwrap());
                 assert_eq!(input["source"]["type"], "path");
@@ -146,23 +134,6 @@ impl Transport for Fake {
                     return Err("receipt lost after save".into());
                 }
                 Ok(json!([{"type":"path","success":true,"itemId":id}]))
-            }
-            Tool::Update => {
-                p.updates += 1;
-                if p.lose_update_before_save {
-                    return Err("write interrupted before pointer update".into());
-                }
-                let input = &params["items"][0];
-                let item = p.items.iter_mut().find(|i| i["id"] == input["id"]).unwrap();
-                for field in ["tags", "annotation"] {
-                    if input.get(field).is_some() {
-                        item[field] = input[field].clone();
-                    }
-                }
-                if p.lose_update_receipt_after_save {
-                    return Err("pointer updated, but receipt lost".into());
-                }
-                Ok(json!([{"id":input["id"],"success":true}]))
             }
         }
     }
