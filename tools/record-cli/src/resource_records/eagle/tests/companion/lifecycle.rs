@@ -23,7 +23,7 @@ fn fixed_index_plugin_manifests_provide_panel_search_fields() {
     }
 }
 
-fn plugin_fixture(name: &str) {
+pub(super) fn plugin_fixture(name: &str) {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/eagle-plugin-lifecycle.test.cjs");
     let result = Command::new("node")

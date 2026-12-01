@@ -39,8 +39,8 @@ impl Tool {
 
 // This is an adapter hook for the Plugin SDK, not an HTTP tool.
 // Rejected means the invocation has finished with an explicit failure.
-#[derive(PartialEq, Eq)]
 pub(super) enum Replacement {
+    Submitted(super::service::Pending),
     Rejected,
     NotInvoked,
     Unconfirmed,
@@ -63,10 +63,6 @@ pub(super) trait Transport {
 
     fn can_replace_index(&self) -> bool {
         false
-    }
-
-    fn probe_index_writer(&self, _prior: &str) -> Result<(), String> {
-        Ok(())
     }
 
     fn replace_index(&self, _request: IndexReplacement<'_>) -> Replacement {

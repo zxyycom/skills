@@ -58,7 +58,12 @@ impl Mailbox {
 
     fn writer(&self) -> Eagle {
         let mut eagle = self.f.reopen_fixed();
-        Companion::fixture(&mut eagle, self.dir.clone(), "FIXED");
+        Companion::fixture(
+            &mut eagle,
+            self.dir.clone(),
+            "FIXED",
+            Duration::from_secs(15),
+        );
         eagle
     }
 
@@ -112,29 +117,43 @@ fn ordinary_batch_publishes_through_the_event_driven_companion_and_reads_back() 
 }
 
 #[test]
-fn absent_companion_times_out_before_registration_import() {
-    for (mode, reason) in [
-        (None, "companion unavailable"),
-        (Some("wrong-active"), "refused write preflight: binding"),
-        (Some("no-sdk"), "refused write preflight: unavailable"),
-    ] {
-        let fixture = Mailbox::new();
-        let _host = mode.map(|mode| fixture.host(mode));
-        let before = fs::read(&fixture.index).unwrap();
-        let report = fixture.apply(fixture.writer());
-        assert_eq!(report["operations"][0]["status"], "not-applied", "{report}");
-        assert!(
-            report["operations"][0]["reason"]
-                .as_str()
-                .unwrap()
-                .contains(reason),
-            "{report}"
-        );
-        assert_eq!(report["operations"][1]["status"], "not-executed");
-        assert_eq!(fixture.f.probe.borrow().adds, 0);
-        assert!(fixture.calls().is_empty());
-        assert_eq!(fs::read(&fixture.index).unwrap(), before);
-    }
+fn missing_companion_leaves_a_reusable_import_and_stops_the_batch() {
+    let fixture = Mailbox::new();
+    let before = fs::read(&fixture.index).unwrap();
+    let mut writer = fixture.f.reopen_fixed();
+    Companion::fixture(
+        &mut writer,
+        fixture.dir.clone(),
+        "FIXED",
+        Duration::from_millis(250),
+    );
+    let report = fixture.apply(writer);
+    assert_eq!(report["operations"][0]["status"], "unknown", "{report}");
+    assert_eq!(
+        report["operations"][0]["evidence"]["unpublishedObjectIds"],
+        json!(["CREATED-1"])
+    );
+    assert_eq!(report["operations"][1]["status"], "not-executed");
+    assert_eq!(fixture.f.probe.borrow().adds, 1);
+    assert!(fixture.calls().is_empty());
+    assert_eq!(fs::read(&fixture.index).unwrap(), before);
+    assert_eq!(fs::read_dir(&fixture.dir).unwrap().count(), 0);
+
+    let _host = fixture.host("normal");
+    let report = fixture.apply(fixture.writer());
+    assert_eq!(report["status"], "applied", "{report}");
+    assert_eq!(fixture.f.probe.borrow().adds, 1);
+    assert_eq!(
+        fixture
+            .f
+            .reopen_fixed()
+            .current()
+            .unwrap()
+            .record("R")
+            .unwrap()
+            .tags,
+        ["updated"]
+    );
 }
 
 #[test]

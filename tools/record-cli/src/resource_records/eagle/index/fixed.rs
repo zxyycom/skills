@@ -123,8 +123,7 @@ impl Eagle {
     pub(super) fn fixed_preflight(&self, id: &str, expected: &str) -> Result<(), String> {
         self.ensure_replacement_enabled()?;
         self.hold_fixed_writer()?;
-        self.check_fixed_revision(id, expected)?;
-        self.transport.probe_index_writer(expected)
+        self.check_fixed_revision(id, expected)
     }
 
     pub(super) fn check_fixed_revision(&self, id: &str, expected: &str) -> Result<(), String> {
@@ -194,12 +193,29 @@ impl Eagle {
         next: &str,
         receipt: Replacement,
     ) -> Result<(), String> {
-        match self.fixed_current(id) {
+        let mut delay = Duration::from_millis(50);
+        let observation = loop {
+            let observed = self.fixed_current(id);
+            let Replacement::Submitted(pending) = &receipt else {
+                break observed;
+            };
+            let waiting = match &observed {
+                Ok(state) => state.revision == expected,
+                Err(e) => e.starts_with("Eagle INDEX_UNAVAILABLE:"),
+            };
+            let remaining = pending.until.saturating_duration_since(Instant::now());
+            if !waiting || remaining.is_zero() {
+                break observed;
+            }
+            thread::sleep(delay.min(remaining));
+            delay = (delay * 2).min(Duration::from_millis(750));
+        };
+        match observation {
             Ok(observed) if observed.revision == next => Ok(()),
-            Ok(observed) if observed.revision == expected && receipt == Replacement::Rejected => {
+            Ok(observed) if observed.revision == expected && matches!(receipt, Replacement::Rejected) => {
                 Err("Eagle WRITE_NOT_APPLIED: replacement rejected; verified prior index".into())
             }
-            Ok(observed) if observed.revision == expected && receipt == Replacement::NotInvoked => {
+            Ok(observed) if observed.revision == expected && matches!(receipt, Replacement::NotInvoked) => {
                 Err("Eagle WRITE_NOT_APPLIED: companion did not invoke replaceFile; verified prior index".into())
             }
             observation => Err(format!(

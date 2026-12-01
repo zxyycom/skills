@@ -7,7 +7,7 @@ use super::{
     index::FixedTrial,
     *,
 };
-use wire::{Exchange, Outcome};
+pub(super) use wire::Pending;
 
 const MAILBOX_VAR: &str = "RESOURCE_RECORDS_EAGLE_SERVICE_DIR";
 
@@ -44,6 +44,7 @@ pub(super) struct Companion {
     library_id: String,
     item_id: String,
     official: Box<dyn Transport>,
+    readback_timeout: Duration,
 }
 
 impl Companion {
@@ -54,12 +55,14 @@ impl Companion {
             library_id: library_id.into(),
             item_id: item_id.into(),
             official: Box::new(Loopback),
+            readback_timeout: Duration::from_secs(30),
         }
     }
 
     #[cfg(test)]
-    pub(super) fn fixture(eagle: &mut Eagle, mailbox: PathBuf, id: &str) {
+    pub(super) fn fixture(eagle: &mut Eagle, mailbox: PathBuf, id: &str, timeout: Duration) {
         let mut companion = Self::new(mailbox, eagle.library.clone(), &eagle.library_id, id);
+        companion.readback_timeout = timeout;
         companion.official = std::mem::replace(&mut eagle.transport, Box::new(Loopback));
         eagle.transport = Box::new(companion);
     }
@@ -87,18 +90,13 @@ impl Companion {
         if self.item_id != offer.id || !same_path(&self.library, offer.library) {
             return Err("offered library or fixed item differs from CLI binding".into());
         }
-        let result = Exchange::replacement(&offer).send(self)?;
-        Ok(match result.outcome {
-            Outcome::Refused => {
-                eprintln!(
-                    "Eagle companion refused before SDK invocation: {}",
-                    result.code
-                );
-                Replacement::NotInvoked
-            }
-            Outcome::SdkRejected => Replacement::Rejected,
-            Outcome::SdkSettled | Outcome::SdkError | Outcome::Ready => Replacement::Unconfirmed,
-        })
+        wire::submit(
+            &self.checked_mailbox()?,
+            &self.library_id,
+            offer,
+            self.readback_timeout,
+        )
+        .map(Replacement::Submitted)
     }
 }
 
@@ -111,23 +109,10 @@ impl Transport for Companion {
         true
     }
 
-    fn probe_index_writer(&self, prior: &str) -> Result<(), String> {
-        let result = Exchange::probe(prior)
-            .send(self)
-            .map_err(|e| format!("Eagle companion unavailable before write: {e}"))?;
-        if result.outcome != Outcome::Ready {
-            return Err(format!(
-                "Eagle companion refused write preflight: {}",
-                result.code
-            ));
-        }
-        Ok(())
-    }
-
     fn replace_index(&self, offer: IndexReplacement<'_>) -> Replacement {
         self.replace(offer).unwrap_or_else(|error| {
-            eprintln!("Eagle companion replacement unconfirmed: {error}");
-            Replacement::Unconfirmed
+            eprintln!("Eagle companion request not submitted: {error}");
+            Replacement::NotInvoked
         })
     }
 }

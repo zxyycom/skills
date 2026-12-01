@@ -43,9 +43,9 @@ Eagle 的 `show`、`trace`、`fetch` 和 `batch --apply` 除库路径与库 ID �
    }
    ```
 
-3. 仅在获准的 CLI 进程设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 与 `RESOURCE_RECORDS_EAGLE_SERVICE_DIR`，分别取配置中的 `itemId` 与 `mailbox`，再用 `resource-records batch --request-file request.yaml --apply --adapter eagle --library <同一库目录> --library-id <同一逻辑库ID>`。服务在导入前校验绑定并应答探测；探测失败就停止。普通服务与隔离试验互斥，不逐次点击插件。
+3. 仅在获准的 CLI 进程设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 与 `RESOURCE_RECORDS_EAGLE_SERVICE_DIR`，分别取配置中的 `itemId` 与 `mailbox`，再用 `resource-records batch --request-file request.yaml --apply --adapter eagle --library <同一库目录> --library-id <同一逻辑库ID>`。CLI 不先探测插件。需换版时只提交一次请求，按同一固定 ID 回读并核对整文件摘要，不以投递或 SDK 返回作为成功依据。普通服务与隔离试验互斥，不逐次点击插件。
 
-保持单一写方，**从调用前到独立回读完成都不要切库或并行编辑**。活动库检查与官方 `item_add` 不是一个原子操作，CLI 不锁住 Eagle 的跨请求切库。结果未知先按同一 ID 和完整摘要只读对账，不重放。暂停时先停止提交并撤走本机绑定文件；若插件仍驻留，恢复字节相同的原配置便可恢复接单。持久停用应在 Eagle 中禁用新插件，并清除 CLI 的服务目录变量。已经发给 SDK 的调用不能撤销，须独立回读。信箱中的交接文件不是恢复日志，不能重用；历史索引与素材不清理。
+保持单一写方，**从调用前到独立回读完成都不要切库或并行编辑**。活动库检查与官方 `item_add` 不是一个原子操作，CLI 不锁住 Eagle 的跨请求切库。结果未知先按同一 ID 和完整摘要只读对账，不重放。暂停时先停止提交并撤走本机绑定文件；若插件仍驻留，恢复字节相同的原配置便可恢复接单。持久停用应在 Eagle 中禁用新插件，并清除 CLI 的服务目录变量。已经发给 SDK 的调用不能撤销，须独立回读。插件未开或回读未确认时，原件可能已导入；按[对账与续登记](batch-requests.md#恢复与对账)处理，不重放整批。信箱中的交接文件不是恢复日志，不能重用；历史索引与素材不清理。
 
 ## show：列表、筛选、搜索、详情
 
