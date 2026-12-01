@@ -1,6 +1,7 @@
 //! Fake Eagle transport with real, test-owned original files.
 
 use super::*;
+use std::collections::HashMap;
 use std::{cell::RefCell, rc::Rc};
 
 type Probe = Rc<RefCell<Plugin>>;
@@ -19,6 +20,10 @@ pub(super) struct Plugin {
     pub(super) fail_before_add: bool,
     pub(super) lose_update_before_save: bool,
     pub(super) lose_update_receipt_after_save: bool,
+    // Node-hosted SDK fixtures read/write these same TempDir card records.
+    // Other tests deliberately edit items in memory to simulate user changes.
+    pub(super) share_cards_with_sdk: bool,
+    sdk_cards: HashMap<String, PathBuf>,
 }
 
 #[derive(Clone, Copy)]
@@ -33,171 +38,39 @@ pub(super) enum ReplaceFixture {
 
 struct Fake(Probe);
 
-impl Transport for Fake {
-    fn can_publish_legacy_fixture(&self) -> bool {
-        !self.0.borrow().block_legacy_publication
-    }
-
-    fn can_replace_index(&self) -> bool {
-        self.0.borrow().replacement.is_some()
-    }
-
-    fn replace_index(&self, request: http::IndexReplacement<'_>) -> http::Replacement {
-        let http::IndexReplacement {
-            library,
-            id,
-            prior,
-            source,
-            ..
-        } = request;
-        let mut p = self.0.borrow_mut();
-        p.replacements += 1;
-        assert!(same_path(
-            library,
-            &canonical(&p.path, "fixture library").unwrap()
-        ));
-        assert!(!within(
-            &canonical(source, "staged source").unwrap(),
-            library
-        ));
-        let path = PathBuf::from(
-            p.items.iter().find(|item| item["id"] == id).unwrap()["filePath"]
-                .as_str()
-                .unwrap(),
-        );
-        assert_eq!(sha(&fs::read(&path).unwrap()), prior);
-        // Writes are confined to this test-owned TempDir, never an Eagle library.
-        match p.replacement.unwrap() {
-            ReplaceFixture::SaveWithoutReceipt => {
-                fs::copy(source, path).unwrap();
-                http::Replacement::Unconfirmed
-            }
-            ReplaceFixture::SaveWithTrailingNewline => {
-                let mut bytes = fs::read(source).unwrap();
-                bytes.push(b'\n');
-                fs::write(path, bytes).unwrap();
-                http::Replacement::Unconfirmed
-            }
-            ReplaceFixture::SaveWithDifferentObject => {
-                save_with_different_object(&mut p, source, &path);
-                http::Replacement::Unconfirmed
-            }
-            ReplaceFixture::RejectMissingSource => {
-                let missing = source.with_file_name("missing-fixture.json");
-                assert_eq!(
-                    fs::read(missing).unwrap_err().kind(),
-                    io::ErrorKind::NotFound
-                );
-                http::Replacement::Rejected
-            }
-            ReplaceFixture::RejectAfterDamage => {
-                fs::write(path, b"damaged index").unwrap();
-                http::Replacement::Rejected
-            }
-            ReplaceFixture::Unconfirmed => http::Replacement::Unconfirmed,
+impl Plugin {
+    fn record_import(&mut self, item: Value) -> Result<(), String> {
+        if self.share_cards_with_sdk
+            && item["tags"]
+                .as_array()
+                .is_some_and(|tags| tags.iter().any(|tag| tag == OBJECT_TAG))
+        {
+            let id = item["id"].as_str().expect("fixture item ID");
+            assert!(valid_item_id(id));
+            let path = self.path.join(format!(".fixture-card-{id}.json"));
+            fs::write(&path, item.to_string()).map_err(|e| e.to_string())?;
+            self.sdk_cards.insert(id.to_owned(), path);
         }
+        self.items.push(item);
+        Ok(())
     }
 
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
-        let mut p = self.0.borrow_mut();
-        match tool {
-            Tool::AppInfo => {
-                assert_eq!(params, json!({"property":"libraryPath"}));
-                Ok(json!({"libraryPath":p.path}))
-            }
-            Tool::Get => {
-                p.gets.push(params.clone());
-                let filtered = p.items.iter().filter(|item| {
-                    params["ids"]
-                        .as_array()
-                        .is_none_or(|ids| ids.contains(&item["id"]))
-                        && params["tags"].as_array().is_none_or(|tags| {
-                            tags.iter()
-                                .all(|tag| item["tags"].as_array().unwrap().contains(tag))
-                        })
-                });
-                Ok(json!(
-                    filtered
-                        .skip(params["offset"].as_u64().unwrap_or(0) as usize)
-                        .take(params["limit"].as_u64().unwrap_or(100) as usize)
-                        .collect::<Vec<_>>()
-                ))
-            }
-            Tool::Add => {
-                p.adds += 1;
-                if p.fail_before_add {
-                    return Err("receipt lost before visibility".into());
+    fn read_shared_cards(&mut self) -> Result<(), String> {
+        for current in &mut self.items {
+            if let Some(path) = current["id"].as_str().and_then(|id| self.sdk_cards.get(id)) {
+                let bytes = fs::read(path).map_err(|e| format!("read fixture SDK card: {e}"))?;
+                let item: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                if item["id"] != current["id"] {
+                    return Err("fixture SDK card identity changed".into());
                 }
-                let input = &params["items"][0];
-                let src = PathBuf::from(input["source"]["path"].as_str().unwrap());
-                assert_eq!(input["source"]["type"], "path");
-                assert!(!within(
-                    &canonical(&src, "test source").unwrap(),
-                    &canonical(&p.path, "test library").unwrap()
-                ));
-                let id = format!("CREATED-{}", p.adds);
-                let copied = p.path.join(format!("{id}.media"));
-                fs::copy(&src, &copied).unwrap();
-                p.items.push(
-                    json!({"id":id,"tags":input["tags"],"annotation":input["annotation"],
-                    "filePath":copied,"thumbnailPath":copied,"noThumbnail":true}),
-                );
-                if p.fail_add_receipt {
-                    return Err("receipt lost after save".into());
-                }
-                Ok(json!([{"type":"path","success":true,"itemId":id}]))
-            }
-            Tool::Update => {
-                p.updates += 1;
-                if p.lose_update_before_save {
-                    return Err("write interrupted before pointer update".into());
-                }
-                let input = &params["items"][0];
-                let item = p.items.iter_mut().find(|i| i["id"] == input["id"]).unwrap();
-                for field in ["tags", "annotation"] {
-                    if input.get(field).is_some() {
-                        item[field] = input[field].clone();
-                    }
-                }
-                if p.lose_update_receipt_after_save {
-                    return Err("pointer updated, but receipt lost".into());
-                }
-                Ok(json!([{"id":input["id"],"success":true}]))
+                *current = item;
             }
         }
+        Ok(())
     }
 }
 
-fn save_with_different_object(p: &mut Plugin, source: &Path, target: &Path) {
-    let envelope: Value = serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
-    let mut payload = envelope["payload"].clone();
-    let file = &mut payload["manifest"]["resources"][0]["versions"][0]["file"];
-    let original_id = file["objectId"].as_str().unwrap();
-    let mut substitute = p
-        .items
-        .iter()
-        .find(|item| item["id"] == original_id)
-        .unwrap()
-        .clone();
-    let original = substitute["filePath"].as_str().unwrap();
-    let copied = target.with_file_name("SUBSTITUTE.media");
-    fs::copy(original, &copied).unwrap();
-    substitute["id"] = json!("SUBSTITUTE");
-    substitute["filePath"] = json!(copied);
-    substitute["thumbnailPath"] = json!(copied);
-    p.items.push(substitute);
-    file["objectId"] = json!("SUBSTITUTE");
-    file["itemId"] = json!("SUBSTITUTE");
-    let raw = payload.to_string();
-    let hash = sha(raw.as_bytes());
-    fs::write(
-        target,
-        format!(
-            r#"{{"format":"resource-records-fixed-index-v1","sha256":"{hash}","payload":{raw}}}"#
-        ),
-    )
-    .unwrap();
-}
+mod transport;
 
 pub(super) struct Fixture {
     pub(super) tmp: tempfile::TempDir,

@@ -1,8 +1,19 @@
 //! Construct one candidate manifest without performing any Eagle side effect.
 
+pub(super) mod display;
+pub(super) mod intent;
+mod legacy;
 mod pack;
+pub(super) mod planning;
 mod registration;
 mod relations;
+mod successor;
+#[cfg(test)]
+mod successor_tests;
+mod target;
+pub(super) use legacy::baseline;
+pub(super) use successor::receipt_key;
+pub(super) use target::{Target, operation_ref};
 
 pub(super) use self::pack::pack_targets;
 use self::relations::edit_relation;
@@ -12,20 +23,16 @@ use crate::resource_records::{eagle::projection::array, projection::ExactRef};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub(super) fn draft(
+#[cfg(test)]
+fn draft(
     manifest: &Value,
     operation: &Operation,
     source: Option<(&Path, &str)>,
 ) -> Result<Draft, String> {
-    let mut candidate = manifest.clone();
-    let registration = apply_edit(&mut candidate, operation, source)?;
-    Ok(Draft {
-        manifest: candidate,
-        registration,
-    })
+    Target::from_manifest(manifest, operation)?.edit(source)
 }
 
-fn apply_edit(
+fn apply_existing(
     candidate: &mut Value,
     operation: &Operation,
     source: Option<(&Path, &str)>,
@@ -40,10 +47,6 @@ fn apply_edit(
                 source.ok_or("Eagle INVALID_SOURCE: registration has no verified source")?;
             register(candidate, reference, source, metadata).map(Some)
         }
-        Operation::MetadataUpdate { id, expected, set } => {
-            update_metadata(candidate, id, to_value(expected)?, to_value(set)?)?;
-            Ok(None)
-        }
         Operation::PackCreate {
             reference,
             title,
@@ -56,25 +59,21 @@ fn apply_edit(
         Operation::RelationAdd { .. }
         | Operation::RelationUpdate { .. }
         | Operation::RelationRemove { .. } => edit_relation(candidate, operation).map(|()| None),
+        _ => Err("Eagle INVALID_OPERATION: not an existing edit".into()),
     }
 }
 
-fn update_metadata(
-    candidate: &mut Value,
-    id: &str,
-    expected: Value,
-    set: Value,
-) -> Result<(), String> {
-    let resource = resource_mut(candidate, id)?;
-    for (field, value) in expected.as_object().into_iter().flatten() {
-        if metadata_value(resource, field) != *value {
-            return Err(format!("Eagle PRECONDITION_FAILED: {id}.{field}"));
+/// The storage locator of the primary original is a whole-version ref, but
+/// that ref selects a group in fetch once the version also has other members.
+fn public_file_ref(version: &Value, file: &Value) -> Result<String, String> {
+    let r = ExactRef::parse(required(file, "ref")?)?;
+    if matches!(r.member, None | Some("main")) {
+        if !array(version, "members").is_empty() || !array(version, "pack").is_empty() {
+            return Ok(r.with_member("main").to_string());
         }
+        return Ok(r.version_ref());
     }
-    for (field, value) in set.as_object().into_iter().flatten() {
-        resource[field] = value.clone();
-    }
-    Ok(())
+    Ok(r.to_string())
 }
 
 pub(super) fn exact_file<'a>(manifest: &'a Value, reference: &str) -> Result<&'a Value, String> {
@@ -105,19 +104,35 @@ pub(super) fn set_object_id(
     let reference = ExactRef::parse(text)?;
     let resource = resource_mut(manifest, reference.resource)?;
     let version = version_mut(resource, reference.version, false)?;
-    let file = match reference.member {
-        None | Some("main") => version.get_mut("file"),
-        Some(id) => mutable_array(version, "members")?
-            .iter_mut()
-            .find(|f| f["id"] == id),
-    }
-    .ok_or_else(|| format!("Eagle INVALID_REFERENCE: no file at {text}"))?;
+    let file = file_at_version_mut(version, reference.member)?
+        .ok_or_else(|| format!("Eagle INVALID_REFERENCE: no file at {text}"))?;
     file["objectId"] = json!(object_id);
     file["itemId"] = json!(object_id);
     Ok(())
 }
 
-fn version<'a>(manifest: &'a Value, r: &ExactRef<'_>) -> Result<&'a Value, String> {
+pub(super) fn set_key(manifest: &mut Value, text: &str, key: &str) -> Result<(), String> {
+    let r = ExactRef::parse(text)?;
+    let v = version_mut(resource_mut(manifest, r.resource)?, r.version, false)?;
+    let file =
+        file_at_version_mut(v, r.member)?.ok_or("Eagle INVALID_REFERENCE: registration key")?;
+    file["registrationKey"] = json!(key);
+    Ok(())
+}
+
+fn file_at_version_mut<'a>(
+    version: &'a mut Value,
+    member: Option<&str>,
+) -> Result<Option<&'a mut Value>, String> {
+    match member {
+        None | Some("main") => Ok(version.get_mut("file")),
+        Some(id) => Ok(mutable_array(version, "members")?
+            .iter_mut()
+            .find(|f| f["id"] == id)),
+    }
+}
+
+pub(super) fn version<'a>(manifest: &'a Value, r: &ExactRef<'_>) -> Result<&'a Value, String> {
     find_version(manifest, *r)?.ok_or_else(|| {
         format!(
             "Eagle INVALID_REFERENCE: version not found {}",

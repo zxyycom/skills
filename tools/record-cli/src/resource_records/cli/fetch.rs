@@ -296,6 +296,7 @@ mod tests {
             revision: "fixture-revision".into(),
             records: vec![],
             edges: vec![],
+            version_index: Default::default(),
         };
         let object = Object {
             locator: "fixture-original".into(),

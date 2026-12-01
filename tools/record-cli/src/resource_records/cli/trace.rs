@@ -19,7 +19,7 @@ pub(super) fn run(a: &Args, snapshot: &Snapshot) -> Result<Value, String> {
         edges: a.edges.unwrap_or(200),
         depth: a.depth.unwrap_or(1),
     };
-    let mut trace = Walk::new(&snapshot.edges, &types, limits, &canonical);
+    let mut trace = Walk::new(snapshot, &types, limits, &canonical);
     let direction = a.direction.as_deref().unwrap_or("upstream");
     if direction != "downstream" {
         trace.walk(&starts, Direction::Upstream);
@@ -155,10 +155,15 @@ impl MatchedEdge<'_> {
 }
 
 struct Walk<'a> {
+    graph: Adjacency<'a>,
+    result: ResultBudget<'a>,
+}
+
+struct Adjacency<'a> {
     edges: &'a [Edge],
     outbound: HashMap<&'a str, Vec<usize>>,
     inbound: HashMap<&'a str, Vec<usize>>,
-    result: ResultBudget<'a>,
+    reused: &'a HashMap<String, String>,
 }
 
 struct ResultBudget<'a> {
@@ -172,17 +177,59 @@ struct ResultBudget<'a> {
 struct Step<'a> {
     index: usize,
     edge: &'a Edge,
-    next: Option<&'a str>,
     direction: Direction,
     depth: usize,
 }
 
-impl<'a> Walk<'a> {
-    fn new(edges: &'a [Edge], types: &[&str], limits: Limits, anchor: &'a str) -> Self {
-        let mut walk = Self {
+impl<'a> Adjacency<'a> {
+    fn new(snapshot: &'a Snapshot, types: &[&str]) -> Self {
+        let edges = &snapshot.edges;
+        let mut graph = Self {
             edges,
             outbound: HashMap::new(),
             inbound: HashMap::new(),
+            reused: &snapshot.version_index.reused,
+        };
+        for (i, edge) in edges.iter().enumerate() {
+            if types.contains(&edge.kind.as_str()) {
+                graph.outbound.entry(&edge.from).or_default().push(i);
+                if let Some(to) = &edge.to {
+                    graph.inbound.entry(to).or_default().push(i);
+                }
+            }
+        }
+        for outbound in graph.outbound.values_mut() {
+            outbound.sort_by_key(|&i| edges[i].order.unwrap_or(u64::MAX));
+        }
+        graph
+    }
+
+    fn incident(&self, node: &str, direction: Direction) -> impl Iterator<Item = &usize> {
+        let next = match direction {
+            Direction::Upstream => self.outbound.get(node),
+            Direction::Downstream => self.inbound.get(node),
+        };
+        // Reuse adds only original outbound evidence, not its lineage or users.
+        let origin = match direction {
+            Direction::Upstream => self.reused.get(node),
+            Direction::Downstream => None,
+        };
+        let inherited = origin.and_then(|origin| self.outbound.get(origin.as_str()));
+        next.into_iter()
+            .flatten()
+            .chain(inherited.into_iter().flatten().filter(|&&i| {
+                matches!(
+                    self.edges[i].kind.as_str(),
+                    "input" | "reference" | "evidence"
+                )
+            }))
+    }
+}
+
+impl<'a> Walk<'a> {
+    fn new(snapshot: &'a Snapshot, types: &[&str], limits: Limits, anchor: &'a str) -> Self {
+        Self {
+            graph: Adjacency::new(snapshot, types),
             result: ResultBudget {
                 limits,
                 nodes: HashSet::from([anchor]),
@@ -190,19 +237,7 @@ impl<'a> Walk<'a> {
                 edges: Vec::new(),
                 truncated: false,
             },
-        };
-        for (i, edge) in edges.iter().enumerate() {
-            if types.contains(&edge.kind.as_str()) {
-                walk.outbound.entry(&edge.from).or_default().push(i);
-                if let Some(to) = &edge.to {
-                    walk.inbound.entry(to).or_default().push(i);
-                }
-            }
         }
-        for outbound in walk.outbound.values_mut() {
-            outbound.sort_by_key(|&i| edges[i].order.unwrap_or(u64::MAX));
-        }
-        walk
     }
 
     fn walk(&mut self, starts: &[String], direction: Direction) {
@@ -211,15 +246,11 @@ impl<'a> Walk<'a> {
         let mut queue: VecDeque<_> = starts.iter().map(|node| (node.as_str(), 0)).collect();
         let mut emitted = HashSet::new();
         while let Some((node, depth)) = queue.pop_front() {
-            let next = match direction {
-                Direction::Upstream => self.outbound.get(node),
-                Direction::Downstream => self.inbound.get(node),
-            };
-            for &i in next.into_iter().flatten() {
+            for &i in self.graph.incident(node, direction) {
                 if !emitted.insert(i) {
                     continue;
                 }
-                let edge = &self.edges[i];
+                let edge = &self.graph.edges[i];
                 let next = match direction {
                     Direction::Upstream => edge.to.as_deref(),
                     Direction::Downstream => Some(edge.from.as_str()),
@@ -227,7 +258,6 @@ impl<'a> Walk<'a> {
                 let step = Step {
                     index: i,
                     edge,
-                    next,
                     direction,
                     depth: depth + 1,
                 };
@@ -246,16 +276,13 @@ impl<'a> ResultBudget<'a> {
     fn add(&mut self, step: Step<'a>) -> bool {
         if step.depth > self.limits.depth
             || !self.emitted.contains_key(&step.index) && self.edges.len() >= self.limits.edges
-            || step.next.is_some_and(|node| {
-                !self.nodes.contains(node) && self.nodes.len() >= self.limits.nodes
-            })
+            || !self.can_include(step.edge)
         {
             self.truncated = true;
             return false;
         }
-        if let Some(node) = step.next {
-            self.nodes.insert(node);
-        }
+        self.nodes.insert(&step.edge.from);
+        self.nodes.extend(step.edge.to.as_deref());
         let index = self.emitted.entry(step.index).or_insert_with(|| {
             self.edges.push(MatchedEdge {
                 edge: step.edge,
@@ -267,6 +294,16 @@ impl<'a> ResultBudget<'a> {
         });
         self.edges[*index].note(step.direction, step.depth);
         true
+    }
+
+    fn can_include(&self, edge: &Edge) -> bool {
+        // Resolved aliases and inherited evidence can expose endpoints other
+        // than the traversal anchor. Admit both endpoints or neither.
+        let from = edge.from.as_str();
+        let to = edge.to.as_deref().filter(|&to| to != from);
+        let added = usize::from(!self.nodes.contains(from))
+            + usize::from(to.is_some_and(|node| !self.nodes.contains(node)));
+        added <= self.limits.nodes.saturating_sub(self.nodes.len())
     }
 }
 

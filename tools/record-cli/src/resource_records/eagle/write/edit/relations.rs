@@ -34,9 +34,8 @@ pub(super) fn edit_relation(manifest: &mut Value, operation: &Operation) -> Resu
             update_relation(manifest, id, to.as_deref(), role.as_deref())
         }
         Operation::RelationRemove { id } => {
-            let relations = mutable_array(manifest, "relations")?;
-            let i = relation_index(relations, id)?;
-            relations.remove(i);
+            let i = editable_relation(manifest, id)?;
+            mutable_array(manifest, "relations")?.remove(i);
             Ok(())
         }
         _ => Err("Eagle INVALID_OPERATION: not a relation edit".into()),
@@ -56,7 +55,7 @@ fn update_relation(
     to: Option<&str>,
     role: Option<&str>,
 ) -> Result<(), String> {
-    let i = relation_index(array(manifest, "relations"), id)?;
+    let i = editable_relation(manifest, id)?;
     let old = &manifest["relations"][i];
     let target = to
         .map(|target| updated_target(manifest, old, target))
@@ -82,17 +81,43 @@ fn updated_target(manifest: &Value, old: &Value, target: &str) -> Result<String,
     }
 }
 
+fn editable_relation(manifest: &Value, id: &str) -> Result<usize, String> {
+    let edges = array(manifest, "relations");
+    let i = relation_index(edges, id)?;
+    let edge = &edges[i];
+    if edge["type"] == "version-parent" && edge["terminal"] != true {
+        let child = ExactRef::parse(required(edge, "from")?)?;
+        if child.member.is_none() && !version(manifest, &child)?["parent"].is_null() {
+            return Err("Eagle PRECONDITION_FAILED: registered version parent is immutable".into());
+        }
+    }
+    Ok(i)
+}
+
 fn insert_relation(manifest: &mut Value, mut edge: Value) -> Result<(), String> {
     let from = checked_ref(manifest, required(&edge, "from")?)?;
     let to = target_value(manifest, &edge, required(&edge, "to")?)?;
     edge["from"] = json!(from);
     edge["to"] = json!(to);
+    check_parent_binding(manifest, &from, &edge)?;
     let relations = mutable_array(manifest, "relations")?;
     if let Some(existing) = relations.iter().find(|e| e["id"] == edge["id"]) {
         return check_existing(existing, &edge);
     }
     check_input_slot(relations, &edge)?;
     relations.push(edge);
+    Ok(())
+}
+
+fn check_parent_binding(manifest: &Value, from: &str, edge: &Value) -> Result<(), String> {
+    if edge["type"] == "version-parent" {
+        let owned = &version(manifest, &ExactRef::parse(from)?)?["parent"];
+        if !owned.is_null() {
+            return Err(
+                "Eagle PRECONDITION_FAILED: successor parent is fixed by registration".into(),
+            );
+        }
+    }
     Ok(())
 }
 

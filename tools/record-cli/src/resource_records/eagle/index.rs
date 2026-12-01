@@ -10,9 +10,11 @@ mod initialize;
 mod legacy_fixture;
 mod local;
 mod publication;
+mod state;
 pub(super) use publication::reserved_slot_tag;
+pub(super) use state::{decimal_id, version_current};
 
-const MAX_INDEX: u64 = 128 * 1024 * 1024;
+pub(super) const MAX_INDEX: u64 = 128 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[cfg_attr(test, derive(serde::Serialize))]
@@ -238,7 +240,7 @@ impl Document {
     fn validate(&self, library_id: &str) -> Result<(), String> {
         if self.format != SNAPSHOT_FORMAT
             || !(self.parent.is_null() || self.parent.as_str().is_some_and(valid_hash))
-            || self.manifest["schemaVersion"].as_u64() != Some(1)
+            || !matches!(self.manifest["schemaVersion"].as_u64(), Some(1 | 2))
             || !self.manifest["resources"].is_array()
             || !self.manifest["relations"].is_array()
         {
@@ -246,6 +248,9 @@ impl Document {
         }
         if self.manifest["libraryId"] != library_id {
             return Err("Eagle WRONG_LIBRARY: manifest library ID".into());
+        }
+        if self.manifest["schemaVersion"] == 2 {
+            state::validate(&self.manifest)?;
         }
         Ok(())
     }

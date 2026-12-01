@@ -72,7 +72,7 @@ fn command_options(a: &Args) -> &'static [&'static str] {
             "--max-edges",
         ],
         "fetch" => &["--cache-dir"],
-        "batch" => &["--request-file", "--apply"],
+        "batch" => &["--request-file", "--apply", "--preview", "--expect-plan"],
         "maintenance" => &["--apply"],
         _ => &[],
     }
@@ -95,7 +95,7 @@ fn validate_target(a: &Args) -> Result<(), String> {
 }
 
 fn validate_eagle_target(a: &Args) -> Result<(), String> {
-    let static_preview = a.command == "batch" && !a.apply;
+    let static_preview = a.command == "batch" && !a.apply && !a.preview;
     let bound = a.library.is_some() && a.library_id.is_some();
     if a.root.is_some() || a.dir.is_some() || !(static_preview || bound) {
         return Err(
@@ -129,8 +129,23 @@ fn validate_batch(a: &Args) -> Result<(), String> {
         return Err("batch requires --request-file and no positional arguments".into());
     }
     let bound = a.library_id.is_some() && explicit_target(a);
-    if a.apply && !bound {
-        return Err("batch --apply requires explicit target and --library-id".into());
+    match (a.preview, a.apply, bound) {
+        (true, true, _) => return Err("--preview and --apply are mutually exclusive".into()),
+        (true, false, false) => {
+            return Err("batch --preview requires explicit target and --library-id".into());
+        }
+        (false, true, false) => {
+            return Err("batch --apply requires explicit target and --library-id".into());
+        }
+        _ => {}
+    }
+    if a.expect_plan
+        .as_deref()
+        .is_some_and(|digest| !a.apply || !crate::resource_records::byte_copy::valid_sha256(digest))
+    {
+        return Err(
+            "--expect-plan requires --apply and 64 lowercase hexadecimal characters".into(),
+        );
     }
     Ok(())
 }

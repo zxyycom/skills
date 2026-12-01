@@ -33,7 +33,7 @@ eagle.onPluginCreate(async (plugin) => {
       return;
     }
     status.textContent =
-      "后台服务已读取独立绑定；只有同一活动库和固定索引可写。";
+      "后台服务已读取独立绑定；仅可替换固定索引，或同步其中已发布的受管卡展示。";
   } catch {
     if (!closing) status.textContent = "未启用：绑定配置无效，或无法启动信箱监听。";
   } finally {

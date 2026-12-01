@@ -1,0 +1,10 @@
+library_id: demo
+path_root: media
+operations:
+  - action: register
+    request_id: replace-front
+    successor_of: "42@v1"
+    target_id: auto
+    replace_member: front
+    source: front.bin
+    expected_sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824

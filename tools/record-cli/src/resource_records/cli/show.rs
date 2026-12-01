@@ -4,7 +4,7 @@ mod filters;
 use super::{Args, Output, PageWindow, markdown::Markdown};
 use crate::resource_records::projection::{
     ExactRef, MemberTarget, Object, ProjectedMember, ProjectedRecord, ProjectedVersion,
-    ReadAdapter, RecordKind, Snapshot,
+    ReadAdapter, RecordKind, Snapshot, VersionMetadata,
 };
 use filters::Filters;
 use serde::Serialize;
@@ -50,10 +50,13 @@ fn search_page<'a>(
         limit: a.limit.unwrap_or(50),
     };
     for record in records {
-        if !filters.matches(record) {
+        let hits = if !snapshot.version_index.versions.is_empty() && !record.versions.is_empty() {
+            versioned_hits(snapshot, record, &filters, query.as_deref())
+        } else if filters.matches(record, None) {
+            matching_refs(adapter, snapshot, record, query.as_deref(), markdown_body)?
+        } else {
             continue;
-        }
-        let hits = matching_refs(adapter, snapshot, record, query.as_deref(), markdown_body)?;
+        };
         if hits.is_empty() {
             continue;
         }
@@ -190,23 +193,83 @@ fn matches_query(text: &str, query: &str) -> bool {
     text.to_lowercase().contains(query)
 }
 
+fn versioned_hits<'a>(
+    snapshot: &Snapshot,
+    record: &'a ProjectedRecord,
+    filters: &Filters<'_>,
+    query: Option<&str>,
+) -> Vec<Hit<'a>> {
+    let mut hits = Vec::new();
+    for (i, version) in record.versions.iter().enumerate() {
+        let endpoint = ExactRef::for_version(record, version).to_string();
+        let meta = &snapshot.version_index.versions[&endpoint].snapshot;
+        if !filters.matches(record, Some(meta)) {
+            continue;
+        }
+        if let Some(query) = query {
+            let common = match_metadata(&record.id, Metadata::version(meta), query);
+            hits.extend(
+                VersionMatches {
+                    common,
+                    indexed: Vec::new(),
+                    query,
+                }
+                .hits(record, version, i),
+            );
+        } else {
+            hits.push(hit(record, endpoint, vec![]));
+        }
+    }
+    hits
+}
+
+struct Metadata<'a> {
+    title: Option<&'a str>,
+    body: Option<&'a str>,
+    tags: &'a [String],
+    collections: &'a [String],
+    uses: &'a [String],
+}
+
+impl<'a> Metadata<'a> {
+    fn version(value: &'a VersionMetadata) -> Self {
+        Self {
+            title: Some(&value.title),
+            body: Some(&value.body),
+            tags: &value.tags,
+            collections: &value.collections,
+            uses: &value.uses,
+        }
+    }
+
+    fn record(record: &'a ProjectedRecord) -> Self {
+        Self {
+            title: record.title.as_deref(),
+            body: record.indexed_body.as_deref(),
+            tags: &record.tags,
+            collections: &record.collections,
+            uses: &record.uses,
+        }
+    }
+}
+
 fn metadata_matches(record: &ProjectedRecord, query: &str) -> Vec<String> {
+    match_metadata(&record.id, Metadata::record(record), query)
+}
+
+fn match_metadata(id: &str, record: Metadata<'_>, query: &str) -> Vec<String> {
     let mut fields = Vec::new();
     for (field, matched) in [
-        ("id", matches_query(&record.id, query)),
+        ("id", matches_query(id, query)),
         (
             "title",
             record
                 .title
-                .as_deref()
                 .is_some_and(|title| matches_query(title, query)),
         ),
         (
             "body",
-            record
-                .indexed_body
-                .as_deref()
-                .is_some_and(|body| matches_query(body, query)),
+            record.body.is_some_and(|body| matches_query(body, query)),
         ),
         (
             "tags",

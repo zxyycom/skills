@@ -79,8 +79,8 @@ impl Eagle {
 
     fn initialize_fixed_trial(&self, apply: bool) -> Result<Value, String> {
         self.check_path()?;
-        let manifest =
-            json!({"schemaVersion":1,"libraryId":self.library_id,"resources":[],"relations":[]});
+        let manifest = json!({"schemaVersion":2,"libraryId":self.library_id,"resources":[],"relations":[],
+                "currentByLineage":{},"idHighWater":0,"receipts":{},"cardPlans":{}});
         if !apply {
             return Ok(json!({"status":"ready","libraryId":self.library_id}));
         }

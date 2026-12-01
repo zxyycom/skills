@@ -1,7 +1,7 @@
 //! One verified adapter revision per daily command. Locators never enter query output.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fmt, io::Read};
+use std::{collections::HashMap, fmt, io::Read};
 
 pub(super) trait ReadAdapter {
     fn current(&self) -> Result<Snapshot, String>;
@@ -23,6 +23,31 @@ pub(super) struct Snapshot {
     pub revision: String,
     pub records: Vec<ProjectedRecord>,
     pub edges: Vec<Edge>,
+    pub version_index: VersionIndex,
+}
+
+/// Present only when a backend attests version-specific facts.
+#[derive(Default)]
+pub(super) struct VersionIndex {
+    pub versions: HashMap<String, VersionFacts>,
+    /// Additional *upstream provenance* sources, never downstream aliases.
+    pub reused: HashMap<String, String>,
+}
+
+pub(super) struct VersionFacts {
+    pub snapshot: VersionMetadata,
+    pub current: Option<bool>,
+    pub parent: Option<String>,
+    pub legacy_basis: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct VersionMetadata {
+    pub title: String,
+    pub tags: Vec<String>,
+    pub collections: Vec<String>,
+    pub uses: Vec<String>,
+    pub body: String,
 }
 
 pub(super) struct ProjectedRecord {

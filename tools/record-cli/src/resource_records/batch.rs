@@ -1,5 +1,6 @@
 //! Static request validation and non-transactional batch execution.
 mod execution;
+mod planned;
 mod registration;
 mod request;
 #[cfg(test)]
@@ -21,6 +22,15 @@ pub(super) struct Target {
 /// Plans are in-memory inputs to commit and authoritative readback.
 pub(super) trait WriteAdapter {
     fn library_id(&self) -> &str;
+    /// Bound, read-only planning. Never substitute write preflight: it may
+    /// acquire a writer lock or probe a companion mailbox.
+    fn preview(
+        &mut self,
+        _operation: &Operation,
+        _source: Option<&Source>,
+    ) -> Result<Value, String> {
+        Err("adapter does not support read-only batch plans".into())
+    }
     /// Reject known-unsupported actions, fields and combinations without writing.
     fn capability(&self, operation: &Operation) -> Result<(), String>;
     /// Read current authoritative state and check operation preconditions.
@@ -145,18 +155,32 @@ fn untouched(request: &Request) -> Vec<Item> {
         .collect()
 }
 
+#[cfg(test)]
 pub(super) fn apply(
     request: &Request,
     request_file: &Path,
     target: &Target,
     adapter: &mut dyn WriteAdapter,
 ) -> Result<Report, String> {
+    apply_checked(request, request_file, target, adapter, None)
+}
+
+pub(super) use planned::preview;
+
+pub(super) fn apply_checked(
+    request: &Request,
+    request_file: &Path,
+    target: &Target,
+    adapter: &mut dyn WriteAdapter,
+    expected: Option<&str>,
+) -> Result<Report, String> {
+    request.check_apply_mode(expected)?;
     check_identity(request, target, adapter)?;
     let mut report = Report::new(request);
     if supports_all(request, adapter, &mut report) {
         let approved = request.sources(request_file, Some(&target.library_path))?;
         let sources = execution::stage_all(approved)?;
-        execution::run(request, &sources, adapter, &mut report);
+        execution::run(request, &sources, adapter, &mut report, expected);
     }
     Ok(report)
 }

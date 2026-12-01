@@ -25,6 +25,12 @@ fn fixed_index_commit_reads_same_id_and_ignores_legacy_candidate() {
     writer.commit(&op, &plan).unwrap();
     let fresh = f.reopen_fixed().current().unwrap();
     assert_eq!(fresh.records[0].tags, ["after"]);
+    assert!(
+        fresh.records[0].versions.is_empty(),
+        "the V1 record-level edit must not create a synthetic version"
+    );
+    assert_eq!(plan["summary"]["metadataScope"], "record");
+    assert!(plan["summary"]["ref"].is_null());
     assert_eq!(fresh.revision, sha(&fs::read(original).unwrap()));
     assert_eq!(
         query.detail(&old, "R").unwrap()["resource"]["tags"],
@@ -81,6 +87,40 @@ fn fixed_index_refresh_reports_invalid_bytes_and_preserves_working_copy() {
             .contains("INDEX_UNAVAILABLE")
     );
     assert_eq!(fs::read(f.cache_file()).unwrap(), before);
+}
+
+#[test]
+fn legacy_versionless_collection_keeps_record_cas_but_cannot_supply_a_version() {
+    let f = Fixture::writable_fixed(
+        json!([{"id":"R","kind":"collection","title":"Collection","versions":[],"tags":["before"]}]),
+    );
+    let mut e = f.reopen_fixed();
+    assert!(
+        e.prepare(&metadata("wrong", "after"), None)
+            .unwrap_err()
+            .contains("PRECONDITION_FAILED")
+    );
+    let op = metadata("before", "after");
+    let p = e.prepare(&op, None).unwrap();
+    e.commit(&op, &p).unwrap();
+    let exact = Operation::MetadataUpdateRef {
+        reference: "R@v1".into(),
+        expected: serde_json::from_value(json!({"title":"Collection"})).unwrap(),
+        set: serde_json::from_value(json!({"title":"Do not create a version"})).unwrap(),
+    };
+    assert!(
+        e.preview(&exact, None)
+            .unwrap_err()
+            .contains("INVALID_REFERENCE")
+    );
+    let m = f.reopen_fixed().load().unwrap().manifest;
+    assert_eq!(m["resources"][0]["versions"], json!([]));
+    assert_eq!(m["currentByLineage"], json!({}));
+    assert_eq!(m["resources"][0]["tags"], json!(["after"]));
+    assert_eq!(
+        (f.probe.borrow().adds, f.probe.borrow().replacements),
+        (0, 1)
+    );
 }
 
 #[test]

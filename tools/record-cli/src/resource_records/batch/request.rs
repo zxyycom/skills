@@ -2,7 +2,10 @@ use super::registration::{ApprovedSource, SourceRoot};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod operation;
 mod semantics;
+pub use operation::{Metadata, Operation, PackMember};
+mod wire;
 mod yaml;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -17,131 +20,6 @@ pub struct Request {
     path_root: Option<String>,
     #[serde(deserialize_with = "decode_operations")]
     operations: Vec<Operation>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Metadata {
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub title: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tags: Option<Vec<String>>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub collections: Option<Vec<String>>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub uses: Option<Vec<String>>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub body: Option<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PackMember {
-    pub id: String,
-    pub target: String,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum Operation {
-    Register {
-        #[serde(rename = "ref")]
-        reference: String,
-        source: String,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        expected_sha256: Option<String>,
-        #[serde(default)]
-        metadata: Metadata,
-    },
-    MetadataUpdate {
-        id: String,
-        expected: Metadata,
-        set: Metadata,
-    },
-    RelationAdd {
-        id: String,
-        from: String,
-        to: String,
-        #[serde(rename = "type")]
-        kind: String,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        role: Option<String>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        order: Option<u64>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        terminal: Option<bool>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        evidence: Option<String>,
-    },
-    RelationUpdate {
-        id: String,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        to: Option<String>,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        role: Option<String>,
-    },
-    RelationRemove {
-        id: String,
-    },
-    PackCreate {
-        #[serde(rename = "ref")]
-        reference: String,
-        #[serde(
-            default,
-            deserialize_with = "present",
-            skip_serializing_if = "Option::is_none"
-        )]
-        title: Option<String>,
-        members: Vec<PackMember>,
-    },
 }
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -164,8 +42,10 @@ fn decode_operations<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Opera
 impl Operation {
     pub fn action(&self) -> &'static str {
         match self {
-            Self::Register { .. } => "register",
-            Self::MetadataUpdate { .. } => "metadata-update",
+            Self::Register { .. } | Self::RegisterAuto { .. } | Self::Successor { .. } => {
+                "register"
+            }
+            Self::MetadataUpdate { .. } | Self::MetadataUpdateRef { .. } => "metadata-update",
             Self::RelationAdd { .. } => "relation-add",
             Self::RelationUpdate { .. } => "relation-update",
             Self::RelationRemove { .. } => "relation-remove",
@@ -182,12 +62,42 @@ impl Operation {
         }
     }
 
+    pub(super) fn needs_plan(&self) -> bool {
+        matches!(self, Self::RegisterAuto { .. } | Self::Successor { .. })
+    }
+
+    fn source_file(&self) -> Option<(&str, Option<&str>)> {
+        match self {
+            Self::Register {
+                source,
+                expected_sha256,
+                ..
+            }
+            | Self::RegisterAuto {
+                source,
+                expected_sha256,
+                ..
+            }
+            | Self::Successor {
+                source: Some(source),
+                expected_sha256,
+                ..
+            } => Some((source, expected_sha256.as_deref())),
+            _ => None,
+        }
+    }
+
     fn unchecked(&self) -> Vec<&'static str> {
         let specific = match self {
             Self::Register { .. } => {
                 "reference and object identity; registration uniqueness; whether a new resource requires a title"
             }
-            Self::MetadataUpdate { .. } => "resource existence and expected metadata values",
+            Self::RegisterAuto { .. } | Self::Successor { .. } => {
+                "published receipt, version baseline, current version, allocation and member bindings"
+            }
+            Self::MetadataUpdate { .. } | Self::MetadataUpdateRef { .. } => {
+                "resource existence and expected metadata values"
+            }
             Self::RelationAdd { .. } => "endpoint existence and relation constraints",
             Self::RelationUpdate { .. } | Self::RelationRemove { .. } => {
                 "relation existence, current facts, and constraints"
@@ -237,9 +147,18 @@ struct PreviewItem {
 impl Request {
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut value = yaml::document(text)?;
-        normalize_registration_metadata(&mut value)?;
-        let request: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        wire::normalize(&mut value)?;
+        let mut request: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
         request.validate()?;
+        // The adapter hashes the operation, not the surrounding document.
+        // Bind only the validated, caller-declared string. An omitted root
+        // stays absent, including when the request is moved to another host.
+        if let [
+            Operation::Successor { path_root, .. } | Operation::RegisterAuto { path_root, .. },
+        ] = request.operations.as_mut_slice()
+        {
+            path_root.clone_from(&request.path_root);
+        }
         Ok(request)
     }
 
@@ -284,11 +203,7 @@ impl Request {
         request_file: &Path,
         library: Option<&Path>,
     ) -> Result<Vec<Option<ApprovedSource>>, String> {
-        if !self
-            .operations
-            .iter()
-            .any(|op| matches!(op, Operation::Register { .. }))
-        {
+        if !self.operations.iter().any(|op| op.source_file().is_some()) {
             return Ok((0..self.operations.len()).map(|_| None).collect());
         }
         let request_file = std::path::absolute(request_file).map_err(|e| e.to_string())?;
@@ -300,13 +215,9 @@ impl Request {
         self.operations
             .iter()
             .enumerate()
-            .map(|(i, op)| match op {
-                Operation::Register {
-                    source,
-                    expected_sha256,
-                    ..
-                } => root
-                    .approve(Path::new(source), expected_sha256.as_deref(), library)
+            .map(|(i, op)| match op.source_file() {
+                Some((source, expected_sha256)) => root
+                    .approve(Path::new(source), expected_sha256, library)
                     .map(Some)
                     .map_err(|e| format!("operation {}: {e}", i + 1)),
                 _ => Ok(None),
@@ -317,36 +228,4 @@ impl Request {
     pub(super) fn validate(&self) -> Result<(), String> {
         semantics::validate(self)
     }
-}
-
-// Public requests put register metadata beside ref/source. The typed operation
-// and the private journal representation instead use the one Metadata struct.
-fn normalize_registration_metadata(value: &mut serde_json::Value) -> Result<(), String> {
-    let Some(operations) = value.get_mut("operations").and_then(|v| v.as_array_mut()) else {
-        return Ok(()); // Shape errors are diagnosed by the typed decoder.
-    };
-    for (i, op) in operations.iter_mut().enumerate() {
-        let Some(op) = op.as_object_mut() else {
-            continue;
-        };
-        if op.get("action").and_then(|v| v.as_str()) != Some("register") {
-            continue;
-        }
-        if op.contains_key("metadata") {
-            return Err(format!(
-                "operation {}: unknown field `metadata`; register metadata is top-level",
-                i + 1
-            ));
-        }
-        let mut metadata = std::mem::take(op);
-        for key in ["action", "ref", "source", "expected_sha256"] {
-            if let Some(value) = metadata.remove(key) {
-                op.insert(key.into(), value);
-            }
-        }
-        // Metadata's strict decoder, rather than a second field list here,
-        // decides which of the remaining wire fields are accepted.
-        op.insert("metadata".into(), serde_json::Value::Object(metadata));
-    }
-    Ok(())
 }

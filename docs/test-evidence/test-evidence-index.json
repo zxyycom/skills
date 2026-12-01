@@ -1069,7 +1069,7 @@
       "RESOURCE-CLI-CONTRACT-001": "sha256:51c7e5027895ee57eacb658d07be14896bb412fcfc76403315cd0bd756248baf",
       "RESOURCE-DEEP-CHAIN-001": "sha256:249f3aeace7cd7be3ab4a060573a6317b9652986b64978980982fb1490b86d82",
       "RESOURCE-EAGLE-COMPANION-BATCH-001": "sha256:5de99535cef1c53dca0121411077c581533d5ab53c7c89599287b9f1a2e431de",
-      "RESOURCE-EAGLE-COMPANION-GUARDS-001": "sha256:6ec02db6fde97cadb6fb2f7401f967afb4e78c929afaa1c0378630da258be067",
+      "RESOURCE-EAGLE-COMPANION-GUARDS-001": "sha256:5a172b1565e675d06279010454ee29b464e7425b7be9be4585dc64347cd7f32e",
       "RESOURCE-EAGLE-COMPANION-LIFECYCLE-001": "sha256:27f78481dabd7a37e522ddc06c8f42bd03b9bd81a8c5edab05dd370e47dc13c6",
       "RESOURCE-EAGLE-CURRENT-HISTORY-001": "sha256:03c4f1064f8038a21c4d389b3b45c4078b1892726fd8d55b8d7aa94b12d7e930",
       "RESOURCE-EAGLE-EDIT-READBACK-001": "sha256:4e85514c5539ea7273cd9a3b0449d3c4a1d00d514b53b391e5f1712c08a5cfce",
@@ -1097,7 +1097,7 @@
       "RESOURCE-EAGLE-PACK-REPLAY-001": "sha256:3871ff4689d4e95f0063265ec62ffc6de5ad336c118e980f35a5adb64c51bad4",
       "RESOURCE-EAGLE-PLUGIN-PANEL-MANIFESTS-001": "sha256:c4f2439da452241573bb01630bd7f12ca4c9131aabe477ee48fea5dc0fa7eb54",
       "RESOURCE-EAGLE-REGISTRATION-READBACK-001": "sha256:40eff4ab2b4f5ad02287771c715aaf497d2af6b1fb414be25b43c708f1743acf",
-      "RESOURCE-EAGLE-REGISTRATION-RETRY-001": "sha256:a437c01ff6d6ce4047b61bc252b202f09c8fa7df19637681a1676675abb30e39",
+      "RESOURCE-EAGLE-REGISTRATION-RETRY-001": "sha256:a79a7daea1bd5f2a86e34085f9c7ea64c13b28e5e1d0986e05a35dce7c3bb105",
       "RESOURCE-EAGLE-TITLE-FILENAME-001": "sha256:5e169c1fbe61b912426039072a9fa31ec175b1133b90c6359b40f92cf830d954",
       "RESOURCE-EAGLE-TRACE-VERSION-001": "sha256:64a047dc96b3098b4711ac2a30a28d56eef516b28d26f990dacc52d591112179",
       "RESOURCE-EAGLE-TRIAL-LIFECYCLE-001": "sha256:b1a4b79f088a6d3c4df9e848a59c1fbf47aafd9a89f6f1ce2181e918d4e71f85",
@@ -1127,6 +1127,44 @@
       "RESOURCE-QUERIES-CASE-001": "sha256:a3502ff4b0bdc92fee382caa933384df0908e9757558439acf90b2e6e340b42d",
       "RESOURCE-SCHEMA-CASE-001": "sha256:2ea08d1b0dbb0227d29496e657048ff42bfa8719afdf2b48b19154614d5bca4e",
       "RESOURCE-SELECTION-TRACE-001": "sha256:ae5601d83fde437c27128b929e5b2ce5c1a30076d6df678ed4fce911504913db",
+      "RESOURCE-SUCCESSOR-CARD-PREFLIGHT-001": "sha256:0363a88536214b8682a8aa0f7668a4596d9e3d055051b3b2e0b817485f9b9201",
+      "RESOURCE-SUCCESSOR-CLI-MAPPING-001": "sha256:35fbc4d7538dab5159a0934a8b96b586ad05bba20d971a45f046645303c1f74d",
+      "RESOURCE-SUCCESSOR-CLI-MODES-001": "sha256:8c4ceac10189d67890630ae753b67021930c1e81629116fcfe207dff3eee50a8",
+      "RESOURCE-SUCCESSOR-COPY-ALLOCATOR-001": "sha256:2950c88f5e544055d5780743d80606b3719e06a73e34588c754e52f227ab2e0e",
+      "RESOURCE-SUCCESSOR-CURRENT-STATUS-001": "sha256:6795c7e57ffeaeb097226acbe886e2c80c878ea8771f5579232925c03600cddb",
+      "RESOURCE-SUCCESSOR-DISPLAY-NUMBER-001": "sha256:5873d497eac363a71b76ae816e91a8a4670d4de056ec880c56c88fff149e1219",
+      "RESOURCE-SUCCESSOR-DISPLAY-REPLAY-001": "sha256:924727736139e108e9980e03d4dc35c877e1146c5b292c1ec3441adde4ad89a1",
+      "RESOURCE-SUCCESSOR-EXACT-CORRECTION-001": "sha256:426c6a9b7c4b2f49c61faf49a6926786f063e75ef4d7c167837ea7a3d21330ab",
+      "RESOURCE-SUCCESSOR-EXACT-READ-001": "sha256:5b25de44972cc2ec3ac0cb425a59c913f7a4716ddcf16f02f3e3a5fd6db19508",
+      "RESOURCE-SUCCESSOR-FROZEN-CORRECTION-001": "sha256:1f44a6bb1eca013fae80ffb312e789ff45a2e9a823a287055ac526158d01f6ed",
+      "RESOURCE-SUCCESSOR-ID-CORRECTION-001": "sha256:6e46f4eed6b68b2eb2042933f2a7d0dfb2b979550b6bf8a327a02ccc73b5ea2d",
+      "RESOURCE-SUCCESSOR-IMPORT-RECOVERY-001": "sha256:75e972544293ed712d33b50fadb2183240a7fbeb730f9089b50643b9647e690b",
+      "RESOURCE-SUCCESSOR-IMPORT-UNKNOWN-001": "sha256:6867275800918d8e9f850df33d09624fc1132a5e980dc2e074de232da6e224ec",
+      "RESOURCE-SUCCESSOR-INDEX-DOWNGRADE-001": "sha256:9582d0767b7971ad93fd301f435849ec35c557eac71af26b45a7dde55b6b6f26",
+      "RESOURCE-SUCCESSOR-INVALID-INDEX-001": "sha256:f81e1cf70959adfb2c7fdb90dc62fa4cf1e3953910f851db89f5135b984d90e9",
+      "RESOURCE-SUCCESSOR-LEGACY-NOTE-001": "sha256:09672690f889de3f05e022959a0efe06e38bc73e00a9a037af95d3d50040bb41",
+      "RESOURCE-SUCCESSOR-LEGACY-PREFIX-001": "sha256:3950216f63ca8c15993c97fdd5f9e116444147e2a2d8b2c88de96de961927af4",
+      "RESOURCE-SUCCESSOR-LEGACY-VERSION-001": "sha256:e280afc6e1473bf08f0250fcbee781c3ec1f8ee6be27cf7339ac322ca4fede5e",
+      "RESOURCE-SUCCESSOR-LONG-READ-001": "sha256:618526f346bba67c3691a50b1d8b5cefdab338362af6ffc7c6d39be8bb7506f5",
+      "RESOURCE-SUCCESSOR-MEMBER-READ-001": "sha256:47fbe8db000393b0faceb8f8e6b1e4ac9b63e1afc8eefa05ff6add348c293230",
+      "RESOURCE-SUCCESSOR-METADATA-MAPPING-001": "sha256:6eff7e4b1fe31362e3c5d9d5e51b3e91f300b172684dcff3294086e960898b64",
+      "RESOURCE-SUCCESSOR-ORIGIN-IDENTITY-001": "sha256:e21f1cae907bc99ad1986d17579d382289bac333e03dc371a23d3a5771e3b21c",
+      "RESOURCE-SUCCESSOR-PARENT-CONSISTENCY-001": "sha256:74a57c383434f72d3e88312d54abf9f4bd3ff7bac9a2cf4cdee0cfa1e978ec88",
+      "RESOURCE-SUCCESSOR-PLAN-BOUNDARY-001": "sha256:09066237232b1762d2153ee0dd0222bd9cbba35aa799ceb1fb348252bd8424fb",
+      "RESOURCE-SUCCESSOR-PLAN-BYTES-001": "sha256:04b8889dc47a0a6ad17bdbc1c9a9df6600c1817289fd72a7d2c9a3a708d8e2d6",
+      "RESOURCE-SUCCESSOR-PUBLIC-MEMBER-REF-001": "sha256:88d2391b37d69159cb5b9dbe28a0f425d75e0408dffdb3ee2f878649143bd1c4",
+      "RESOURCE-SUCCESSOR-REPLAY-ROOT-001": "sha256:a97feaacf76bbda4556d8782c80af1c7e66cf162bbe8fed6cb37b9f48623df82",
+      "RESOURCE-SUCCESSOR-RESERVED-TAGS-001": "sha256:715d53ac3a09487165854725ab4ae484ab2a14756e6b9439666ae947c53182fc",
+      "RESOURCE-SUCCESSOR-SDK-AUTHORITY-001": "sha256:51baa40894d4819ab3e1517d5a10d7a9d732dddd125b1105d8e55b954f46172e",
+      "RESOURCE-SUCCESSOR-SDK-CAS-001": "sha256:d6bef9277a0a6202ea500b9de4a645b9849f5a0c870436fc870958fda60091a4",
+      "RESOURCE-SUCCESSOR-SDK-READBACK-001": "sha256:6816fa3b3c3cbb145819f7e3adfda39176f329d1d14663cf0ba52a366fdfd2c6",
+      "RESOURCE-SUCCESSOR-STALE-WRITE-001": "sha256:55f848c9b66012fafdaa7aa2b09d0a6a2946982ee5dec94a8cbe3cb7977400cd",
+      "RESOURCE-SUCCESSOR-STATIC-SOURCE-001": "sha256:695b641960e29b1912bdd714c086c720a08174c183fcdfa9ed746c10048562f9",
+      "RESOURCE-SUCCESSOR-TRACE-BUDGET-001": "sha256:c81a20ffbc6da53517cd1a4c8f64c274e9a607219da994acc814840e6a065b92",
+      "RESOURCE-SUCCESSOR-TRACE-ORIGIN-001": "sha256:e0a6aa07641e06f94cbbc1741bb01362e6371c7fc3d32acea261f9d76d5dc7cf",
+      "RESOURCE-SUCCESSOR-WIRE-ROOT-001": "sha256:41932d0945ad1b6737d986a6e7c7f3366ee628508254d6b992ce526bebba27f5",
+      "RESOURCE-SUCCESSOR-WRITE-MATRIX-001": "sha256:cb34f0113562e5572c04a444c6288ab8136270b118c5b69d2522f7639490f95b",
+      "RESOURCE-SUCCESSOR-YAML-001": "sha256:a0d9fc4f2c6b615ccbaf83647721bf0b2041845811db248363dcd16d0e3274be",
       "RESOURCE-TRACE-EXACT-MAIN-001": "sha256:3c6df072c8447afe12c334e421a69ae5d71e8813795ba768f1d9eb3411776404",
       "RESOURCE-TREE-DEEP-CONTEXT-001": "sha256:044dfa8cf6fa2d2f1d2da6ba33106f39312a4d740cc02000560d328ebef9097f",
       "RESOURCE-VALIDATION-DIAGNOSTICS-001": "sha256:7eec3fa1baf2ef01ae37e35d8234303d1751ef2af62356b222efd6aad942e947",
@@ -12640,6 +12678,7 @@
       ],
       "testIds": [
         "test:079e624f6a0bd02044411cbb2de1ef3ace206dd357576268891fa9ac9ec46a38",
+        "test:4f60a4475d01ad06df739674e2ba2450233a933b9077f9b22b2f1ea0cb32c698",
         "test:b789317505aced3219c47b31dd8a466a52429546d7d72cb7cc783111ffc1e19c"
       ]
     },
@@ -12931,6 +12970,7 @@
       "testIds": [
         "test:2875e786eba3a6ee930a39c421f2ed8f3d96918cdf6e0b43d6e4b52457ea9e29",
         "test:3e69c4777e83b3348c8804f0e68a37ec9ac614e71b540da81ae2ba59de9b1b0a",
+        "test:465e9adad7accffebeddbad2e286d4146fb35a63e8b8acf1cf41e3ee6bd34606",
         "test:99acb1e98644ff56f422faca04970263a3edab7728dcd1f10fa580f5d9c829c2"
       ]
     },
@@ -13250,6 +13290,394 @@
       ],
       "testIds": [
         "test:e90c0d0b989113856f537432952c2d066faf03785cc250300014ffe22a21b910"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-CARD-PREFLIGHT-001": {
+      "title": "未证实的卡身份或超限备注不生成可写展示",
+      "sourcePath": "cases/resource-successor-card-preflight.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:5c9c8307cad9f7f240b6fcab5be3a1e95fb50ec57a92b9bb71f6614b939864ce"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-CLI-MAPPING-001": {
+      "title": "三种命令模式都在绑定库前拒绝位置式元数据",
+      "sourcePath": "cases/resource-successor-cli-mapping.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:cf35f6dacbfc0ab6017665dc65d0bbd81563492db91094fe602fd45a3900fd78"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-CLI-MODES-001": {
+      "title": "静态、绑定预览与应用在命令边界分开",
+      "sourcePath": "cases/resource-successor-cli-modes.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:8fb7650aaed44d812dbdaddbdb630da1cff9bb4c09b3cdae3b8acbb5685962f9"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-COPY-ALLOCATOR-001": {
+      "title": "只携带库和空缓存可实际续号并保留旧选用",
+      "sourcePath": "cases/resource-successor-copy-allocator.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:3d620fd07c56693c1fdb7af30f36510305867cc60cc2e33e7d8bbcbe805dd06c"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-CURRENT-STATUS-001": {
+      "title": "明确不启用的后继不等于旧版当前状态未知",
+      "sourcePath": "cases/resource-successor-current-status.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:c5f3cdf967cfba37ca4b17e783369bc422e80049216c756ed805a9d9b03c6e66"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-DISPLAY-NUMBER-001": {
+      "title": "标题已正确的旧卡只校正编号展示",
+      "sourcePath": "cases/resource-successor-display-number.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:ff243d7eb47de27a8ad3efbb95a073994e26fc0aca2d5bd601c6f4d4f8187d36"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-DISPLAY-REPLAY-001": {
+      "title": "已发布后重试仅补卡片展示",
+      "sourcePath": "cases/resource-successor-display-replay.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:6dcc743a66806d8c51a2e2678bef560c340b9c670242437b9570fa24880c8b7e"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-EXACT-CORRECTION-001": {
+      "title": "只订正同一 ID 下点名的历史版",
+      "sourcePath": "cases/resource-successor-exact-correction.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:601763fa2f2398437ccb0ab2c55463841f9a7ad1b74f4c21692cb5ebfd05b71c"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-EXACT-READ-001": {
+      "title": "确切查询保留版本资料和取件身份",
+      "sourcePath": "cases/resource-successor-exact-read.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:f6e5c40b7447f776edd436278d42c650436df5d6ca07eeba9f626f45f57f68b8"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-FROZEN-CORRECTION-001": {
+      "title": "新建包后继不重定向旧成员",
+      "sourcePath": "cases/resource-successor-frozen-correction.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:43f2666a69211389110e6c7f8cc02b1136cf82542c60991d4572f4f217f08b5b"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-ID-CORRECTION-001": {
+      "title": "按 ID 订正不虚构版本或猜测当前版",
+      "sourcePath": "cases/resource-successor-id-correction.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:4d19b4683bb206e163f9c56a79fdd4ea07789aeab90193ad1e0a27a2beaf0156",
+        "test:b4ebc8a164c9ca1214228a6bd32c42cdecc60c10338b6d825751577d7359cb63"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-IMPORT-RECOVERY-001": {
+      "title": "已导入未发布时只复用可核实原件",
+      "sourcePath": "cases/resource-successor-import-recovery.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:449f53cbfe6c5fe163795c2ace16299bdd2e780bf7c4cd3b63e4235e8db62ffe"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-IMPORT-UNKNOWN-001": {
+      "title": "看不见上次导入不能证明未执行",
+      "sourcePath": "cases/resource-successor-import-unknown.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:6b126c25bc546167859b1db1f0385087ba849aa6a199b3cb98307e9928a061c7",
+        "test:84ad91f15228a84a87370b2bddc3d13556b3f1af49508d81c9aa669b993132b8",
+        "test:c9b3453016771708cdc1e7507b8050769851ea526f15c8ad5d3c6bbd95ac08d0"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-INDEX-DOWNGRADE-001": {
+      "title": "固定索引可升级但不可被旧结构覆盖",
+      "sourcePath": "cases/resource-successor-index-downgrade.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:38d5c5423bc11ffe71a9a114525f026f0a49657496073b2ba9372a8ab4393a3e"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-INVALID-INDEX-001": {
+      "title": "矛盾的版本身份不能投影为可用历史",
+      "sourcePath": "cases/resource-successor-invalid-index.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:316940892dfea4e0ba73e3b5bb61b8e268fe08b783112d149915ddd0f8d2e0b2"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-LEGACY-NOTE-001": {
+      "title": "五字段旧备注升级不虚构登记元数据",
+      "sourcePath": "cases/resource-successor-legacy-note.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:cacfda9adeb395bdc8370fa81d7ab4aec1f84d32f67fe5cdbbeca4eba2cb995c"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-LEGACY-PREFIX-001": {
+      "title": "被拒后继不留下旧批次前缀或改变冻结选用",
+      "sourcePath": "cases/resource-successor-legacy-prefix.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:4e1905b5afc4e1f38890d72776b79d0dc54c0e17dd729f599987d55e21e6b8d8"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-LEGACY-VERSION-001": {
+      "title": "旧登记不能给已发布的后继追加原件或复用沿革版本号",
+      "sourcePath": "cases/resource-successor-legacy-version.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:dbae3ed4a7c0dd4671d184c1beccc6d3aaca47edf1b3c27a3181efadfb7ad74f"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-LONG-READ-001": {
+      "title": "长沿革按指定版本读取快照",
+      "sourcePath": "cases/resource-successor-long-read.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:2a5c5ba6fec691becf9deda300d676c0e3a78e455a033780f5af059264a62f65"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-MEMBER-READ-001": {
+      "title": "部分换件保持兄弟成员的顺序和来源",
+      "sourcePath": "cases/resource-successor-member-read.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:16bf02c87043bbcbec4e8dc0befb54feb5cf075c311ddfaf951ef33d8e8bc638"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-METADATA-MAPPING-001": {
+      "title": "后继与订正只接受具名元数据映射",
+      "sourcePath": "cases/resource-successor-metadata-mapping.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:269b87fdba32a7ef574635cdca085192428a54f13aac026b438fd3541417aed7",
+        "test:91577a9aba306a7a01a679a80f008f655bc869a04a6a7ff12ab1d6bf48908f88",
+        "test:e6a09454f456a9b2204bdcfe6e0f68190a9d520c0ec11c8c3319e53db433d857",
+        "test:fcfab2be851c2d558b2d43415eba7d3ee67c0d41056add6229acc7437fd47005"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-ORIGIN-IDENTITY-001": {
+      "title": "同一份已登记原件只能有一个出处",
+      "sourcePath": "cases/resource-successor-origin-identity.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:a0469c179f47ac6fce5b8923b2195901531d45e2ceeda1f60bd0727791535e6a"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-PARENT-CONSISTENCY-001": {
+      "title": "显式关系不能覆盖或复制版本前序",
+      "sourcePath": "cases/resource-successor-parent-consistency.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:6e0d56d9309bcaa426c0dd0c477ed9dd91297106e19f58f79618f134a809ac78",
+        "test:9b9047adda34ed80bc08937ddfcf5a51f00beb978fceaf8b27679974a7398ab4"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-PLAN-BOUNDARY-001": {
+      "title": "单项计划不授权其他写入",
+      "sourcePath": "cases/resource-successor-plan-boundary.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:a6c51577474187b1c0dd4ab6ddc3f3c8bf1c42c7cd58485962180bd6ad53dde5"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-PLAN-BYTES-001": {
+      "title": "带原件的预览与应用使用获准摘要",
+      "sourcePath": "cases/resource-successor-plan-bytes.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:621c5579ebe5d8b001e8dd2dac843b8cc0c16bbe43dce7cfab164f0129ba6eeb"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-PUBLIC-MEMBER-REF-001": {
+      "title": "发布回执和原卡的主文件引用可直接用于取件",
+      "sourcePath": "cases/resource-successor-public-member-ref.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:c7fab2ca481987636fe9b6d7ae7e732f1d7cbf2a7a3699ea4354097743ed8efa"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-REPLAY-ROOT-001": {
+      "title": "重试绑定声明的相对原件根而非机器路径",
+      "sourcePath": "cases/resource-successor-replay-root.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:456f681c214aed6c11826ecd4f9bb37ff23dfcdf9291432088aa19b2e0fc3e55"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-RESERVED-TAGS-001": {
+      "title": "业务标签不得冒充 Eagle 存储标识",
+      "sourcePath": "cases/resource-successor-reserved-tags.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:596b023798e9b10082cb3a7901414aa61d92fbc095fadcc252f2930c874c7a3c"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-SDK-AUTHORITY-001": {
+      "title": "卡服务只接受当前计划和匹配原件",
+      "sourcePath": "cases/resource-successor-sdk-authority.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:271094ad9cbd6a227fbce068b45896d423b58c6fc4563b563385c50d15ec4d9e",
+        "test:95477169a6c223d863d7e81df9b07c6cb121818b7ed000b94598361d74db1b25"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-SDK-CAS-001": {
+      "title": "展示预检后的手工改名不被覆盖",
+      "sourcePath": "cases/resource-successor-sdk-cas.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:3bf3ba5d0505af888af31088df81efbe5a3b5c9a9da04a1ba0a2918e26da6b82"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-SDK-READBACK-001": {
+      "title": "展示 SDK 回执丢失后按卡实况恢复",
+      "sourcePath": "cases/resource-successor-sdk-readback.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:411cac9222f9ae239750f569dd4383abf2098f7139b68ae04ac177fde12a43a4"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-STALE-WRITE-001": {
+      "title": "基版或目标号变化时拒绝旧换件计划",
+      "sourcePath": "cases/resource-successor-stale-write.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:0b111ba0a05d2b6bc2dc26649528ea1a0a95bf3ca490279fefbb683f39ccd8c8"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-STATIC-SOURCE-001": {
+      "title": "静态预检区分所交原件与沿用绑定",
+      "sourcePath": "cases/resource-successor-static-source.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:8b28c271270e68426a5e6f9fa966e43a642a437b699bcad24aeff323bc7b317d"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-TRACE-BUDGET-001": {
+      "title": "继承的终端证据遵守唯一节点预算",
+      "sourcePath": "cases/resource-successor-trace-budget.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:316fca1ba66466cc6f01cfea960b6f421b133be6cbe6d6ade5e944c32f6cdf65"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-TRACE-ORIGIN-001": {
+      "title": "复用原件不搬迁输入出处或历史选用",
+      "sourcePath": "cases/resource-successor-trace-origin.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:ead2d26f74c229080644e1fc0822598a40ae03a8d80b277b91cfa89f00b52c76"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-WIRE-ROOT-001": {
+      "title": "请求根只有一个来源且在重试身份中保留",
+      "sourcePath": "cases/resource-successor-wire-root.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:77ad44e6de5af9c054cdede37c907fb06a3e9866d8415299b7a016667002bb80"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-WRITE-MATRIX-001": {
+      "title": "同号换号与部分换件保持原端点",
+      "sourcePath": "cases/resource-successor-write-matrix.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:03cdb9b02c72f4beba875c131fbc24be7a347597fd9b85c239aa2d1b8a1a3d30"
+      ]
+    },
+    "RESOURCE-SUCCESSOR-YAML-001": {
+      "title": "登记请求保留操作身份与原件约束",
+      "sourcePath": "cases/resource-successor-yaml.md",
+      "tags": [
+        "resource-records"
+      ],
+      "testIds": [
+        "test:af03aff1222e86566c0c5256ac78d13ea170fd90a1952171b1d739bb675a06fc"
       ]
     },
     "RESOURCE-TRACE-EXACT-MAIN-001": {

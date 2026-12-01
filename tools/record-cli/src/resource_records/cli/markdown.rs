@@ -170,6 +170,7 @@ impl ReadAdapter for Markdown {
                 .map(|e| project(&e.record))
                 .collect(),
             edges,
+            version_index: Default::default(),
         })
     }
 

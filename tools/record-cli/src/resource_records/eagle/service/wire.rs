@@ -63,21 +63,52 @@ struct Request<'a> {
 
 pub(super) struct Exchange<'a> {
     prior: &'a str,
-    candidate: Option<(&'a str, &'a Path)>,
+    action: Action<'a>,
+}
+
+enum Action<'a> {
+    Probe,
+    Replace { next: &'a str, source: &'a Path },
+    Display { next: &'a str, bytes: &'a [u8] },
+}
+
+impl Action<'_> {
+    fn stage_payload(&self, dir: &Path) -> io::Result<()> {
+        match self {
+            Self::Probe => Ok(()),
+            Self::Replace { source, .. } => {
+                fs::copy(source, dir.join("fixed-index.json")).map(|_| ())
+            }
+            Self::Display { bytes, .. } => fs::write(dir.join("managed-display.json"), bytes),
+        }
+    }
 }
 
 impl<'a> Exchange<'a> {
     pub(super) fn probe(prior: &'a str) -> Self {
         Self {
             prior,
-            candidate: None,
+            action: Action::Probe,
         }
     }
 
     pub(super) fn replacement(offer: &'a IndexReplacement<'a>) -> Self {
         Self {
             prior: offer.prior,
-            candidate: Some((offer.next, offer.source)),
+            action: Action::Replace {
+                next: offer.next,
+                source: offer.source,
+            },
+        }
+    }
+
+    pub(super) fn display(prior: &'a str, digest: &'a str, bytes: &'a [u8]) -> Self {
+        Self {
+            prior,
+            action: Action::Display {
+                next: digest,
+                bytes,
+            },
         }
     }
 
@@ -87,9 +118,9 @@ impl<'a> Exchange<'a> {
             .prefix("rr-eagle-")
             .tempdir_in(&mailbox)
             .map_err(|e| e.to_string())?;
-        if let Some((_, source)) = self.candidate {
-            fs::copy(source, job.path().join("fixed-index.json")).map_err(|e| e.to_string())?;
-        }
+        self.action
+            .stage_payload(job.path())
+            .map_err(|e| e.to_string())?;
         let request = self.request(companion, job.path())?;
         publish_request(job.path(), &request)?;
         // A root-directory event wakes the companion only after the job is complete.
@@ -102,10 +133,9 @@ impl<'a> Exchange<'a> {
     }
 
     fn timeout(&self) -> Duration {
-        if self.candidate.is_some() {
-            REPLACE_TIMEOUT
-        } else {
-            PROBE_TIMEOUT
+        match self.action {
+            Action::Probe => PROBE_TIMEOUT,
+            Action::Replace { .. } | Action::Display { .. } => REPLACE_TIMEOUT,
         }
     }
 
@@ -121,10 +151,14 @@ impl<'a> Exchange<'a> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|e| e.to_string())?;
-        let next = self.candidate.map(|(hash, _)| hash);
+        let (action, next) = match self.action {
+            Action::Probe => ("probe-v2", None),
+            Action::Replace { next, .. } => ("replace", Some(next)),
+            Action::Display { next, .. } => ("sync-display", Some(next)),
+        };
         Ok(Request {
             format: FORMAT,
-            action: if next.is_some() { "replace" } else { "probe" },
+            action,
             request_id: id,
             library: &companion.library,
             library_id: &companion.library_id,

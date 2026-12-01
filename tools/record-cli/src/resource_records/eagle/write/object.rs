@@ -4,6 +4,9 @@ use super::*;
 
 const REGISTRATION_TAG_PREFIX: &str = "rr-registration-";
 
+use super::super::service::ObjectNote;
+pub(super) use super::super::service::{CardIdentity, CardView};
+
 pub(super) fn is_registration_tag(tag: &str) -> bool {
     tag.get(..REGISTRATION_TAG_PREFIX.len())
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(REGISTRATION_TAG_PREFIX))
@@ -11,18 +14,6 @@ pub(super) fn is_registration_tag(tag: &str) -> bool {
 
 fn registration_tag(reg: &Registration) -> String {
     format!("{REGISTRATION_TAG_PREFIX}{}", sha(reg.key.as_bytes()))
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ObjectNote {
-    format: String,
-    library_id: String,
-    key: String,
-    #[serde(rename = "ref")]
-    reference: String,
-    sha256: String,
-    filename: Option<String>,
 }
 
 impl Eagle {
@@ -58,17 +49,7 @@ impl Eagle {
     }
 
     fn decode_object_note(&self, item: &Item) -> Result<ObjectNote, String> {
-        let mut note: ObjectNote =
-            serde_json::from_str(item.annotation.as_deref().unwrap_or(""))
-                .map_err(|_| "Eagle INVALID_OBJECT: invalid object annotation")?;
-        if note.library_id != self.library_id {
-            return Err("Eagle WRONG_LIBRARY: object annotation".into());
-        }
-        if note.format != OBJECT_TAG || note.key.trim().is_empty() || !valid_hash(&note.sha256) {
-            return Err("Eagle INVALID_OBJECT: object annotation identity".into());
-        }
-        note.reference = canonical_ref(&note.reference)?;
-        Ok(note)
+        ObjectNote::decode(item.annotation.as_deref().unwrap_or(""), &self.library_id)
     }
 
     fn confirm_object(
@@ -87,7 +68,7 @@ impl Eagle {
         }
         let (mut original, path) = self.original_with_path(&item, true)?;
         verify(&mut original, &reg.sha256)?;
-        verify_original_name(&note, &path, &reg.filename)?;
+        note.verify_original_name(&path, &reg.filename)?;
         self.check_path()?;
         Ok(Some(
             json!({"itemId":id,"ref":reg.reference,"sha256":reg.sha256}),
@@ -116,6 +97,9 @@ impl Eagle {
     fn verify_existing_object(&self, id: &str, reg: &Registration) -> Result<(), String> {
         self.check_path()?;
         let item = self.by_id(id)?.ok_or("Eagle ITEM_NOT_FOUND: object")?;
+        if item.is_deleted == Some(true) {
+            return Err("Eagle ITEM_NOT_FOUND: deleted object".into());
+        }
         if item.tags.iter().any(|tag| tag == OBJECT_TAG)
             && !object_matches(&item, &self.decode_object_note(&item)?, id, reg)
         {
@@ -172,24 +156,11 @@ impl Eagle {
             reference: storage_ref(&reg.reference),
             sha256: reg.sha256.clone(),
             filename: Some(reg.filename.clone()),
+            request_hash: reg.request_hash.clone(),
+            versions: None,
         };
         serde_json::to_string(&note).map_err(|e| format!("Eagle object note encoding: {e}"))
     }
-}
-
-fn verify_original_name(note: &ObjectNote, path: &Path, requested: &str) -> Result<(), String> {
-    // Older imports recorded no input name. Only accept the name of the
-    // actual verified original, never the item's editable display title.
-    let observed = note
-        .filename
-        .as_deref()
-        .or_else(|| path.file_name().and_then(|name| name.to_str()));
-    if observed != Some(requested) {
-        return Err(
-            "Eagle ORIGINAL_NAME_MISMATCH: cannot verify the requested original filename".into(),
-        );
-    }
-    Ok(())
 }
 
 fn verify_file_binding(file: &Value, reg: &Registration) -> Result<(), String> {
@@ -207,7 +178,9 @@ fn has_registration_tags(item: &Item, reg: &Registration, tags: &[String]) -> bo
 
 fn object_matches(item: &Item, note: &ObjectNote, id: &str, reg: &Registration) -> bool {
     item.id == id
+        && item.is_deleted != Some(true)
         && note.reference == reg.reference
         && note.key == reg.key
         && note.sha256 == reg.sha256
+        && (reg.request_hash.is_none() || note.request_hash == reg.request_hash)
 }

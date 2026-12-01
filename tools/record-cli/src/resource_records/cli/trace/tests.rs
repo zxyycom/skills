@@ -82,6 +82,7 @@ fn pack_with_separate_main_and_mask() -> Snapshot {
         revision: "current".into(),
         records: vec![original, pack],
         edges,
+        version_index: Default::default(),
     }
 }
 

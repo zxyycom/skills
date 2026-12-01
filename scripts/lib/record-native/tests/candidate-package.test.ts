@@ -39,10 +39,9 @@ test("candidate source archives bind frozen identities and never overwrite outpu
   const schemas = {
     "decision-records": [Buffer.from('{"title":"decision"}')],
     "investigation-report": [Buffer.from('{"title":"investigation"}')],
-    "resource-records": [
-      Buffer.from('{"title":"resource"}'),
-      Buffer.from('{"title":"resource index"}')
-    ]
+    "resource-records": nativeSchemaFiles["resource-records"].map((title) =>
+      Buffer.from(JSON.stringify({ title }))
+    )
   };
   const filesBySkill = new Map<string, SkillPackageFile[]>();
   for (const role of roles) {
@@ -178,10 +177,7 @@ test("candidate source archives bind frozen identities and never overwrite outpu
     schemas["decision-records"][0]
   );
   const resourcePackage = unzipSync(result.packages["resource-records"].bytes);
-  for (const [index, name] of [
-    "resource-record.schema.json",
-    "resource-index.schema.json"
-  ].entries()) {
+  for (const [index, name] of nativeSchemaFiles["resource-records"].entries()) {
     assert.deepEqual(
       Buffer.from(resourcePackage[`resource-records/references/${name}`]!),
       schemas["resource-records"][index]

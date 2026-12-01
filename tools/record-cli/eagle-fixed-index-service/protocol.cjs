@@ -44,8 +44,7 @@ function normal(value, paths = path) {
     return null;
   if (paths !== path.win32) return paths.resolve(value);
   if (value.startsWith("\\\\?\\")) {
-    value = value.slice(4);
-    if (/^unc\\/i.test(value)) value = "\\\\" + value.slice(4);
+    value = value.slice(4).replace(/^unc\\/i, "\\\\");
   }
   if (!/^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i.test(value)) return null;
   return paths.resolve(value).toLowerCase();
@@ -175,9 +174,9 @@ function readRequest(bytes, job) {
     "binding"
   );
   need(
-    req.action === "probe"
+    ["probe", "probe-v2"].includes(req.action)
       ? req.next === null
-      : req.action === "replace" && hash(req.next),
+      : ["replace", "sync-display"].includes(req.action) && hash(req.next),
     "binding"
   );
   return req;
@@ -213,15 +212,30 @@ function readEnvelope(bytes, expected, binding, parent) {
       : exactKeys(payload, fields);
   need(validShape, "candidate");
   checkIdentity(payload, binding, parent);
+  const seed = checkedSeed(payload.seedTag);
   const manifest = payload.manifest;
+  checkManifest(manifest, binding);
+  return { seed, manifest };
+}
+
+function checkManifest(manifest, binding) {
   need(
-    manifest?.schemaVersion === 1 &&
+    [1, 2].includes(manifest?.schemaVersion) &&
       manifest.libraryId === binding.libraryId &&
       Array.isArray(manifest.resources) &&
       Array.isArray(manifest.relations),
     "candidate"
   );
-  return payload.seedTag ?? null;
+  if (manifest.schemaVersion === 2) {
+    need(
+      Number.isInteger(manifest.idHighWater) &&
+        manifest.idHighWater >= 0 &&
+        ["currentByLineage", "receipts", "cardPlans"].every((k) =>
+          record(manifest[k])
+        ),
+      "candidate"
+    );
+  }
 }
 
 function currentShape(payload, fields) {
@@ -234,22 +248,21 @@ function currentShape(payload, fields) {
 }
 
 function checkIdentity(payload, binding, parent) {
-  const initial = payload.parent === null;
-  const validItem =
-    payload.itemId === binding.itemId ||
-    (initial && (payload.itemId ?? null) === null);
-  need(validItem && (initial || hash(payload.parent)), "candidate");
-  need(
-    parent === undefined || (!initial && payload.parent === parent),
-    "candidate"
-  );
-  const seed = payload.seedTag ?? null;
-  need(
-    seed === null ||
-      (id(seed) &&
-        seed.startsWith("rr-fixed-trial-seed-resource-records-eagle-")),
-    "candidate"
-  );
+  if (payload.parent === null) {
+    // Only an existing seed may predate the fixed item binding.
+    need(parent === undefined, "candidate");
+    need((payload.itemId ?? binding.itemId) === binding.itemId, "candidate");
+    return;
+  }
+  need(payload.itemId === binding.itemId && hash(payload.parent), "candidate");
+  need(parent === undefined || payload.parent === parent, "candidate");
+}
+
+function checkedSeed(seed = null) {
+  if (seed !== null) {
+    need(id(seed) && seed.startsWith("rr-fixed-trial-seed-resource-records-eagle-"), "candidate");
+  }
+  return seed;
 }
 
 module.exports = {
@@ -257,9 +270,12 @@ module.exports = {
   checkRequestBinding,
   digest,
   directory,
+  exactKeys,
   format,
   indexLimit,
   inside,
+  id,
+  hash,
   jobPattern,
   loadBinding,
   messageLimit,
@@ -268,5 +284,6 @@ module.exports = {
   readBounded,
   readEnvelope,
   readRequest,
+  text,
   same
 };

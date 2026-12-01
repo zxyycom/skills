@@ -1,6 +1,11 @@
 //! A local, bounded mailbox for fixed-index replacement. Official tools still own Eagle reads and imports.
 
+mod card;
+mod note;
 mod wire;
+
+pub(in crate::resource_records::eagle) use card::{CardIdentity, CardView};
+pub(in crate::resource_records::eagle) use note::ObjectNote;
 
 use super::{
     http::{IndexReplacement, Replacement},
@@ -103,6 +108,31 @@ impl Companion {
 }
 
 impl Transport for Companion {
+    fn sync_card_display(&self, plan: &Value) -> Result<(), String> {
+        let mut payload = plan.clone();
+        let revision = payload
+            .as_object_mut()
+            .and_then(|p| p.remove("revision"))
+            .ok_or("Eagle INVALID_PLAN: missing current index revision")?;
+        let prior = revision
+            .as_str()
+            .filter(|v| valid_hash(v))
+            .ok_or("invalid revision")?;
+        let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+        let next = sha(&bytes);
+        let result = Exchange::display(prior, &next, &bytes).send(self)?;
+        match result.outcome {
+            Outcome::SdkSettled => Ok(()),
+            Outcome::Refused => Err(format!(
+                "Eagle DISPLAY_CONFLICT: service refused: {}",
+                result.code
+            )),
+            _ => {
+                Err("Eagle DISPLAY_UNVERIFIED: SDK did not confirm; read back before retry".into())
+            }
+        }
+    }
+
     fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
         self.official.call(tool, params)
     }

@@ -1,6 +1,7 @@
 //! Eagle write-to-query regressions.
 
 use super::*;
+mod successors;
 
 #[test]
 fn show_matches_pinned_body_and_structured_fields_without_original_lookups() {

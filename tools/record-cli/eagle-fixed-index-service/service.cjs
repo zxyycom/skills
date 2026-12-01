@@ -2,8 +2,9 @@
 
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { watch } = require("node:fs");
+const native = require("node:fs");
 const wire = require("./protocol.cjs");
+const { syncDisplay } = require("./display.cjs");
 
 const preSdkCodes = new Set([
   "binding",
@@ -36,9 +37,9 @@ async function verifiedTarget(eagle, binding, req) {
   );
   wire.need(path.extname(original).toLowerCase() === ".json", "target");
   const current = await wire.readBounded(original, wire.indexLimit);
-  const seed = wire.readEnvelope(current, req.prior, binding);
+  const { seed, manifest } = wire.readEnvelope(current, req.prior, binding);
   wire.need(seed === null || item.tags?.includes(seed), "target");
-  return { replace: item.replaceFile.bind(item), seed };
+  return { replace: item.replaceFile.bind(item), seed, manifest };
 }
 
 async function stageCandidate(dir, binding, req) {
@@ -46,12 +47,17 @@ async function stageCandidate(dir, binding, req) {
     path.join(dir, "fixed-index.json"),
     wire.indexLimit
   );
-  const seed = wire.readEnvelope(bytes, req.next, binding, req.prior);
+  const { seed, manifest } = wire.readEnvelope(
+    bytes,
+    req.next,
+    binding,
+    req.prior
+  );
   const scratch = await fs.mkdtemp(path.join(binding.mailbox, ".sdk-"));
   const file = path.join(scratch, "fixed-index.json");
   try {
     await fs.writeFile(file, bytes, { flag: "wx", mode: 0o600 });
-    return { scratch, file, seed };
+    return { scratch, file, seed, schema: manifest.schemaVersion };
   } catch (error) {
     await cleanStage(scratch);
     throw error;
@@ -76,6 +82,7 @@ async function runReplacement(eagle, binding, job, enabled) {
   try {
     const target = await verifiedTarget(eagle, binding, job.req);
     wire.need(staged.seed === target.seed, "candidate");
+    wire.need(staged.schema >= target.manifest.schemaVersion, "candidate");
     wire.need(await enabled(), "unavailable");
     activeLibrary(eagle, binding);
     wire.checkDeadline(job.req);
@@ -93,7 +100,13 @@ async function execute(eagle, binding, job, enabled) {
     wire.checkRequestBinding(job.req, binding);
     if (job.req.action === "replace")
       return await runReplacement(eagle, binding, job, enabled);
-    await verifiedTarget(eagle, binding, job.req);
+    if (job.req.action === "sync-display")
+      return await syncDisplay(eagle, binding, job, enabled, verifiedTarget);
+    const target = await verifiedTarget(eagle, binding, job.req);
+    wire.need(
+      job.req.action !== "probe" || target.manifest.schemaVersion === 1,
+      "candidate"
+    );
     activeLibrary(eagle, binding);
     wire.checkDeadline(job.req);
     wire.need(await enabled(), "unavailable");
@@ -148,9 +161,55 @@ async function serviceJobs(eagle, binding, enabled) {
   }
 }
 
+function currentConfigEntry(file) {
+  wire.need(wire.same(native.realpathSync.native(file), file), "unavailable");
+  const entry = native.lstatSync(file, { bigint: true });
+  wire.need(entry.isFile() && entry.nlink === 1n, "unavailable");
+  return entry;
+}
+
+function sameEntry(a, b) {
+  return (
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.size === b.size &&
+    a.ctimeNs === b.ctimeNs
+  );
+}
+
+// Only the small approval file is read synchronously, at the display write boundary.
+function checkCurrentBinding(file, expectedHash) {
+  const entry = currentConfigEntry(file);
+  wire.need(entry.size <= wire.messageLimit, "unavailable");
+  const fd = native.openSync(
+    file,
+    native.constants.O_RDONLY | native.constants.O_NONBLOCK
+  );
+  try {
+    const opened = native.fstatSync(fd, { bigint: true });
+    wire.need(sameEntry(entry, opened), "unavailable");
+    const size = Number(entry.size);
+    const bytes = Buffer.alloc(size + 1);
+    wire.need(native.readSync(fd, bytes) === size, "unavailable");
+    wire.need(
+      wire.digest(bytes.subarray(0, size)) === expectedHash,
+      "unavailable"
+    );
+    wire.need(sameEntry(opened, currentConfigEntry(file)), "unavailable");
+  } finally {
+    native.closeSync(fd);
+  }
+}
+
 async function start(eagle, configFile, onWatchFailure) {
-  const binding = await wire.loadBinding(configFile);
   let running = true;
+  const binding = {
+    ...(await wire.loadBinding(configFile)),
+    requireEnabledNow() {
+      wire.need(running, "unavailable");
+      checkCurrentBinding(configFile, this.configHash);
+    }
+  };
   const enabled = async () => {
     const bytes = await wire
       .readBounded(configFile, wire.messageLimit)
@@ -163,7 +222,7 @@ async function start(eagle, configFile, onWatchFailure) {
     () => serviceJobs(eagle, binding, enabled),
     () => running
   );
-  const watcher = watch(binding.mailbox, (_event, name) => {
+  const watcher = native.watch(binding.mailbox, (_event, name) => {
     if (name === null || name.startsWith("wake-")) void wake();
   });
   const stop = () => {

@@ -1,0 +1,203 @@
+//! Isolated publication transport with persisted native cards for cold-copy tests.
+use super::*;
+use std::rc::Rc;
+
+#[derive(Default)]
+pub(super) struct Probe {
+    pub(super) path: PathBuf,
+    pub(super) adds: usize,
+    pub(super) replacements: usize,
+    pub(super) fail_add_receipt: bool,
+    pub(super) fail_before_add: bool,
+    pub(super) hidden_by_id: Option<String>,
+    pub(super) fail_display: bool,
+    pub(super) items: Vec<Value>,
+}
+
+impl Probe {
+    fn matches_id(&self, ids: &Value, id: &Value) -> bool {
+        ids.as_array()
+            .is_none_or(|ids| ids.contains(id) && self.hidden_by_id.as_deref() != id.as_str())
+    }
+}
+
+pub(super) struct Fixture {
+    pub(super) tmp: tempfile::TempDir,
+    pub(super) probe: Rc<RefCell<Probe>>,
+}
+fn save_native(root: &Path, item: &Value) {
+    let mut wire = item.clone();
+    wire["filePath"] = json!(
+        Path::new(item["filePath"].as_str().unwrap())
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+    );
+    fs::write(
+        root.join(format!("native-{}.json", item["id"].as_str().unwrap())),
+        wire.to_string(),
+    )
+    .unwrap();
+}
+impl Fixture {
+    pub(super) fn new() -> Self {
+        let host = Self::empty_host();
+        let index = host.probe.borrow().path.join("index.json");
+        let raw=json!({"itemId":"FIXED","parent":null,"manifest":{"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}}).to_string();
+        fs::write(
+            &index,
+            format!(
+                r#"{{"format":"resource-records-fixed-index-v1","sha256":"{}","payload":{raw}}}"#,
+                sha(raw.as_bytes())
+            ),
+        )
+        .unwrap();
+        fs::write(
+            host.tmp.path().join("unique-file-name.png"),
+            b"durable input",
+        )
+        .unwrap();
+        host
+    }
+
+    fn empty_host() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("isolated.library");
+        fs::create_dir(&path).unwrap();
+        let fixed =
+            json!({"id":"FIXED","tags":[],"filePath":path.join("index.json"),"noThumbnail":true});
+        Self {
+            tmp,
+            probe: Rc::new(RefCell::new(Probe {
+                path,
+                items: vec![fixed],
+                ..Default::default()
+            })),
+        }
+    }
+    pub(super) fn reopen_fixed(&self) -> Eagle {
+        let path = self.probe.borrow().path.clone();
+        let mut e =
+            Eagle::with_transport(&path, "fixture", Box::new(Wire(self.probe.clone()))).unwrap();
+        e.fixed_index_id = Some("FIXED".into());
+        e.fixture_cache_home = Some(self.tmp.path().join("cache"));
+        e
+    }
+
+    pub(super) fn fetch(&self, endpoint: &str) -> Result<Value, String> {
+        let e = self.reopen_fixed();
+        let cache = self.tmp.path().join("fetch");
+        crate::resource_records::cli::query_probe(
+            &e,
+            &e.library,
+            &["fetch", endpoint, "--cache-dir", cache.to_str().unwrap()],
+        )
+    }
+
+    pub(super) fn assert_fetch_bytes(&self, endpoint: &str, bytes: &[u8]) {
+        let got = self.fetch(endpoint).unwrap();
+        assert_eq!(got["ref"], endpoint);
+        assert_eq!(got["sha256"], sha(bytes));
+        assert_eq!(fs::read(got["path"].as_str().unwrap()).unwrap(), bytes);
+    }
+
+    pub(super) fn copy_library(&self) -> Self {
+        let copy = Self::empty_host();
+        let from = self.probe.borrow().path.clone();
+        let to = copy.probe.borrow().path.clone();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            assert!(entry.file_type().unwrap().is_file());
+            fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+        for entry in fs::read_dir(&to)
+            .unwrap()
+            .map(Result::unwrap)
+            .filter(|e| e.file_name().to_string_lossy().starts_with("native-"))
+        {
+            let mut item: Value = serde_json::from_slice(&fs::read(entry.path()).unwrap()).unwrap();
+            let local = item["filePath"].as_str().unwrap();
+            assert_eq!(Path::new(local).components().count(), 1);
+            item["filePath"] = json!(to.join(local));
+            copy.probe.borrow_mut().items.push(item);
+        }
+        assert!(!copy.tmp.path().join("cache").exists());
+        copy
+    }
+}
+struct Wire(Rc<RefCell<Probe>>);
+impl Transport for Wire {
+    fn can_replace_index(&self) -> bool {
+        true
+    }
+    fn replace_index(&self, req: http::IndexReplacement<'_>) -> http::Replacement {
+        let mut p = self.0.borrow_mut();
+        let dst = p.path.join("index.json");
+        assert_eq!(req.id, "FIXED");
+        assert_eq!(sha(&fs::read(&dst).unwrap()), req.prior);
+        fs::copy(req.source, dst).unwrap();
+        p.replacements += 1;
+        http::Replacement::Unconfirmed
+    }
+    fn sync_card_display(&self, plan: &Value) -> Result<(), String> {
+        let mut p = self.0.borrow_mut();
+        let root = p.path.clone();
+        if p.fail_display {
+            return Err("simulated SDK interruption before save".into());
+        }
+        let i = p
+            .items
+            .iter_mut()
+            .find(|i| i["id"] == plan["identity"]["itemId"])
+            .unwrap();
+        if i["name"] != plan["expected"]["title"]
+            || i["annotation"] != plan["expected"]["annotation"]
+        {
+            return Err("refused changed card".into());
+        }
+        i["name"] = plan["target"]["title"].clone();
+        i["annotation"] = plan["target"]["annotation"].clone();
+        save_native(&root, i);
+        Ok(())
+    }
+    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
+        let mut p = self.0.borrow_mut();
+        match tool {
+            Tool::AppInfo => Ok(json!({"libraryPath":p.path})),
+            Tool::Get => Ok(json!(
+                p.items
+                    .iter()
+                    .filter(|i| p.matches_id(&params["ids"], &i["id"])
+                        && params["tags"].as_array().is_none_or(|tags| tags
+                            .iter()
+                            .all(|v| i["tags"].as_array().unwrap().contains(v))))
+                    .collect::<Vec<_>>()
+            )),
+            Tool::Add => {
+                p.adds += 1;
+                if p.fail_before_add {
+                    return Err("unconfirmed Add".into());
+                }
+                let input = &params["items"][0];
+                let source = Path::new(input["source"]["path"].as_str().unwrap());
+                // A copied library carries its native cards, not this transport's counters.
+                let id = (1..)
+                    .map(|n| format!("CARD-{n}"))
+                    .find(|id| !p.items.iter().any(|i| i["id"] == *id))
+                    .unwrap();
+                let dest = p.path.join(format!("{id}.media"));
+                fs::copy(source, &dest).unwrap();
+                p.items.push(json!({"id":id,"name":source.file_stem().unwrap().to_str().unwrap(),"filePath":dest,"noThumbnail":true,"isDeleted":false,
+                    "tags":input["tags"],"annotation":input["annotation"]}));
+                save_native(&p.path, p.items.last().unwrap());
+                if p.fail_add_receipt {
+                    Err("simulated lost Add receipt".into())
+                } else {
+                    Ok(json!([{"type":"path","success":true,"itemId":id}]))
+                }
+            }
+            Tool::Update => panic!("unexpected unrestricted update"),
+        }
+    }
+}

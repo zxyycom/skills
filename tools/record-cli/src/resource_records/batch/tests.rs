@@ -2,7 +2,9 @@ use super::*;
 use serde_json::{Value, json, to_value};
 use std::fs;
 mod fixture;
+mod planned;
 mod registration;
+mod wire_contract;
 use fixture::{Adapter, Fixture};
 
 const THREE: &str = "library_id: demo\noperations:\n  - {action: relation-remove, id: one}\n  - {action: relation-remove, id: two}\n  - {action: relation-remove, id: three}\n";

@@ -112,12 +112,15 @@ fn read_result(
 fn run_batch(a: &Args) -> Result<Output, String> {
     let file = Path::new(a.request.as_deref().ok_or("missing batch request file")?);
     let request = read_request(a, file)?;
-    if !a.apply {
+    if !a.apply && !a.preview {
         return serde_json::to_value(request.preview(file)?)
             .map(Output::Json)
             .map_err(|e| e.to_string());
     }
-    apply_request(a, file, &request)
+    if a.apply {
+        request.check_apply_mode(a.expect_plan.as_deref())?;
+    }
+    bound_request(a, file, &request)
 }
 
 fn read_request(a: &Args, file: &Path) -> Result<batch::Request, String> {
@@ -152,7 +155,7 @@ fn bind_batch_target(a: &Args) -> Result<batch::Target, String> {
     })
 }
 
-fn apply_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Output, String> {
+fn bound_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Output, String> {
     let target = bind_batch_target(a)?;
     let mut adapter: Box<dyn batch::WriteAdapter> = if a.eagle {
         Box::new(open_eagle(a, &target.library_path, IndexAccess::Current)?)
@@ -163,7 +166,18 @@ fn apply_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Outp
             target.library_id.clone(),
         ))
     };
-    let report = batch::apply(request, file, &target, &mut *adapter)?;
+    if a.preview {
+        let mut value = batch::preview(request, file, &target, &mut *adapter)?;
+        add_adapter(&mut value, a);
+        return Ok(Output::Json(value));
+    }
+    let report = batch::apply_checked(
+        request,
+        file,
+        &target,
+        &mut *adapter,
+        a.expect_plan.as_deref(),
+    )?;
     let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
     add_adapter(&mut value, a);
     Ok(if report.is_applied() {

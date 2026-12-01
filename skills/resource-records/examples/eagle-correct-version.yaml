@@ -1,0 +1,7 @@
+# 第 3 步：只订正 v1；expected 是 v1 的原值，当前的 v2 不随之改变。
+library_id: demo-eagle
+operations:
+  - action: metadata-update
+    ref: "1@v1"
+    expected: {body: 仅供隔离验收}
+    set: {body: 第一版色块的隔离验收记录}

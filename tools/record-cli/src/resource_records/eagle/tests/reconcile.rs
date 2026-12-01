@@ -143,7 +143,8 @@ fn a_published_object_with_a_rejected_index_is_not_imported_twice() {
         .as_str()
         .unwrap();
     // Model the pre-change import: no input filename in the note, but the
-    // verified original still has its original name, regardless of display title.
+    // verified original still has its original name and nobody edited the
+    // imported display. A separate case covers the conflicting manual name.
     {
         let mut p = f.probe.borrow_mut();
         let item = p
@@ -159,7 +160,7 @@ fn a_published_object_with_a_rejected_index_is_not_imported_twice() {
         item["annotation"] = json!(note.to_string());
         item["filePath"] = json!(original);
         item["thumbnailPath"] = json!(original);
-        item["name"] = json!("unrelated display title");
+        assert_eq!(item["name"], "unique-file-name");
     }
     let again = apply(&f, &mut f.reopen_fixed(), REGISTER_ONE);
     assert_eq!(again["operations"][0]["status"], "applied", "{again}");
@@ -191,6 +192,39 @@ fn a_published_object_with_a_rejected_index_is_not_imported_twice() {
     assert_eq!(replay["status"], "applied", "{replay}");
     assert_eq!(f.probe.borrow().adds, 1);
     assert_eq!(f.probe.borrow().replacements, 2);
+}
+
+#[test]
+fn orphan_with_manually_renamed_card_is_not_republished_or_reimported() {
+    let f = Fixture::new();
+    let (index, first) = rejected_registration(&f, REGISTER_ONE);
+    let id = first["operations"][0]["evidence"]["unpublishedObjectIds"][0]
+        .as_str()
+        .unwrap();
+    let old = fs::read(&index).unwrap();
+    let annotation = {
+        let mut p = f.probe.borrow_mut();
+        let card = p.items.iter_mut().find(|i| i["id"] == id).unwrap();
+        card["name"] = json!("unrelated display title");
+        card["annotation"].clone()
+    };
+    let stopped = apply(&f, &mut f.reopen_fixed(), REGISTER_ONE);
+    assert_eq!(
+        stopped["operations"][0]["status"], "not-applied",
+        "{stopped}"
+    );
+    assert!(
+        stopped["operations"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("DISPLAY_CONFLICT")
+    );
+    assert_eq!(fs::read(index).unwrap(), old);
+    let p = f.probe.borrow();
+    assert_eq!((p.adds, p.replacements), (1, 1));
+    let card = p.items.iter().find(|i| i["id"] == id).unwrap();
+    assert_eq!(card["name"], "unrelated display title");
+    assert_eq!(card["annotation"], annotation);
 }
 
 #[test]

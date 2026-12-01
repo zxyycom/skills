@@ -21,10 +21,9 @@ export function fixture(
       Buffer.from(malformedSchema ? "not json" : '{"title":"decision"}')
     ],
     "investigation-report": [Buffer.from('{"title":"investigation"}')],
-    "resource-records": [
-      Buffer.from('{"title":"resource"}'),
-      Buffer.from('{"title":"resource index"}')
-    ]
+    "resource-records": nativeSchemaFiles["resource-records"].map((title) =>
+      Buffer.from(JSON.stringify({ title }))
+    )
   };
   const add = (name: string, contents: Record<string, string>) => {
     const bytes = Buffer.from(

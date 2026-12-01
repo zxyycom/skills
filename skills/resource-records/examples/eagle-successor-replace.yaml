@@ -1,0 +1,11 @@
+# 第 4 步：从 1@v2 换号且换原件；"73" 须未占用，省略 make_current 不切换当前版。
+library_id: demo-eagle
+path_root: originals
+operations:
+  - action: register
+    request_id: demo-tile-replace
+    successor_of: "1@v2"
+    target_id: "73"
+    source: granite-original.png
+    expected_sha256: 'dfb6a671ce4e3460cd45d3b15e535560c42bee6dfad9fad7fe7056160ded3ea8'
+    set: {title: 合成色块替换样本}

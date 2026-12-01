@@ -21,6 +21,99 @@ fn run(root: &Path, args: &[&str], expected_code: i32) -> Value {
 }
 
 #[test]
+fn malformed_metadata_fails_all_three_batch_modes_before_binding_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("missing-library");
+    let request = dir.path().join("batch.yaml");
+    fs::write(&request, "library_id: fixture\noperations:\n- {action: register, request_id: k, successor_of: '42@v1', set: [Proposed, [tag]]}").unwrap();
+    let digest = "0".repeat(64);
+    for flags in [
+        &[][..],
+        &["--preview"][..],
+        &["--apply", "--expect-plan", &digest][..],
+    ] {
+        let mut args = vec![
+            "batch",
+            "--request-file",
+            request.to_str().unwrap(),
+            "--library-id",
+            "fixture",
+        ];
+        args.extend_from_slice(flags);
+        let error = run(&target, &args, 1);
+        let message = error["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("operation 1: set must be a YAML mapping"),
+            "{error}"
+        );
+        assert!(!target.exists());
+    }
+}
+
+#[test]
+fn successor_cli_distinguishes_static_preview_binding_and_apply_authority() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("missing-library");
+    let request = dir.path().join("batch.yaml");
+    fs::write(&request,"library_id: fixture\noperations:\n- {action: register, request_id: stable, successor_of: '42@v1', set: {tags: []}}\n").unwrap();
+    let base = ["batch", "--request-file", request.to_str().unwrap()];
+    assert_eq!(run(&target, &base, 0)["result"]["status"], "static-passed");
+    let invoke = |flags: &[&str], status| {
+        let mut args = base.to_vec();
+        args.extend_from_slice(flags);
+        run(&target, &args, status)
+    };
+    let digest = "a".repeat(64);
+    for flags in [
+        &["--preview"][..],
+        &["--expect-plan", &digest],
+        &["--preview", "--apply", "--library-id", "fixture"],
+        &[
+            "--apply",
+            "--library-id",
+            "fixture",
+            "--expect-plan",
+            "not-a-digest",
+        ],
+    ] {
+        assert_eq!(invoke(flags, 2)["error"]["code"], "invalid-arguments");
+    }
+    assert!(
+        invoke(&["--apply", "--library-id", "fixture"], 1)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--expect-plan")
+    );
+    assert!(
+        !target.exists(),
+        "missing digest must fail before opening target"
+    );
+    fs::create_dir(&target).unwrap();
+    let unsupported = invoke(&["--preview", "--library-id", "fixture"], 1);
+    assert!(
+        unsupported["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("read-only batch plan")
+    );
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    // Cross the real CLI -> Eagle binding boundary without contacting an
+    // active library: no fixed ID means Eagle must stop before transport setup.
+    let output = Command::new(env!("CARGO_BIN_EXE_resource-records"))
+        .env_remove("RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID")
+        .args(["--json", "--adapter", "eagle", "--library"])
+        .arg(&target)
+        .args(["--library-id", "fixture", "--preview"])
+        .args(base)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "index-required", "{error}");
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+}
+
+#[test]
 fn markdown_preview_does_not_require_or_create_a_library() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("absent-library");

@@ -15,19 +15,23 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 
 ### Eagle 当前索引
 
-Eagle 的 `show`、`trace`、`fetch` 和 `batch --apply` 除库路径与库 ID 外，还须在 CLI 进程环境设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID`，值为库维护方确认的 **Eagle 固定索引条目 ID**，不是库 ID 或索引修订号。未绑定时拒绝，不会发现或回退到历史指针。
+Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--apply` 除库路径与库 ID 外，还须在 CLI 进程环境设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID`，值为库维护方确认的 **Eagle 固定索引条目 ID**，不是库 ID 或索引修订号。未绑定时拒绝，不会发现或回退到历史指针。
 
 固定 ID 路径读取整份当前索引，校验库身份、索引身份和完整性后才更新库外本机副本；本次查询使用同一份已校验内容。索引缺失、身份有歧义或有限重试后仍无法刷新时明确报错，保留原来的好缓存，不以旧缓存冒充本次结果。刷新对库只读，不创建或修复索引，不扫描旧候选索引。
 
 日常加载要求索引内每条资源及集合都有[有效的正式 `title`](batch-requests.md#eagle-资源标题)。缺失或无效时报 `MIGRATION_REQUIRED` 并指出记录 ID，保留本机好副本；不以 ID、文件名或 Eagle 显示名补标题。索引准备和历史诊断交[库维护方](#显式维护恢复与旧归档)。
 
+查询可读的旧索引不会迁移数据。新版写端发布 v2 后，旧资料标记 `snapshotBasis: legacy-record`，只说明来自可核实的旧记录，不证明各历史版本当时的值。当前版未知时不猜测，不用旧写端覆盖 v2。维护方核对索引结构用 [v2 业务清单 schema](eagle-version-index.schema.json)。
+
 ### Eagle 写入启用门槛
 
-默认不启用。库维护方在获准的隔离库核对以下三项后，才能配置日常写入：
+默认不启用。库维护方在获准的隔离库核对以下固定索引条件后，才能配置日常写入：
 
 1. 同版 CLI 与后台插件替换完整索引后，新进程按**同一 ID**读到预期的整文件 SHA-256。
 2. 固定索引刷新失败时，查询报错，原有好缓存保持不变。
 3. 在独立隔离试验路径中，Eagle SDK 实际收到不存在的替换源并报失败；独立读端仍能按原 ID 取回旧索引，整文件 SHA-256 不变。CLI 预检拒绝不算 SDK 失败；这项验收不证明断电持久性。普通服务不接受路径或缺源注入。
+
+上述条件不证明媒体卡展示可用。启用版本登记前，另按[隔离版本示例](examples.md#eagle-隔离版本登记)回读确切版本、成员原件和原卡的标题／备注；程序回读和客户端实看分别记录。
 
 ### 绑定 Windows 后台伴随插件
 
@@ -43,7 +47,7 @@ Eagle 的 `show`、`trace`、`fetch` 和 `batch --apply` 除库路径与库 ID �
    }
    ```
 
-3. 仅在获准的 CLI 进程设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 与 `RESOURCE_RECORDS_EAGLE_SERVICE_DIR`，分别取配置中的 `itemId` 与 `mailbox`，再用 `resource-records batch --request-file request.yaml --apply --adapter eagle --library <同一库目录> --library-id <同一逻辑库ID>`。服务在导入前校验绑定并应答探测；探测失败就停止。普通服务与隔离试验互斥，不逐次点击插件。
+3. 仅在获准的 CLI 进程设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 与 `RESOURCE_RECORDS_EAGLE_SERVICE_DIR`，分别取配置中的 `itemId` 与 `mailbox`。按[预览与应用契约](batch-requests.md#先预览实际库再按摘要应用)提交。读库预览不需要开启写信箱。写端在导入前探测同版服务；探测失败就停止。固定索引替换与单张已绑定媒体卡的展示同步是两个受限动作；普通服务与隔离试验互斥。
 
 保持单一写方，**从调用前到独立回读完成都不要切库或并行编辑**。活动库检查与官方 `item_add` 不是一个原子操作，CLI 不锁住 Eagle 的跨请求切库。结果未知先按同一 ID 和完整摘要只读对账，不重放。暂停时先停止提交并撤走本机绑定文件；若插件仍驻留，恢复字节相同的原配置便可恢复接单。持久停用应在 Eagle 中禁用新插件，并清除 CLI 的服务目录变量。已经发给 SDK 的调用不能撤销，须独立回读。信箱中的交接文件不是恢复日志，不能重用；历史索引与素材不清理。
 
@@ -62,6 +66,8 @@ Eagle 的 `show`、`trace`、`fetch` 和 `batch --apply` 除库路径与库 ID �
 - Markdown 的 `--slot` 匹配声明该 slot 的集合；Eagle 匹配索引投影中的用途值，不表示项目选用。Markdown 的 `--brief` 与 `--tree` 是互斥的文本视图，`--json` 仍返回机器结果；树中的上下文祖先不计入分页命中。Eagle 拒绝这两个视图。
 - 取确切引用：从 `result.hits[].ref` 读取命中的引用；需要选定文件时，用 ID 查详情，从 `result.references[]` 的 `ref`（版本）和 `members[]`（成员引用字符串）选取。Markdown 仅在源卡与索引一致时提供 `references`；`freshness: unchecked` 的候选需先回读源卡。Eagle 单文件版本也可返回 `/main` 成员；照用返回值。
 - 查询 JSON 附 `adapter`、`libraryId` 和 `revision`。Markdown 详情用 `record`、`body`、`sourcePath`、`sourceRevision`、`indexedSourceRevision` 与 `freshness` 核对源卡；Eagle 详情用 `resource`、`relations` 核对库内记录。指定确切引用的详情另含 `selected`。项目正式选用另见[组织与选择](organization.md)。
+
+查询 v2 的确切版本或成员时，`result.selected` 给出 `ref`、该版自有 `snapshot`、`parent`、`current`（未知时为 null）；单个原件或冻结别名还可回读其摘要。以所查版快照而非裸 ID 的摘要标题为准。共享原生媒体条目不合并不同版本；要验证客户端展示，另核对卡的原生名称、受管备注中 `versions[]` 的确切引用、快照和当前标记。
 
 ### Eagle 图包成员与选用
 
@@ -86,6 +92,8 @@ Eagle 的 `show`、`trace`、`fetch` 和 `batch --apply` 除库路径与库 ID �
 两种适配器均默认只从请求的确切引用开始。整版起点不会自动加入成员；直接指向整版的 `preview-of` 仍可从整版反查。只在起点为 `ID@VERSION` 时可加 `--include-members`，把该版的成员及可用的 `/main` 一同作为起点；不展开之后到达的版本，不改变方向、类型和上限。集合或确切成员不接受此选项。
 
 边返回方向深度（`upstreamDepth` / `downstreamDepth`）和 `direct`。按 `type`、`evidence` 核对关系，按返回的 `role`、`order` 核对输入角色与顺序。Eagle 的终点边返回 `to: null` 和 `terminal: {target: ...}`，不是已登记的下一个节点。图包成员在未显式查 `member` 边时可解析到确切目标；别名不是另一份原件。
+
+Eagle 的 `version-parent` 表示直接沿革，不代表制作输入。对复用的原件向上追溯 `input/reference/evidence` 时，边保留原登记端点；没有为新版伪造一次调用。反向使用者及已冻结选择仍归原端点。替换原件后不要把旧原件的制作证据归给新文件。
 
 ## fetch：取得一个确切文件
 

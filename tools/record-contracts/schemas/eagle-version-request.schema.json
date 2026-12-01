@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skills.local/schemas/eagle-version-request.schema.json",
+  "title": "Eagle 单操作版本请求",
+  "description": "仅用于首次自动领号、后继登记和确切版本订正的 YAML 解码结果。不是全部 batch 动作清单。文件系统、库状态和订正前后字段集是否相同由 CLI 另验。",
+  "type": "object",
+  "properties": {
+    "library_id": {
+      "$ref": "#/$defs/text"
+    },
+    "path_root": {
+      "$ref": "#/$defs/relative"
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/auto"
+          },
+          {
+            "$ref": "#/$defs/successor"
+          },
+          {
+            "$ref": "#/$defs/correction"
+          }
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 1
+    }
+  },
+  "required": [
+    "library_id",
+    "operations"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S",
+      "not": {
+        "pattern": "\\u0000"
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "relative": {
+      "$ref": "#/$defs/text",
+      "not": {
+        "type": "string",
+        "pattern": "^[/\\\\]|:"
+      }
+    },
+    "source": {
+      "$ref": "#/$defs/relative",
+      "not": {
+        "type": "string",
+        "pattern": "(?:^|[/\\\\])\\.\\.(?:[/\\\\]|$)"
+      }
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      },
+      "uniqueItems": true
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "tags": {
+          "$ref": "#/$defs/values"
+        },
+        "collections": {
+          "$ref": "#/$defs/values"
+        },
+        "uses": {
+          "$ref": "#/$defs/values"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "auto": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "register"
+        },
+        "request_id": {
+          "$ref": "#/$defs/text"
+        },
+        "target_id": {
+          "const": "auto"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "expected_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "tags": {
+          "$ref": "#/$defs/values"
+        },
+        "collections": {
+          "$ref": "#/$defs/values"
+        },
+        "uses": {
+          "$ref": "#/$defs/values"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "request_id",
+        "target_id",
+        "source",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "successor": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "register"
+        },
+        "request_id": {
+          "$ref": "#/$defs/text"
+        },
+        "successor_of": {
+          "$ref": "#/$defs/version"
+        },
+        "set": {
+          "$ref": "#/$defs/metadata"
+        },
+        "target_id": {
+          "type": "string",
+          "pattern": "^(auto|[1-9][0-9]*)$"
+        },
+        "make_current": {
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "expected_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "replace_member": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "action",
+        "request_id",
+        "successor_of"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "expected_sha256": [
+          "source"
+        ],
+        "replace_member": [
+          "source"
+        ]
+      }
+    },
+    "correction": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "metadata-update"
+        },
+        "ref": {
+          "$ref": "#/$defs/version"
+        },
+        "expected": {
+          "$ref": "#/$defs/metadata",
+          "type": "object",
+          "minProperties": 1
+        },
+        "set": {
+          "$ref": "#/$defs/metadata",
+          "type": "object",
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "action",
+        "ref",
+        "expected",
+        "set"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

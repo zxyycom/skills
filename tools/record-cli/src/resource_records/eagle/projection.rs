@@ -1,7 +1,9 @@
 //! Projection of a pinned Eagle manifest without interpreting its private paths.
 
+mod detail;
 mod objects;
 mod relations;
+mod versions;
 
 use super::{index::Loaded, *};
 use crate::resource_records::projection::{
@@ -27,28 +29,7 @@ impl ReadAdapter for Eagle {
             .as_ref()
             .filter(|p| p.revision == snapshot.revision && self.library_id == snapshot.library_id)
             .ok_or("Eagle STALE_INDEX: detail requires its pinned snapshot")?;
-        let id = id.split('@').next().unwrap_or(id);
-        let mut resource = resources(&loaded.manifest)?
-            .iter()
-            .find(|r| r["id"] == id)
-            .cloned()
-            .ok_or("Eagle RECORD_NOT_FOUND")?;
-        for file in files_mut(&mut resource) {
-            if let Some(file) = file.as_object_mut() {
-                file.shift_remove("objectId");
-                file.shift_remove("itemId");
-                file.shift_remove("registrationKey");
-            }
-        }
-        let edges: Vec<_> = snapshot
-            .edges
-            .iter()
-            .filter(|edge| {
-                edge.from.split('@').next() == Some(id)
-                    || edge.to.as_deref().and_then(|to| to.split('@').next()) == Some(id)
-            })
-            .collect();
-        Ok(json!({"resource":resource, "relations":edges}))
+        detail::read(&loaded.manifest, snapshot, id)
     }
 
     fn open_object(&self, snapshot: &Snapshot, object: &Object) -> Result<Box<dyn Read>, String> {
@@ -97,28 +78,6 @@ pub(super) fn files(resource: &Value) -> impl Iterator<Item = &Value> {
             .into_iter()
             .chain(array(version, "members"))
     })
-}
-
-fn files_mut(resource: &mut Value) -> impl Iterator<Item = &mut Value> {
-    resource
-        .get_mut("versions")
-        .and_then(Value::as_array_mut)
-        .into_iter()
-        .flatten()
-        .flat_map(|v| {
-            v.as_object_mut()
-                .into_iter()
-                .flat_map(|fields| fields.iter_mut())
-                .flat_map(|(key, value)| match key.as_str() {
-                    "members" => value
-                        .as_array_mut()
-                        .map(Vec::as_mut_slice)
-                        .unwrap_or(&mut [])
-                        .iter_mut(),
-                    "file" => std::slice::from_mut(value).iter_mut(),
-                    _ => [].iter_mut(),
-                })
-        })
 }
 
 pub(super) fn array<'a>(value: &'a Value, field: &str) -> &'a [Value] {
@@ -258,12 +217,18 @@ pub(super) fn inspect_untitled_ids(
 // Only the daily entry point can return a snapshot to a consumer.
 fn project_index(manifest: &Value, library_id: &str, revision: &str) -> Result<Snapshot, String> {
     let records = project_records(resources(manifest)?)?;
-    let edges = relations::project(field_list(manifest, "relations")?, &records)?;
+    let mut edges = relations::project(field_list(manifest, "relations")?, &records)?;
+    let version_index = if manifest["schemaVersion"] == 2 {
+        versions::project(manifest, &mut edges)?
+    } else {
+        Default::default()
+    };
     Ok(Snapshot {
         library_id: library_id.into(),
         revision: revision.into(),
         records,
         edges,
+        version_index,
     })
 }
 

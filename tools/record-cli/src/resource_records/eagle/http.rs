@@ -56,6 +56,12 @@ pub(super) struct IndexReplacement<'a> {
 }
 
 pub(super) trait Transport {
+    // This is a compare-and-set of an indexed managed display, never a
+    // general item_update or a substitution for fixed-index replaceFile.
+    fn sync_card_display(&self, _plan: &Value) -> Result<(), String> {
+        Err("Eagle UNSUPPORTED: managed display writer unavailable".into())
+    }
+
     #[cfg(test)]
     fn can_publish_legacy_fixture(&self) -> bool {
         false

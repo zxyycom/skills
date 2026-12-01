@@ -1,5 +1,6 @@
 //! Real mailbox exchange and Node companion, with no running Eagle or network.
 
+mod display;
 mod guards;
 mod lifecycle;
 
@@ -57,6 +58,7 @@ impl Mailbox {
     }
 
     fn writer(&self) -> Eagle {
+        self.f.probe.borrow_mut().share_cards_with_sdk = true;
         let mut eagle = self.f.reopen_fixed();
         Companion::fixture(&mut eagle, self.dir.clone(), "FIXED");
         eagle

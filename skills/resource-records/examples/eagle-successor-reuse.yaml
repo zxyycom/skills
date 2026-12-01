@@ -1,0 +1,10 @@
+# 第 2 步：先确认 1@v1 已发布。省略 source 和 target_id，同号复用原卡。
+library_id: demo-eagle
+operations:
+  - action: register
+    request_id: demo-tile-rename
+    successor_of: "1@v1"
+    set:
+      title: 合成色块定稿
+      tags: []
+    make_current: true

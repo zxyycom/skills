@@ -133,5 +133,7 @@ mod logical_entries;
 mod queries;
 #[path = "resource_records/regressions.rs"]
 mod regressions;
+#[path = "resource_records/successor_boundary.rs"]
+mod successor_boundary;
 #[path = "resource_records/validation.rs"]
 mod validation;

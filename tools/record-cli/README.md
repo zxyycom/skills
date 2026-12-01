@@ -38,3 +38,66 @@ Investigation 的[来源配置与帮助](../../skills/investigation-report/refer
 ## 交付与验证边界
 
 正式支持 Linux x64 Ubuntu 22.04 / glibc 2.35 和 Windows x64 MSVC；平台与发布证明以实际 revision、构建、资产和测试结果为准。源码包与原生二进制分别发布并绑定身份；[源码分发](../../docs/tooling-distribution.md)与[发布操作](../../docs/tooling-delivery.md)承接交付。离线 fixture 不证明正式发布、线上更新或真实用户安装。
+
+### Windows 单角色隔离候选
+
+**使用候选不需要构建。** 接收方先用独立交付的 SHA-256 核实 `candidate.json`，再按其中的路径、大小和摘要核对资源包（含 EXE）和独立插件目录。用候选包内的 [Eagle 隔离示例](../../skills/resource-records/references/examples.md#eagle-隔离版本登记)试跑，只绑定该 EXE、隔离库和库外缓存。不用已安装的日用入口验证候选，也不因收到插件就启用写入。
+
+**以下仅供构建方。** 协调方确认停写并获准暂存后，先冻结已核准的原生输入（本目录含 README、插件、Cargo 版本与锁），再运行 `bun run sync:resource-records-cli`，核对并暂存资源包及 schema 维护源／分发登记。`native-runtime.json` 的运行时版本和源码摘要来自 Git **暂存区**，不是工作树。任一输入后续变动，都要重新冻结、同步、构建和验真；不能用旧描述符配新 EXE。隔离候选不需要提交或安装；正式三角色发布另走上述发布流程。
+
+在子仓根用**单独的 PowerShell 7.3+ 进程**运行以下代码。前置：已装固定工具链和依赖缓存，`RR_CANDIDATE_DIR` 是本次明确授权的**新目录或空目录**的本机绝对路径，不是库、安装目录或源码目录。检查失败立即停；保留失败现场，不对已有输出覆盖重试。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$out = $env:RR_CANDIDATE_DIR
+if (!$out -or ![IO.Path]::IsPathFullyQualified($out)) { throw '需指定获准的候选绝对路径' }
+if ((Test-Path -LiteralPath $out) -and
+    (!(Test-Path -LiteralPath $out -PathType Container) -or
+     (Get-ChildItem -Force -LiteralPath $out | Select-Object -First 1))) { throw '目标非空或不是目录' }
+$paths = 'tools/record-cli','tools/record-contracts/schemas','skills/resource-records',
+         'tools/skill-package/src/native-release-manifest.ts'
+git diff --exit-code -- @paths
+if (git ls-files --others --exclude-standard -- @paths) { throw '冻结输入尚有未跟踪文件' }
+bun run check:resource-records-cli
+$base = git rev-parse HEAD
+$inventory = git -c core.quotepath=false ls-files --stage -- @paths
+$stage = [IO.Directory]::CreateTempSubdirectory('rr-build-').FullName
+$prefix = $stage.Replace('\','/') + '/'
+git -c core.quotepath=false ls-files -- @paths | git -c core.autocrlf=false checkout-index "--prefix=$prefix" --stdin
+$crate = Join-Path $stage 'tools/record-cli'
+$skill = Join-Path $stage 'skills/resource-records'
+$desc = Get-Content -Raw -LiteralPath "$skill/native-runtime.json" | ConvertFrom-Json
+$target = 'x86_64-pc-windows-msvc'
+cargo +1.98.1 build --locked --offline --release --target $target --target-dir "$stage/target" --manifest-path "$crate/Cargo.toml" --bin resource-records
+$bin = New-Item -ItemType Directory -Path "$skill/bin"
+Copy-Item -LiteralPath "$stage/target/$target/release/resource-records.exe" -Destination $bin.FullName
+$exe = "$bin/resource-records.exe"
+if ((& $exe --version) -cne "resource-records $($desc.runtimeVersion)") { throw '程序与描述符不同版' }
+$help = (& $exe help batch) -join "`n"
+foreach ($flag in '--preview','--expect-plan') { if (!$help.Contains($flag)) { throw "缺少 $flag" } }
+```
+
+同一进程继续。摘要从构建输入侧计算，复制后逐文件比对；`inputs.txt` 是该次 Git 暂存条目清单（`base` 只是基线，不冒充包含所有待提交改动的 revision）。临时构建目录在交付核完后由操作员处理。
+
+```powershell
+if (!(Test-Path -LiteralPath $out)) { New-Item -ItemType Directory -Path $out | Out-Null }
+$rows = foreach ($src in $skill,"$crate/eagle-fixed-index-service") {
+  $name = Split-Path -Leaf $src
+  Copy-Item -LiteralPath $src -Destination (Join-Path $out $name) -Recurse
+  foreach ($f in (Get-ChildItem -Force -Recurse -File -LiteralPath $src)) {
+    $rel = "$name/" + [IO.Path]::GetRelativePath($src,$f.FullName).Replace('\','/')
+    $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+    if ((Get-FileHash -LiteralPath (Join-Path $out $rel) -Algorithm SHA256).Hash -ne $hash) { throw "复制不符：$rel" }
+    [ordered]@{path=$rel; bytes=$f.Length; sha256=$hash.ToLowerInvariant()}
+  }
+}
+$inventory | Set-Content -LiteralPath "$out/inputs.txt" -Encoding utf8NoBOM
+[ordered]@{base=$base; target=$target; runtime=$desc.runtimeVersion; sourceHash=$desc.sourceHash;
+  inputsSha256=(Get-FileHash -LiteralPath "$out/inputs.txt").Hash; files=@($rows)} |
+  ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$out/candidate.json" -Encoding utf8NoBOM
+Get-FileHash -LiteralPath "$out/candidate.json" -Algorithm SHA256
+& "$out/resource-records/bin/resource-records.exe" --version
+```
+
+交接时给出候选目录、清单的独立摘要、`inputs.txt`、skill／CLI／插件版本和目标平台；分别注明已通过的离线检查、隔离库新进程回读、客户端实看及未验项。安装位置和旧版备份由宿主项目记录。退出试跑只解除候选绑定；若写过库，先停写并核对索引、卡及原件，换回旧程序不是数据回退。

@@ -1,6 +1,6 @@
 # 资源记录示例
 
-用同版 `resource-records`（Windows 为 `resource-records.exe`；示例中的命令名须解析到这个程序），先核对 `--version`、`--help`。第一次使用选 [Markdown 本机路径](#markdown-从零到取件及改标签)，不需要 Eagle；只想编写登记请求则选 [Eagle 离线预检](#yaml-离线预检示例)。
+用同版 `resource-records`（Windows 为 `resource-records.exe`），先核对 `--version`、`--help`。首次领号、订正或发后继，直接从 [Eagle 版本请求](#eagle-隔离版本登记)选样例；普通登记或图包见 [Eagle 离线预检](#yaml-离线预检示例)。没有 Eagle、想练习查询与取件，可用 [Markdown 本机夹具](#markdown-从零到取件及改标签)。
 
 ## Markdown 从零到取件及改标签
 
@@ -195,3 +195,72 @@ New-Item -ItemType Directory originals | Out-Null
 ### 这些 Eagle 示例只做预检
 
 这三个预检无需库绑定或插件。它们核对请求形状和登记字节，不判定目标 ID 是否已存在。对已命名 ID 追加版本不必重填标题；改名和首次建立用[各自的标题规则](batch-requests.md#eagle-资源标题)。库内能力、旧值和写后可见性须在获准目标上另验，见[写入门槛](cli-operations.md#eagle-写入启用门槛)。
+
+## Eagle 隔离版本登记
+
+只编写请求时，从下表取所需的一份即可；含 `source` 的样例另按[离线预检](#yaml-离线预检示例)准备两张合成 PNG（`originals/` 与 YAML 同级）。静态预检不需 Eagle。要演练全过程才复制四份到同一新目录，按表从上到下做；**每行单独预览、授权和应用**，不是一份四项计划。
+
+| 请求（各文件独立，不拼批） | 在全新专用夹具中依次应用时的核对点 |
+| --- | --- |
+| [eagle-first-auto.yaml](../examples/eagle-first-auto.yaml) | 首次自动领号，初始上界须为 0；预览给出 `1@v1`、首版当前，发布后核对原件摘要。 |
+| [eagle-successor-reuse.yaml](../examples/eagle-successor-reuse.yaml) | 从确切 v1 改标题、清空标签并启用 v2；两版的正文、原件摘要一致，原卡展示两个引用，不应增加媒体卡。 |
+| [eagle-correct-version.yaml](../examples/eagle-correct-version.yaml) | 仅订正 v1 的正文；无新版，v2 正文不变，当前仍为 v2。 |
+| [eagle-successor-replace.yaml](../examples/eagle-successor-replace.yaml) | 从 v2 换原件并映射到未占用的 `"73"`；结果为 `73@v3`，默认不启用，当前仍在 `1@v2`。旧卡不改绑新原件。 |
+
+```powershell
+# 从隔离请求目录运行；把路径换成已按交付清单验真的候选包，不从 PATH 找同名程序。
+$pkg = 'D:/sandbox/candidate/resource-records'
+$rr = Join-Path $pkg 'bin/resource-records.exe'
+$version = (Get-Content -Raw -LiteralPath "$pkg/native-runtime.json" | ConvertFrom-Json).runtimeVersion
+if ((& $rr --version) -cne "resource-records $version") { throw '包和程序版本不符' }
+$help = (& $rr help batch) -join "`n"
+if (!$help.Contains('--preview') -or !$help.Contains('--expect-plan')) { throw '该程序不支持版本计划' }
+$files = 'eagle-first-auto.yaml','eagle-successor-reuse.yaml',
+         'eagle-correct-version.yaml','eagle-successor-replace.yaml'
+foreach ($file in $files) {  # 只审一份时，将 $files 改为只含该文件的数组
+  & $rr batch --request-file $file --json
+  if ($LASTEXITCODE -ne 0) { throw "静态预检失败：$file" }
+}
+```
+
+**只读预览第一项。** 另需已打开的专用 `demo-eagle` 空业务库、既有固定索引及获准使用的库外缓存（不是日用绑定）。已按[绑定说明](cli-operations.md#eagle-当前索引)在当前进程设好隔离固定条目 ID；将下列路径替换为已核对的绝对路径。预览访问库，不导入、不写卡。
+
+```powershell
+$bound = '--adapter','eagle','--library','D:/sandbox/demo.library','--library-id','demo-eagle',
+         '--index-cache-dir','D:/sandbox/demo-index-cache'
+$file = $files[0]
+$raw = & $rr batch --request-file $file @bound --preview --json
+if ($LASTEXITCODE -ne 0) { throw "不能取得库计划：$raw" }
+$plan = ($raw | ConvertFrom-Json).result
+if ($plan.status -ne 'previewed' -or $plan.libraryId -ne 'demo-eagle' -or
+    $plan.planDigest -cnotmatch '^[0-9a-f]{64}$') { throw '不是有效的目标库计划' }
+if ($plan.replayed) { throw '该请求已有回执；停止新登记演练，按原请求对账' }
+$plan | ConvertTo-Json -Depth 20
+```
+
+**单独授权后才应用当前这一项。** 核对上表结果、成员、旧／新标题和计划摘要。若不是预期的空库／前序，停止，不用猜测的引用继续。绑定同版后台服务，仅在本次写入及恢复范围获准后执行：
+
+```powershell
+$raw = & $rr batch --request-file $file @bound --apply --expect-plan $plan.planDigest --json
+if ($LASTEXITCODE -ne 0) { throw "停止，保留请求、计划和逐项结果，先对账：$raw" }
+$item = ($raw | ConvertFrom-Json).result.operations[0]
+if ($item.status -ne 'applied' -or $item.evidence.indexPublished -ne $true) { throw '没有逐项发布证据' }
+$item.evidence | ConvertTo-Json -Depth 20
+```
+
+依次选取余下每一项（将预览块的 `$file = $files[0]` 改为相应下标），分别预览、核准、提交和回读，不复用上一项摘要。只做到已授权的步骤。四项均已生效时，用新进程核对：
+
+```powershell
+foreach ($ref in '1@v1','1@v2','73@v3') {
+  & $rr show $ref @bound --json
+  if ($LASTEXITCODE -ne 0) { throw "版本回读失败：$ref" }
+  & $rr fetch $ref @bound --cache-dir D:/sandbox/demo-fetch-cache --json
+  if ($LASTEXITCODE -ne 0) { throw "原件验真失败：$ref" }
+}
+& $rr trace '73@v3' @bound --type version-parent --depth 2 --json
+if ($LASTEXITCODE -ne 0) { throw '前序回读失败' }
+```
+
+在 `show` 的 `result.selected` 比对 `snapshot`、`current` 和 `parent`；在 `fetch` 的 `result` 核对 `ref` 与 `sha256`：前两版对应第一张 PNG，第三版对应第二张。追溯应为 `73@v3 → 1@v2 → 1@v1`。在 Eagle 应看到两张媒体卡（不计索引）：旧原件的名称是 v2 标题、备注含 v1 和 v2；换入的原件显示 v3 标题，备注中的 v3 不是当前版。客户端实看不能由索引回执代替。
+
+要试另外两种[后继组合](batch-requests.md#eagle-版本登记与订正)，**分别从已完成订正、尚未执行末行的隔离基线开始**。复制末行请求并给新意图独立的 `request_id`：同号换原件只去掉 `target_id`，预期 `1@v3`、新原件摘要；换号复用只去掉 `source` 和 `expected_sha256`，预期 `73@v3`、仍为 v2 的原件摘要。默认都不启用。若原请求曾经提交且结果未知，不做这些变体，先按[恢复与对账](batch-requests.md#恢复与对账)核实原请求。

@@ -7,6 +7,9 @@ mod service;
 mod write;
 
 #[cfg(test)]
+#[path = "eagle/write/edit/publication_tests.rs"]
+mod successor_publication;
+#[cfg(test)]
 mod tests;
 
 use self::http::{Loopback, Tool, Transport};
@@ -55,6 +58,8 @@ pub(super) struct Eagle {
 #[serde(rename_all = "camelCase")]
 struct Item {
     id: String,
+    name: Option<String>,
+    is_deleted: Option<bool>,
     #[serde(default)]
     tags: Vec<String>,
     annotation: Option<String>,

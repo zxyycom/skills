@@ -65,14 +65,45 @@ fn wake(fixture: &Mailbox) {
 }
 
 fn candidate(prior: &str, id: &str) -> Vec<u8> {
+    candidate_schema(prior, id, 1)
+}
+
+fn candidate_schema(prior: &str, id: &str, schema: u8) -> Vec<u8> {
+    let mut manifest =
+        json!({"schemaVersion":schema,"libraryId":"fixture","resources":[],"relations":[]});
+    if schema == 2 {
+        for key in ["currentByLineage", "receipts", "cardPlans"] {
+            manifest[key] = json!({});
+        }
+        manifest["idHighWater"] = json!(0);
+    }
     let payload = json!({"itemId":id,"parent":prior,"seedTag":null,
-        "manifest":{"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}})
+        "manifest":manifest})
     .to_string();
     format!(
         r#"{{"format":"resource-records-fixed-index-v1","sha256":"{}","payload":{payload}}}"#,
         sha(payload.as_bytes())
     )
     .into_bytes()
+}
+
+#[test]
+fn fixed_index_accepts_v2_upgrade_and_refuses_downgrade_before_sdk() {
+    let fixture = Mailbox::new();
+    let _host = fixture.host("normal");
+    for (schema, outcome) in [(2, "sdk-settled"), (2, "sdk-settled"), (1, "refused")] {
+        let old = fs::read(&fixture.index).unwrap();
+        let prior = sha(&old);
+        let next = candidate_schema(&prior, "FIXED", schema);
+        let offer = Offer::new(&fixture, &prior, Some(&next));
+        offer.publish(&fixture);
+        assert_eq!(offer.receipt()["outcome"], outcome);
+        assert_eq!(
+            fs::read(&fixture.index).unwrap(),
+            if schema == 1 { old } else { next }
+        );
+    }
+    assert_eq!(fixture.calls(), "FIXED\nFIXED\n");
 }
 
 #[test]

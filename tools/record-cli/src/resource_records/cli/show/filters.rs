@@ -1,4 +1,5 @@
 use super::Args;
+use super::{Metadata, VersionMetadata};
 use crate::resource_records::projection::{ProjectedRecord, RecordKind, Snapshot};
 use std::collections::{HashMap, HashSet};
 
@@ -22,25 +23,33 @@ impl<'a> Filters<'a> {
         Self { args, parents }
     }
 
-    pub(super) fn matches(&self, record: &ProjectedRecord) -> bool {
+    pub(super) fn matches(
+        &self,
+        record: &ProjectedRecord,
+        version: Option<&VersionMetadata>,
+    ) -> bool {
+        let meta = version.map_or_else(|| Metadata::record(record), Metadata::version);
         let a = self.args;
         a.kind
             .as_deref()
             .is_none_or(|kind| (kind == "collection") == (record.kind == RecordKind::Collection))
-            && a.tags.iter().all(|tag| record.tags.contains(tag))
-            && a.slot
-                .as_ref()
-                .is_none_or(|slot| record.uses.contains(slot))
+            && a.tags.iter().all(|tag| meta.tags.contains(tag))
+            && a.slot.as_ref().is_none_or(|slot| meta.uses.contains(slot))
             && a.collection
                 .as_deref()
-                .is_none_or(|target| self.in_collection(record, target))
+                .is_none_or(|target| self.in_collection(record, meta.collections, target))
     }
 
-    fn in_collection(&self, record: &ProjectedRecord, target: &str) -> bool {
+    fn in_collection(
+        &self,
+        record: &ProjectedRecord,
+        collections: &[String],
+        target: &str,
+    ) -> bool {
         let mut pending: Vec<_> = if record.kind == RecordKind::Collection {
             vec![record.id.as_str()]
         } else {
-            record.collections.iter().map(String::as_str).collect()
+            collections.iter().map(String::as_str).collect()
         };
         let mut seen = HashSet::new();
         while let Some(id) = pending.pop() {

@@ -14,7 +14,7 @@ pub(super) fn run(
         .transpose()?;
     let id = reference.map_or(target, |r| r.resource);
     let record = snapshot.record(id)?;
-    let mut value = adapter.detail(snapshot, id)?;
+    let mut value = adapter.detail(snapshot, if markdown { id } else { target })?;
     if !value.is_object() {
         return Err("adapter detail must be a JSON object".into());
     }
@@ -34,7 +34,13 @@ fn attach_references(
         attach_selection(value, snapshot, reference, markdown)?;
     }
     if !markdown || value["freshness"] == "current" {
-        value["references"] = exact_references(record);
+        let selected = reference.filter(|r| {
+            snapshot
+                .version_index
+                .versions
+                .contains_key(&r.version_ref())
+        });
+        value["references"] = exact_references(record, selected);
     }
     Ok(())
 }
@@ -54,10 +60,11 @@ fn attach_selection(
     Ok(())
 }
 
-fn exact_references(record: &ProjectedRecord) -> Value {
+fn exact_references(record: &ProjectedRecord, selection: Option<ExactRef<'_>>) -> Value {
     let versions: Vec<_> = record
         .versions
         .iter()
+        .filter(|version| selection.is_none_or(|r| r.version == version.id))
         .map(|version| {
             let reference = ExactRef::for_version(record, version);
             let mut members: Vec<_> = version
@@ -76,11 +83,41 @@ fn exact_references(record: &ProjectedRecord) -> Value {
 
 fn select_eagle(snapshot: &Snapshot, reference: ExactRef<'_>) -> Result<Value, String> {
     let (version, member) = reference.locate(snapshot)?;
-    Ok(match member {
-        None if reference.member == Some("main") => json!({"member":"main"}),
+    let mut result = match reference.member {
+        Some(id) => json!({"member":id}),
         None => json!({
             "version":version.id,"members":version.members.iter().map(|m| &m.id).collect::<Vec<_>>(),
         }),
-        Some(member) => json!({"member":member.id}),
-    })
+    };
+    if let Some(facts) = snapshot
+        .version_index
+        .versions
+        .get(&reference.version_ref())
+    {
+        result["snapshot"] = json!(facts.snapshot);
+        result["current"] = json!(facts.current);
+        result["parent"] = json!(facts.parent);
+        if facts.legacy_basis {
+            result["snapshotBasis"] = json!("legacy-record");
+        }
+        if let Some(binding) = member.map(|m| &m.target) {
+            use crate::resource_records::projection::MemberTarget;
+            match binding {
+                MemberTarget::Object(file) => result["sha256"] = json!(file.sha256),
+                MemberTarget::Alias {
+                    reference, sha256, ..
+                } => {
+                    result["target"] = json!(reference);
+                    result["sha256"] = json!(sha256);
+                }
+            }
+        } else if let Some(file) = if reference.member == Some("main") {
+            version.file.as_ref()
+        } else {
+            version.single_file()
+        } {
+            result["sha256"] = json!(file.sha256);
+        }
+    }
+    Ok(result)
 }

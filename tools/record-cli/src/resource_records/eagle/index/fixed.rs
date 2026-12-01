@@ -156,6 +156,9 @@ impl Eagle {
         self.ensure_replacement_enabled()?;
         self.hold_fixed_writer()?;
         let current = self.read_expected(id, expected)?;
+        if current.manifest["schemaVersion"] == 2 && manifest["schemaVersion"] != 2 {
+            return Err("Eagle INVALID_INDEX: fixed manifest downgrade refused".into());
+        }
         let seed = current.seed_tag.as_deref();
         let next = self.decode_fixed(id, encode_fixed(Some(id), Some(expected), seed, manifest))?;
         self.project(&next)?;

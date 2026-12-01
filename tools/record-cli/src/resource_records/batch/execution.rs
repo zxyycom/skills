@@ -56,6 +56,7 @@ pub(super) fn run(
     sources: &[Option<ReadySource>],
     adapter: &mut dyn WriteAdapter,
     report: &mut Report,
+    expected: Option<&str>,
 ) {
     for ((op, source), item) in request
         .operations()
@@ -63,7 +64,7 @@ pub(super) fn run(
         .zip(sources)
         .zip(&mut report.operations)
     {
-        if let Err(reason) = execute_one(op, source.as_ref(), adapter, item) {
+        if let Err(reason) = execute_one(op, source.as_ref(), adapter, item, expected) {
             report.reason = Some(reason);
             return;
         }
@@ -76,11 +77,25 @@ fn execute_one(
     source: Option<&ReadySource>,
     adapter: &mut dyn WriteAdapter,
     item: &mut Item,
+    expected: Option<&str>,
 ) -> Result<(), String> {
-    let plan = prepare_operation(adapter, op, source).map_err(|reason| {
-        item.observation = Observation::reason(ItemStatus::NotApplied, reason);
-        "operation failed before commit; later operations were not executed".to_owned()
-    })?;
+    let plan = prepare_operation(adapter, op, source)
+        .and_then(|plan| {
+            if let Some(expected) = expected {
+                super::planned::check_plan(&plan, expected)?;
+            }
+            Ok(plan)
+        })
+        .map_err(|reason| {
+            // This attempt did not call commit, but a previous attempt with
+            // this durable request ID may already have issued Add.
+            if reason.starts_with("Eagle IMPORT_UNCONFIRMED:") {
+                item.observation = Observation::reason(ItemStatus::Unknown, reason);
+                return "prior import was not confirmed; reconcile before retry".to_owned();
+            }
+            item.observation = Observation::reason(ItemStatus::NotApplied, reason);
+            "operation failed before commit; later operations were not executed".to_owned()
+        })?;
     let receipt = adapter.commit(op, &plan);
     item.observation = adapter.observe_commit(op, &plan, &receipt).checked();
     match item.observation.status {

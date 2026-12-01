@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skills.local/schemas/eagle-version-index.schema.json",
+  "title": "Eagle 固定索引内的 v2 业务清单",
+  "description": "适用于解码后的 manifest，不是固定信封、Markdown 索引或写入模板。只描述版本、绑定及恢复字段的结构；库身份、历史证据、跨引用约束、原件字节及卡片旧值须由同版 CLI 与插件核对。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "libraryId": {
+      "type": "string"
+    },
+    "idHighWater": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currentByLineage": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "receipts": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/receipt"
+      }
+    },
+    "corrections": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/receipt"
+      }
+    },
+    "pendingImports": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "requestHash": {
+            "$ref": "#/$defs/digest"
+          },
+          "prior": {
+            "$ref": "#/$defs/digest"
+          },
+          "basis": {
+            "$ref": "#/$defs/digest"
+          },
+          "reservesId": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "requestHash",
+          "prior",
+          "basis",
+          "reservesId"
+        ]
+      }
+    },
+    "cardPlans": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "libraryId": {
+            "type": "string"
+          },
+          "identity": {
+            "type": "object"
+          },
+          "expected": {
+            "$ref": "#/$defs/display"
+          },
+          "target": {
+            "$ref": "#/$defs/display"
+          }
+        },
+        "required": [
+          "libraryId",
+          "identity",
+          "expected",
+          "target"
+        ]
+      }
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "lineageId": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/version"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "if": {
+          "properties": {
+            "versions": {
+              "type": "array",
+              "minItems": 1
+            }
+          },
+          "required": [
+            "versions"
+          ]
+        },
+        "then": {
+          "properties": {
+            "lineageId": {}
+          },
+          "required": [
+            "lineageId"
+          ]
+        }
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "libraryId",
+    "resources",
+    "relations",
+    "idHighWater",
+    "currentByLineage",
+    "receipts",
+    "cardPlans"
+  ],
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "collections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "uses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "tags",
+        "collections",
+        "uses",
+        "body"
+      ]
+    },
+    "file": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "originRef": {
+          "type": "string"
+        },
+        "objectId": {
+          "type": "string"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "registrationKey": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/digest"
+        }
+      },
+      "required": [
+        "ref",
+        "originRef",
+        "objectId",
+        "registrationKey",
+        "sha256"
+      ]
+    },
+    "receipt": {
+      "type": "object",
+      "properties": {
+        "requestHash": {
+          "$ref": "#/$defs/digest"
+        },
+        "planDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ref"
+          ]
+        },
+        "cardIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "requestHash",
+        "planDigest",
+        "summary",
+        "cardIds"
+      ]
+    },
+    "display": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "annotation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "annotation"
+      ]
+    },
+    "version": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "snapshotBasis": {
+          "const": "legacy-record"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "$ref": "#/$defs/file"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "pack": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "sha256": {
+                "$ref": "#/$defs/digest"
+              }
+            },
+            "required": [
+              "id",
+              "target",
+              "sha256"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "snapshot",
+        "parent"
+      ]
+    }
+  }
+}

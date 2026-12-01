@@ -1,3 +1,4 @@
+mod registration;
 mod relations;
 use crate::resource_records::{byte_copy::valid_sha256, projection::ExactRef};
 use relations::Relations;
@@ -13,9 +14,7 @@ pub(super) fn validate(request: &Request) -> Result<(), String> {
     if let Some(root) = &request.path_root {
         relative(root, "path_root")?;
     }
-    if request.operations.is_empty() {
-        return Err("operations must be a nonempty list".into());
-    }
+    check_batch_shape(&request.operations)?;
     let mut definitions = Definitions::default();
     for (i, op) in request.operations.iter().enumerate() {
         definitions
@@ -35,6 +34,17 @@ pub(super) fn validate(request: &Request) -> Result<(), String> {
             .map_err(|e| format!("operation {}: {e}", i + 1))?;
     }
     Ok(())
+}
+
+fn check_batch_shape(operations: &[Operation]) -> Result<(), String> {
+    match operations {
+        [] => Err("operations must be a nonempty list".into()),
+        [_] => Ok(()),
+        batch if batch.iter().any(|op| {
+            op.needs_plan() || matches!(op, Operation::MetadataUpdateRef { .. })
+        }) => Err("submit version-specific edits and allocations as a single operation; no sequential batch plan is available".into()),
+        _ => Ok(()),
+    }
 }
 
 fn nonempty(value: &str, field: &str) -> Result<(), String> {
@@ -222,14 +232,16 @@ impl At<'_, '_> {
 impl<'a> Changes<'a> {
     fn check(&mut self, op: &'a Operation, at: At<'_, '_>) -> Result<(), String> {
         match op {
-            Operation::Register {
-                source,
-                expected_sha256,
-                metadata,
-                ..
+            Operation::Register { .. }
+            | Operation::RegisterAuto { .. }
+            | Operation::Successor { .. } => registration::check(op),
+            Operation::MetadataUpdateRef {
+                reference,
+                expected,
+                set,
             } => {
-                registration_fields(source, expected_sha256.as_deref())?;
-                metadata.validate()
+                let r = version_reference(reference)?;
+                self.metadata(r.resource, expected, set, at)
             }
             Operation::PackCreate { title, members, .. } => {
                 if let Some(title) = title {
@@ -289,6 +301,14 @@ fn registration_fields(source: &str, digest: Option<&str>) -> Result<(), String>
         return Err("expected_sha256 must be 64 lowercase hexadecimal characters".into());
     }
     Ok(())
+}
+
+fn version_reference(text: &str) -> Result<ExactRef<'_>, String> {
+    let r = definition_ref(text)?;
+    if r.member.is_some() {
+        return Err("expected a whole exact version reference, not a member".into());
+    }
+    Ok(r)
 }
 
 fn check_pack(members: &[PackMember], at: At<'_, '_>) -> Result<(), String> {

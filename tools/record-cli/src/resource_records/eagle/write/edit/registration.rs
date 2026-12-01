@@ -28,6 +28,7 @@ pub(super) fn register(
         filename: filename.into(),
         fresh: existing.is_none(),
         reuse: None,
+        request_hash: None,
     };
     add_to_candidate(manifest, input, metadata, &registration)?;
     Ok(registration)
@@ -39,16 +40,63 @@ fn add_to_candidate(
     metadata: &Metadata,
     registration: &Registration,
 ) -> Result<(), String> {
-    let (resource, created) =
-        definition_resource(manifest, input.resource, metadata.title.as_deref())?;
-    bind_metadata(resource, to_value(metadata)?, created)?;
+    if let Some(v) = find_version(manifest, input)?.filter(|v| v.get("snapshot").is_some()) {
+        verify_snapshot_registration(manifest, v, input, metadata, registration.fresh)?;
+    } else {
+        let (resource, created) =
+            definition_resource(manifest, input.resource, metadata.title.as_deref())?;
+        bind_metadata(resource, to_value(metadata)?, created)?;
+    }
     if registration.fresh {
-        insert_file(resource, input, registration)?;
+        insert_file(resource_mut(manifest, input.resource)?, input, registration)?;
     }
     Ok(())
 }
 
-fn source_filename<'a>(source: &'a Path, digest: &str) -> Result<&'a str, String> {
+fn verify_snapshot_registration(
+    manifest: &Value,
+    version: &Value,
+    input: ExactRef<'_>,
+    metadata: &Metadata,
+    fresh: bool,
+) -> Result<(), String> {
+    let values = &version["snapshot"];
+    if metadata
+        .title
+        .as_ref()
+        .is_some_and(|t| values["title"] != *t)
+    {
+        return Err("Eagle PRECONDITION_FAILED: title differs for the exact version".into());
+    }
+    bind_metadata(&mut values.clone(), to_value(metadata)?, false)?;
+    if fresh {
+        require_extendable(manifest, version, &input.version_ref())?;
+    }
+    Ok(())
+}
+
+fn require_extendable(manifest: &Value, version: &Value, text: &str) -> Result<(), String> {
+    let published_request = manifest["receipts"]
+        .as_object()
+        .into_iter()
+        .flat_map(|map| map.values())
+        .any(|r| r["summary"]["ref"] == text);
+    if !version["parent"].is_null()
+        || published_request
+        || resources(manifest)?
+            .iter()
+            .flat_map(|r| array(r, "versions"))
+            .any(|v| v["parent"] == text)
+    {
+        return Err(
+            "Eagle PRECONDITION_FAILED: cannot extend the published version's original bindings"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn source_filename<'a>(source: &'a Path, digest: &str) -> Result<&'a str, String> {
     if !source.is_absolute() || !valid_hash(digest) {
         return Err(
             "Eagle INVALID_SOURCE: registration needs an absolute path and verified SHA-256".into(),
@@ -84,7 +132,15 @@ fn require_unique_key(manifest: &Value, reference: &str, key: &str) -> Result<()
         .flat_map(files)
         .filter(|f| f["registrationKey"] == key)
     {
-        if canonical_ref(required(file, "ref")?)? != reference {
+        if canonical_ref(required(
+            file,
+            if file.get("originRef").is_some() {
+                "originRef"
+            } else {
+                "ref"
+            },
+        )?)? != reference
+        {
             return Err(
                 "Eagle OBJECT_CONFLICT: registration key already bound to another reference".into(),
             );
@@ -127,7 +183,7 @@ fn compatible(requested: &Value, existing: &Value) -> bool {
     }
 }
 
-fn insert_file(
+pub(super) fn insert_file(
     resource: &mut Value,
     input: ExactRef<'_>,
     registration: &Registration,

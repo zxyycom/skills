@@ -38,6 +38,8 @@ pub(super) struct Args {
     pub cache: Option<String>,
     pub request: Option<String>,
     pub apply: bool,
+    pub preview: bool,
+    pub expect_plan: Option<String>,
 }
 
 pub(super) const HELP: &str = concat!(
@@ -53,7 +55,12 @@ pub(super) const HELP: &str = concat!(
     "        [--type <type> ...] [--depth <n>] [--max-nodes <n>] [--max-edges <n>]\n",
     "        [--include-members] Add member starts to a whole-version anchor only.\n",
     "  fetch <id@version[/member]> --cache-dir <path>\n",
-    "  batch --request-file <edit.yaml> [--apply]\n",
+    "  batch --request-file <edit.yaml> [--preview | --apply [--expect-plan <sha256>]]\n",
+    "       Default: static YAML/source checks. --preview: read-only bound single-operation plan.\n",
+    "       Successor and automatic registration require --apply --expect-plan from that preview.\n",
+    "       register: successor_of + request_id [set, source, replace_member, target_id, make_current];\n",
+    "                 or target_id: auto + request_id + source + title. Existing ref syntax is unchanged.\n",
+    "       metadata-update: ref + expected + set corrects one version. Use a separate request for each new form.\n",
     "  maintenance check-index (Markdown, read-only)\n",
     "  maintenance rebuild-index --apply (Markdown derived index only; authorized maintenance)\n",
     "  maintenance initialize-index (Eagle; inspect the bound fixed index or historical status)\n",
@@ -137,6 +144,7 @@ impl Scan {
             "--body" => &mut a.body,
             "--include-members" => &mut a.include_members,
             "--apply" => &mut a.apply,
+            "--preview" => &mut a.preview,
             "--brief" => {
                 a.view = Some(ListView::Brief);
                 return Ok(());
@@ -194,6 +202,7 @@ fn binding_value<'a>(a: &'a mut Args, name: &str) -> Option<&'a mut Option<Strin
         "--index-cache-dir" => &mut a.index_cache,
         "--cache-dir" => &mut a.cache,
         "--request-file" => &mut a.request,
+        "--expect-plan" => &mut a.expect_plan,
         _ => return None,
     })
 }

@@ -16,7 +16,9 @@ test("publication reads all frozen role schemas and rejects a missing resource s
       "decision-index",
       "investigation-index",
       "resource-record",
-      "resource-index"
+      "resource-index",
+      "eagle-version-request",
+      "eagle-version-index"
     ])
       await fs.writeFile(
         path.join(dir, `${name}.schema.json`),
@@ -31,9 +33,11 @@ test("publication reads all frozen role schemas and rejects a missing resource s
     ]);
     assert.deepEqual(schemas["resource-records"].map(String), [
       "frozen:resource-record",
-      "frozen:resource-index"
+      "frozen:resource-index",
+      "frozen:eagle-version-request",
+      "frozen:eagle-version-index"
     ]);
-    await fs.unlink(path.join(dir, "resource-index.schema.json"));
+    await fs.unlink(path.join(dir, "eagle-version-request.schema.json"));
     await assert.rejects(readCandidateSchemas(stage), { code: "ENOENT" });
   } finally {
     await fs.rm(stage, { recursive: true, force: true });
