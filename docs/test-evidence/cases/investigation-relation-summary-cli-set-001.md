@@ -1,13 +1,13 @@
-### Case INVESTIGATION-RELATION-SUMMARY-CLI-SET-001: 关系参数按来源分组并绑定摘要
+### Case INVESTIGATION-RELATION-SUMMARY-CLI-SET-001: 调查关系输入保留逐边摘要与各组的显式空集合
 
 Tests:
-- `test:0acf66749aca8c1ed1586d5b030a02ce2ec903b30c1d67dd8c1ed588cc8f384f`
+- `test:c11c059f28339e9b9d5811f1ca974d33947e7568e0aff15e38402fe47396070f`
 
 Tags:
 - `investigation-report`
 
 Contract:
-- set-relations 的 source、relation 和 summary 参数按来源组构成完整替换。
+- set-relations 的 sources 各自表达完整替换，摘要只属于所在边。
 
 Proves:
-- 解析两个 source 组，首组的目标与摘要保持绑定，第二组显式清空且 preflight 为 true。
+- 请求解码保留首组目标与含等号的逐边摘要、第二组显式空集合；不把摘要另作独立选择器，也不执行事务。

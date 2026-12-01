@@ -68,10 +68,10 @@ fn ordered_sources_keep_independent_query_windows_without_deduplication() {
     source(&temp.path().join("second"), "notes/reports", "a");
     source(&temp.path().join("second"), "notes/reports", "d");
     for args in [
-        vec!["list", "--limit", "1", "--json"],
-        vec!["search", "needle", "--limit", "1", "--json"],
+        vec!["show", "--limit", "1", "--json"],
+        vec!["show", "--query", "needle", "--limit", "1", "--json"],
         vec![
-            "search", "marker", "--in", "metadata", "--limit", "1", "--json",
+            "show", "--query", "marker", "--in", "metadata", "--limit", "1", "--json",
         ],
     ] {
         let value = successful(&invoke(temp.path(), &args));
@@ -86,7 +86,7 @@ fn ordered_sources_keep_independent_query_windows_without_deduplication() {
     // Both sources have two matches. At equal formation time list orders by ID.
     let value = successful(&invoke(
         temp.path(),
-        &["list", "--limit", "1", "--offset", "1", "--json"],
+        &["show", "--limit", "1", "--offset", "1", "--json"],
     ));
     for (index, id) in ["260101-c", "260101-d"].iter().enumerate() {
         assert_eq!(
@@ -107,7 +107,7 @@ fn returned_locations_allow_show_to_target_one_source_with_a_shared_id() {
         "---\ntitle: \"Shared marker\"\nid: \"260101-a\"\n---\nsecond repository body\n",
     )
     .unwrap();
-    let value = successful(&invoke(temp.path(), &["list", "--json"]));
+    let value = successful(&invoke(temp.path(), &["show", "--json"]));
     for (i, body) in ["needle in body", "second repository body"]
         .iter()
         .enumerate()
@@ -139,7 +139,7 @@ fn failed_source_retains_other_results_and_nonzero_exit() {
             .join("first/research/reports/investigation-index.json"),
     )
     .unwrap();
-    let output = invoke(temp.path(), &["search", "needle", "--json"]);
+    let output = invoke(temp.path(), &["show", "--query", "needle", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let value = parse(&output);
     assert_eq!(value["ok"], false);
@@ -172,13 +172,13 @@ fn configuration_selects_default_or_explicit_key_relative_to_its_own_directory()
         config.to_string(),
     )
     .unwrap();
-    let default = successful(&invoke(cwd, &["list", "--json"]));
+    let default = successful(&invoke(cwd, &["show", "--json"]));
     assert_eq!(default["result"]["key"], "related");
     assert_eq!(
         default["result"]["sources"][0]["result"]["entries"][0]["id"],
         "260101-a"
     );
-    let other = successful(&invoke(cwd, &["list", "--key", "other", "--json"]));
+    let other = successful(&invoke(cwd, &["show", "--key", "other", "--json"]));
     assert_eq!(other["result"]["key"], "other");
     assert_eq!(other["result"]["sources"].as_array().unwrap().len(), 1);
     assert_eq!(
@@ -191,7 +191,7 @@ fn configuration_selects_default_or_explicit_key_relative_to_its_own_directory()
     let explicit = successful(&invoke(
         cwd,
         &[
-            "list",
+            "show",
             "--config",
             "alternate/sources.json",
             "--key",
@@ -217,13 +217,13 @@ fn invalid_or_explicitly_missing_configuration_never_falls_back_to_single_source
         "invalid",
     )
     .unwrap();
-    let output = invoke(cwd, &["list", "--json"]);
+    let output = invoke(cwd, &["show", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(parse(&output)["error"]["code"], "config-error");
     fs::remove_file(cwd.join(".local/.investigation-report.local.json")).unwrap();
     for args in [
-        vec!["list", "--config", "absent", "--json"],
-        vec!["list", "--key", "related", "--json"],
+        vec!["show", "--config", "absent", "--json"],
+        vec!["show", "--key", "related", "--json"],
     ] {
         let output = invoke(cwd, &args);
         assert_eq!(output.status.code(), Some(1), "{args:?}");
@@ -231,7 +231,7 @@ fn invalid_or_explicitly_missing_configuration_never_falls_back_to_single_source
     }
     // Existing valid configuration, but a key outside its declared groups.
     fs::write(cwd.join(".local/.investigation-report.local.json"), r#"{"defaultKey":"related","sources":{"related":[{"root":"../first","investigationsDir":"research/reports"}]}}"#).unwrap();
-    let unknown = invoke(cwd, &["list", "--key", "missing", "--json"]);
+    let unknown = invoke(cwd, &["show", "--key", "missing", "--json"]);
     assert_eq!(unknown.status.code(), Some(1));
     assert_eq!(parse(&unknown)["error"]["code"], "config-error");
 }
@@ -242,7 +242,7 @@ fn absent_cwd_configuration_uses_local_single_source_without_searching_parents()
     let child = temp.path().join("first");
     source(&child, "docs/investigations", "local");
     // Parent has a valid multi-source config. Upward search would succeed with a different shape.
-    let value = successful(&invoke(&child, &["list", "--json"]));
+    let value = successful(&invoke(&child, &["show", "--json"]));
     assert_eq!(value["result"]["entries"][0]["id"], "260101-local");
     assert!(value["result"]["sources"].is_null());
 }
@@ -251,7 +251,7 @@ fn absent_cwd_configuration_uses_local_single_source_without_searching_parents()
 fn source_group_options_are_isolated_from_explicit_locations_and_other_commands() {
     let temp = setup();
     let cwd = temp.path();
-    let args = ["list", "--root", ".", "--key", "related", "--json"];
+    let args = ["show", "--root", ".", "--key", "related", "--json"];
     let output = invoke(cwd, &args);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(parse(&output)["error"]["code"], "invalid-arguments");
@@ -260,11 +260,11 @@ fn source_group_options_are_isolated_from_explicit_locations_and_other_commands(
     source(cwd, "custom/reports", "dir-only");
     for (args, id) in [
         (
-            vec!["list", "--root", "first", "--json"],
+            vec!["show", "--root", "first", "--json"],
             "260101-root-only",
         ),
         (
-            vec!["list", "--investigations-dir", "custom/reports", "--json"],
+            vec!["show", "--investigations-dir", "custom/reports", "--json"],
             "260101-dir-only",
         ),
     ] {
@@ -339,7 +339,7 @@ fn content_preview_preserves_raw_utf16_in_success_and_partial_failure() {
             )
             .unwrap();
         }
-        let output = invoke(temp.path(), &["search", "x", "--json"]);
+        let output = invoke(temp.path(), &["show", "--query", "x", "--json"]);
         assert_eq!(
             output.status.code(),
             Some(if failure { 1 } else { 0 }),

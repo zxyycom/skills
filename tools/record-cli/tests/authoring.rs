@@ -3,6 +3,22 @@ use record_cli::{
     source::{RelativePath, open_root},
     transaction::{TxStatus, run_transaction},
 };
+fn batch(binary: &str, root: &std::path::Path, action: serde_json::Value) -> std::process::Output {
+    let request = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        request.path(),
+        serde_json::json!({"operations": [action]}).to_string(),
+    )
+    .unwrap();
+    std::process::Command::new(binary)
+        .args(["batch", "--request-file"])
+        .arg(request.path())
+        .args(["--apply", "--root"])
+        .arg(root)
+        .arg("--json")
+        .output()
+        .unwrap()
+}
 fn decision() -> NewInput {
     NewInput::Decision {
         title: "Decision title".into(),
@@ -20,6 +36,8 @@ fn ready_report(id: &str, relations: &str, resources: &str) -> String {
     )
 }
 
+#[path = "authoring/batch_writes.rs"]
+mod batch_writes;
 #[path = "authoring/create.rs"]
 mod create;
 #[path = "authoring/ir_cli_contract.rs"]

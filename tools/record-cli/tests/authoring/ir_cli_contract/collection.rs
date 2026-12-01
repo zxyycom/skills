@@ -3,37 +3,25 @@ use super::*;
 #[test]
 fn investigation_cli_rejects_invalid_arguments_without_creating_collection() {
     let cases: &[&[&str]] = &[
-        &["list", "--related-to", "one", "--related-to", "two"],
+        &["show", "--related-to", "one", "--related-to", "two"],
         &[
-            "search",
+            "show",
+            "--query",
             "query",
             "--direction",
             "both",
             "--direction",
             "both",
         ],
-        &["list", "--relation-type", "补充", "--relation-type", "复查"],
-        &["list", "--direction", "sideways"],
-        &["list", "--relation-type", "unknown"],
+        &["show", "--relation-type", "补充", "--relation-type", "复查"],
+        &["show", "--direction", "sideways"],
+        &["show", "--relation-type", "unknown"],
         &["stage"],
-        &["show"],
         &["stage", "one", "--scope", "unknown"],
         &["stage", "one", "--scope", "all", "--scope", "domain"],
         &["stage", "one", "one"],
-        &["list", "--investigations-dir", "../outside"],
-        &["list", "--investigations-dir", "/absolute"],
-        &[
-            "new",
-            "one",
-            "--title",
-            "A",
-            "--title",
-            "B",
-            "--question",
-            "Question",
-            "--tag",
-            "test",
-        ],
+        &["show", "--investigations-dir", "../outside"],
+        &["show", "--investigations-dir", "/absolute"],
     ];
     for args in cases {
         let root = tempfile::tempdir().unwrap();
@@ -49,19 +37,37 @@ fn investigation_cli_rejects_invalid_arguments_without_creating_collection() {
         assert_eq!(response["error"]["code"], expected, "{args:?}");
         assert!(!root.path().join("docs").exists(), "{args:?}");
     }
+    let root = tempfile::tempdir().unwrap();
+    let request = tempfile::NamedTempFile::new().unwrap();
+    fs::write(request.path(), "operations: [{action: new, name: one, title: A, title: B, question: Question, tags: [test]}]").unwrap();
+    let output = run(
+        root.path(),
+        &[
+            "batch",
+            "--request-file",
+            request.path().to_str().unwrap(),
+            "--apply",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!root.path().join("docs").exists());
 }
 
 #[test]
 fn investigation_cli_discard_path_selector_keeps_existing_candidate() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    assert!(new(root, "target", &[]).status.success());
+    assert!(new(root, "target", None).status.success());
     let path = root.join("docs/investigations/_candidate.261106-target");
     let before = fs::read(&path).unwrap();
-    let output = run(root, &["discard", "../outside"]);
-    assert_eq!(output.status.code(), Some(1));
+    let output = batch(
+        env!("CARGO_BIN_EXE_investigation-report"),
+        root,
+        serde_json::json!({"action":"discard", "selector":"../outside"}),
+    );
+    assert_eq!(output.status.code(), Some(2));
     let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(response["error"]["code"], "selector");
+    assert_eq!(response["ok"], false);
     assert_eq!(fs::read(path).unwrap(), before);
     assert_eq!(candidate_names(root).len(), 1);
 }
@@ -106,10 +112,10 @@ fn investigation_empty_collection_requires_an_existing_empty_index() {
 fn investigation_show_candidate_distinguishes_invalid_scaffold_and_unready_content_resources() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    assert!(new(root, "example", &[]).status.success());
+    assert!(new(root, "example", None).status.success());
     let path = root.join("docs/investigations/_candidate.261106-example");
     let original = fs::read_to_string(&path).unwrap();
-    let shown = run(root, &["show-candidate", "example"]);
+    let shown = run(root, &["show", "--candidate", "example"]);
     assert!(shown.status.success());
     let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(
@@ -125,7 +131,7 @@ fn investigation_show_candidate_distinguishes_invalid_scaffold_and_unready_conte
         format!("{original}\n## 随附资源\n- [missing](./_resources/261106-example/missing.txt)\n"),
     )
     .unwrap();
-    let missing = run(root, &["show-candidate", "example"]);
+    let missing = run(root, &["show", "--candidate", "example"]);
     assert!(missing.status.success());
     let missing: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
     assert_eq!(
@@ -133,7 +139,7 @@ fn investigation_show_candidate_distinguishes_invalid_scaffold_and_unready_conte
         false
     );
     fs::write(&path, original.replace("  - \"test\"", "  - \"Bad_Tag\"")).unwrap();
-    let invalid = run(root, &["show-candidate", "example"]);
+    let invalid = run(root, &["show", "--candidate", "example"]);
     assert!(!invalid.status.success());
     let invalid: serde_json::Value = serde_json::from_slice(&invalid.stdout).unwrap();
     assert_eq!(invalid["ok"], false);

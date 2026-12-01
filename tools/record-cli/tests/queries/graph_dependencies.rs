@@ -49,19 +49,23 @@ fn queries_only_require_graph_for_relation_filter_or_trace() {
                 .unwrap()
         };
         let list = if domain == "decisions" {
-            vec!["list", "--status", "all"]
+            vec!["show", "--status", "all"]
         } else {
-            vec!["list"]
+            vec!["show"]
         };
         let metadata = if domain == "decisions" {
-            vec!["search", "Indexed", "--in", "metadata", "--status", "all"]
+            vec![
+                "show", "--query", "Indexed", "--in", "metadata", "--status", "all",
+            ]
         } else {
-            vec!["search", "Indexed", "--in", "metadata"]
+            vec!["show", "--query", "Indexed", "--in", "metadata"]
         };
         let content = if domain == "decisions" {
-            vec!["search", "Indexed", "--in", "content", "--status", "all"]
+            vec![
+                "show", "--query", "Indexed", "--in", "content", "--status", "all",
+            ]
         } else {
-            vec!["search", "Indexed", "--in", "content"]
+            vec!["show", "--query", "Indexed", "--in", "content"]
         };
         for args in [list, metadata, vec!["show", "one"], content] {
             let result = run(&args);
@@ -71,7 +75,7 @@ fn queries_only_require_graph_for_relation_filter_or_trace() {
                 String::from_utf8_lossy(&result.stdout)
             );
         }
-        for args in [vec!["list", "--related-to", "one"], vec!["trace", "one"]] {
+        for args in [vec!["show", "--related-to", "one"], vec!["trace", "one"]] {
             let result = run(&args);
             assert!(!result.status.success(), "{domain} {args:?}");
             let response: Value = serde_json::from_slice(&result.stdout).unwrap();

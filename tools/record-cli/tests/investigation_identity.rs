@@ -239,52 +239,58 @@ fn git_recorded_candidate_requires_explicit_confirmation() {
         "investigation-identity/investigations/candidate.txt",
         "investigations/_candidate.old",
     );
-    let discard = std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"))
-        .args(["discard", "261106-old", "--root"])
-        .arg(dir.path())
-        .args(["--investigations-dir", "investigations", "--json"])
-        .output()
-        .unwrap();
+    let invoke = |yaml: &str| {
+        let request = dir.path().join("request.yaml");
+        std::fs::write(&request, yaml).unwrap();
+        std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"))
+            .args(["batch", "--request-file"])
+            .arg(&request)
+            .args(["--apply", "--root"])
+            .arg(dir.path())
+            .args(["--investigations-dir", "investigations", "--json"])
+            .output()
+            .unwrap()
+    };
+    let discard = invoke("operations: [{action: discard, selector: 261106-old}]");
     assert!(!discard.status.success());
     let failure: serde_json::Value = serde_json::from_slice(&discard.stdout).unwrap();
     assert_eq!(
-        failure["result"]["requiresRecordedDeletionConfirmation"],
+        failure["result"]["operations"][0]["result"]["requiresRecordedDeletionConfirmation"],
         true
     );
-    assert_eq!(failure["result"]["committed"], false);
-    assert!(c.join("_candidate.old").exists());
-    let mut operation = op(Action::Rename {
-        target: "new".into(),
-        confirm_recorded_report: false,
-        confirm_recorded_candidate: false,
-    });
-    let out = run(dir.path(), &mut operation);
-    assert!(!out.committed);
-    assert_eq!(out.errors[0].target.as_deref(), Some("261106-old"));
-    assert!(
-        out.errors[0]
-            .recovery
-            .as_deref()
-            .unwrap()
-            .contains("--rename-recorded-candidate")
+    assert_eq!(
+        failure["result"]["operations"][0]["result"]["committed"],
+        false
     );
     assert!(c.join("_candidate.old").exists());
-    operation.action = Action::Rename {
-        target: "new".into(),
-        confirm_recorded_report: true,
-        confirm_recorded_candidate: false,
-    };
-    let wrong_confirmation = run(dir.path(), &mut operation);
-    assert!(!wrong_confirmation.committed);
-    assert!(c.join("_candidate.old").exists());
-    operation.action = Action::Rename {
-        target: "new".into(),
-        confirm_recorded_report: false,
-        confirm_recorded_candidate: true,
-    };
-    let out = run(dir.path(), &mut operation);
-    assert!(out.errors.is_empty(), "{:?}", out.errors);
-    assert!(out.committed);
+    let original = std::fs::read(c.join("_candidate.old")).unwrap();
+    let rename = "operations:\n  - action: rename\n    selector: 261106-old\n    to: new\n";
+    for confirmation in ["", "    rename_recorded_report: true\n"] {
+        let out = invoke(&format!("{rename}{confirmation}"));
+        let envelope: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(out.status.code(), Some(1), "{envelope}");
+        let row = &envelope["result"]["operations"][0];
+        assert_eq!(row["result"]["committed"], false);
+        let denial = &row["diagnostics"][0];
+        assert_eq!(denial["target"], "261106-old");
+        assert!(
+            denial["recovery"]
+                .as_str()
+                .unwrap()
+                .contains("rename_recorded_candidate: true")
+        );
+        assert_eq!(std::fs::read(c.join("_candidate.old")).unwrap(), original);
+        assert!(!c.join("_candidate.new").exists());
+    }
+    let out = invoke(&format!("{rename}    rename_recorded_candidate: true\n"));
+    let envelope: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{envelope}");
+    assert_eq!(
+        envelope["result"]["operations"][0]["result"]["committed"],
+        true
+    );
+    assert!(!c.join("_candidate.old").exists());
+    assert!(c.join("_candidate.new").exists());
 }
 #[test]
 fn legacy_candidate_same_path_identity_update_commits() {

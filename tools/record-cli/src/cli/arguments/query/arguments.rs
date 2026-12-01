@@ -1,6 +1,6 @@
 use super::*;
 
-const FLAGS: [&str; 3] = ["json", "detail", "full-time"];
+const FLAGS: [&str; 4] = ["json", "detail", "full-time", "candidate"];
 
 const LIST_OPTIONS: &[&str] = &[
     "tag",
@@ -51,7 +51,14 @@ pub(super) fn parse_arguments(
         }
         index += 1;
     }
-    validate_option_names(domain, command, &values)?;
+    if command == "show" {
+        let mut allowed = allowed_options(domain, "list");
+        allowed.extend(allowed_options(domain, "search"));
+        allowed.extend(["candidate", "query"]);
+        validate_options(command, &allowed, &values)?;
+    } else {
+        validate_mode_options(domain, command, &values)?;
+    }
     Ok(ParsedArguments { values, positional })
 }
 
@@ -121,12 +128,19 @@ fn allowed_options(domain: Domain, command: &str) -> Vec<&'static str> {
     allowed
 }
 
-fn validate_option_names(
+pub(super) fn validate_mode_options(
     domain: Domain,
     command: &str,
     values: &HashMap<String, Vec<String>>,
 ) -> Result<(), ArgumentError> {
-    let allowed = allowed_options(domain, command);
+    validate_options(command, &allowed_options(domain, command), values)
+}
+
+fn validate_options(
+    command: &str,
+    allowed: &[&str],
+    values: &HashMap<String, Vec<String>>,
+) -> Result<(), ArgumentError> {
     for (key, entries) in values {
         if !allowed.contains(&key.as_str()) {
             return Err(ArgumentError(format!("{command} does not accept --{key}")));

@@ -232,7 +232,7 @@ pub fn normalize_relations(
         let summary = match &relation.summary {
             Some(value) => {
                 let trimmed = value.js_trim();
-                if trimmed.contains(['\r', '\n']) || trimmed.chars().count() > 40 {
+                if !crate::domains::valid_relation_summary_text(trimmed) {
                     return Err(NormalizeError::InvalidSummary(relation.target.clone()));
                 }
                 if trimmed.is_empty() {

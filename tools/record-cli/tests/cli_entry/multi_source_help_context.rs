@@ -46,10 +46,10 @@ fn help_forms_describe_selected_sources_without_reading_indexes() {
 #[test]
 fn write_help_matches_single_source_requirements_and_workspace_default() {
     let temp = setup();
-    let multiple = help_text(temp.path(), &["help", "new", "--key", "related"]);
+    let multiple = help_text(temp.path(), &["help", "batch", "--key", "related"]);
     assert!(multiple.contains("Source diagnostic: write requires exactly one source"));
     assert!(!multiple.contains("Selected:"));
-    let workspace = help_text(temp.path(), &["help", "new"]);
+    let workspace = help_text(temp.path(), &["help", "batch"]);
     assert!(workspace.contains("Selected: workspace"));
     assert!(!workspace.contains("Selected: related"));
     fs::write(
@@ -61,14 +61,14 @@ fn write_help_matches_single_source_requirements_and_workspace_default() {
         .to_string(),
     )
     .unwrap();
-    for args in [vec!["help", "new"], vec!["new", "--help"]] {
+    for args in [vec!["help", "batch"], vec!["batch", "--help"]] {
         let configured = help_text(temp.path(), &args);
         assert!(configured.contains("Key: one (single, default write)"));
         assert!(configured.contains("Selected: one"));
         assert!(configured.contains("research/reports"));
         assert!(!configured.contains("Selected: workspace"));
     }
-    let explicit = help_text(temp.path(), &["help", "new", "--root", "."]);
+    let explicit = help_text(temp.path(), &["help", "batch", "--root", "."]);
     assert!(explicit.contains("Selected: explicit location"));
     assert!(!explicit.contains("Selected: one"));
 }
@@ -76,7 +76,7 @@ fn write_help_matches_single_source_requirements_and_workspace_default() {
 #[test]
 fn help_respects_explicit_location_and_configuration() {
     let temp = setup();
-    let text = help_text(temp.path(), &["help", "list", "--root", "first"]);
+    let text = help_text(temp.path(), &["help", "show", "--root", "first"]);
     assert!(text.contains("Selected: explicit location"));
     assert!(!text.contains("Selected: related"));
     fs::write(temp.path().join("alternate.json"), json!({"defaultKey":"other","sources":{"other":{"root":"second","investigationsDir":"notes/reports"}}}).to_string()).unwrap();

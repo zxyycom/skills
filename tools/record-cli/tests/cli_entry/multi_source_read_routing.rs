@@ -89,7 +89,7 @@ fn candidate_sources() -> tempfile::TempDir {
 #[test]
 fn grouped_candidates_returns_each_sources_candidates() {
     let temp = candidate_sources();
-    let value = successful(&invoke(temp.path(), &["candidates", "--json"]));
+    let value = successful(&invoke(temp.path(), &["show", "--candidate", "--json"]));
     let sources = value["result"]["sources"].as_array().unwrap();
     assert_eq!(sources.len(), 2);
     for (i, marker) in ["first candidate", "second candidate"].iter().enumerate() {
@@ -106,7 +106,7 @@ fn grouped_show_candidate_reads_same_id_independently() {
     let temp = candidate_sources();
     let value = successful(&invoke(
         temp.path(),
-        &["show-candidate", "260101-draft", "--json"],
+        &["show", "--candidate", "260101-draft", "--json"],
     ));
     let sources = value["result"]["sources"].as_array().unwrap();
     assert_eq!(sources.len(), 2);
@@ -168,4 +168,42 @@ fn grouped_check_reports_current_sources_and_preserves_partial_failure() {
     );
     assert_eq!(sources[1]["ok"], true);
     assert_eq!(sources[1]["result"]["indexState"], "current");
+}
+
+#[test]
+fn show_candidate_and_formal_with_same_name_use_separate_namespaces() {
+    let temp = tempfile::tempdir().unwrap();
+    source(temp.path(), "docs/investigations", "a");
+    let dir = temp.path().join("docs/investigations");
+    fs::write(dir.join("_candidate.260102-a"), "---\ntitle: \"Candidate title\"\nid: \"260102-a\"\nformedAt: \"2026-01-02T00:00:00Z\"\nquestion: \"Question\"\ntags:\n  - \"test\"\nrelations: []\n---\n\n## 形成时背景\n背景\n\n## 调查目的\n目的\n\n## 调查范围与依据\n范围\n\n## 调查结果与边界\n结果\n").unwrap();
+    for (args, expected) in [
+        (vec!["show", "a", "--json"], "needle in body"),
+        (
+            vec!["show", "--candidate", "a", "--json"],
+            "Candidate title",
+        ),
+    ] {
+        let result = invoke(temp.path(), &args);
+        let value = successful(&result);
+        assert_eq!(value["command"], "show");
+        assert!(
+            result
+                .stdout
+                .windows(expected.len())
+                .any(|w| w == expected.as_bytes()),
+            "{value}"
+        );
+    }
+    for (args, expected) in [
+        (vec!["show", "a"], "needle in body"),
+        (vec!["show", "--candidate", "a"], "Candidate title"),
+    ] {
+        let result = invoke(temp.path(), &args);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(String::from_utf8_lossy(&result.stdout).contains(expected));
+    }
 }

@@ -202,7 +202,7 @@ fn decision_list_uses_published_title_until_explicit_full_sync() {
     let old_index = index::parse_index(&before, &Definition).unwrap();
     let old_state = old_index.index().entries["261106-original"].clone();
     let list = || {
-        let output = cli(dir.path(), &["list"]);
+        let output = cli(dir.path(), &["show"]);
         assert!(
             output.status.success(),
             "{}",

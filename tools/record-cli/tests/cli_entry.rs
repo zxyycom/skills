@@ -16,19 +16,19 @@ fn non_unicode_arguments_use_structured_usage_error_when_json_is_requested() {
     };
     let cases = [
         (
-            vec!["list".into(), "--json".into(), invalid.clone()],
-            "list",
+            vec!["show".into(), "--json".into(), invalid.clone()],
+            "show",
         ),
         (
             vec![
                 "--root".into(),
                 invalid.clone(),
-                "list".into(),
+                "show".into(),
                 "--json".into(),
             ],
-            "list",
+            "show",
         ),
-        (vec![inline_root, "list".into(), "--json".into()], "list"),
+        (vec![inline_root, "show".into(), "--json".into()], "show"),
         (vec![invalid, "--json".into()], ""),
     ];
     for binary in [
@@ -61,7 +61,7 @@ fn invalid_query_and_mutation_arguments_use_single_json_object_and_usage_exit() 
         env!("CARGO_BIN_EXE_decision-records"),
         env!("CARGO_BIN_EXE_investigation-report"),
     ] {
-        for command in ["list", "new"] {
+        for command in ["show", "batch"] {
             let output = Command::new(binary)
                 .args([command, "--json", "--definitely-unknown"])
                 .output()
@@ -102,35 +102,22 @@ fn missing_command_is_usage_error_and_explicit_help_needs_no_workspace() {
 }
 
 #[test]
-fn decision_new_and_search_help_expose_supported_contract() {
+fn decision_show_and_batch_help_expose_supported_contract() {
     let binary = env!("CARGO_BIN_EXE_decision-records");
-    let help = |topic: &str| {
-        let result = Command::new(binary).args(["help", topic]).output().unwrap();
-        assert!(result.status.success());
-        String::from_utf8(result.stdout).unwrap()
-    };
     let top = Command::new(binary).arg("--help").output().unwrap();
-    assert!(top.status.success());
     let top = String::from_utf8(top.stdout).unwrap();
-    for command in ["evolve", "new", "show-candidate"] {
+    for command in ["show", "batch"] {
         assert!(top.contains(command));
     }
-    assert!(!top.contains("split"));
-    let evolve = help("evolve");
-    for option in ["--successor", "--clear-relations"] {
-        assert!(evolve.contains(option));
+    for command in ["evolve", "new", "show-candidate", "search", "list"] {
+        assert!(!top.contains(command));
     }
-    let new = help("new");
-    for term in [
-        "--relation",
-        "--relation-summary",
-        "scaffold",
-        "body",
-        "publication",
-    ] {
-        assert!(new.contains(term), "missing {term}: {new}");
-    }
-    let search = help("search");
+    let show = Command::new(binary)
+        .args(["help", "show"])
+        .output()
+        .unwrap();
+    assert!(show.status.success());
+    let show = String::from_utf8(show.stdout).unwrap();
     for term in [
         "content|metadata",
         "all|any|phrase",
@@ -139,21 +126,26 @@ fn decision_new_and_search_help_expose_supported_contract() {
         "--tag",
         "--related-to",
         "--direction",
+        "For lists and searches, supplying --direction requires --related-to SELECTOR.",
         "--relation-type",
-    ] {
-        assert!(search.contains(term), "missing {term}: {search}");
-    }
-    let list = help("list");
-    for term in [
         "--created-from",
         "--created-to",
-        "--status",
-        "--alignment",
         "--limit",
         "--offset",
         "--detail",
+        "--candidate",
+        "coverage",
     ] {
-        assert!(list.contains(term), "missing {term}: {list}");
+        assert!(show.contains(term), "missing {term}: {show}");
+    }
+    let batch = Command::new(binary)
+        .args(["help", "batch"])
+        .output()
+        .unwrap();
+    assert!(batch.status.success());
+    let batch = String::from_utf8(batch.stdout).unwrap();
+    for term in ["operations:", "--apply", "--preflight"] {
+        assert!(batch.contains(term));
     }
 }
 
@@ -172,18 +164,6 @@ fn mutation_help_matches_each_domain_and_parser() {
             investigation,
             "publish",
             "SELECTOR... [--preflight]",
-            "--alignment",
-        ),
-        (
-            decision,
-            "discard",
-            "SELECTOR [--delete-recorded]",
-            "--delete-owned-resources",
-        ),
-        (
-            investigation,
-            "discard",
-            "[--delete-owned-resources]",
             "--alignment",
         ),
     ] {
@@ -215,16 +195,6 @@ fn mutation_help_matches_each_domain_and_parser() {
             vec!["publish", "one", "--alignment", "aligned"],
             false,
         ),
-        (
-            decision,
-            vec!["discard", "one", "--delete-owned-resources"],
-            false,
-        ),
-        (
-            investigation,
-            vec!["discard", "one", "--delete-owned-resources"],
-            true,
-        ),
     ] {
         let output = Command::new(binary)
             .args(args)
@@ -246,28 +216,29 @@ fn mutation_help_matches_each_domain_and_parser() {
 }
 
 #[test]
-fn decision_cli_evolve_requires_successor_even_with_discard() {
+fn decision_batch_evolve_requires_valid_successors() {
     let root = tempfile::tempdir().unwrap();
-    for args in [
-        vec!["evolve"],
-        vec!["evolve", "--discard", "candidate"],
-        vec!["evolve", "--delete-recorded", "--successor", "aligned=one"],
-        vec![
-            "evolve",
-            "--successor",
-            "aligned=one",
-            "--successor",
-            "unaligned=one",
-        ],
+    for body in [
+        "operations:\n  - action: evolve\n",
+        "operations:\n  - action: evolve\n    discard: candidate\n",
+        "operations:\n  - action: evolve\n    delete_recorded: true\n    successors: [{selector: one, alignment: aligned}]\n",
+        "operations:\n  - action: evolve\n    successors: [{selector: one, alignment: aligned}, {selector: one, alignment: unaligned}]\n",
     ] {
-        let result = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
-            .args(args)
+        let request = root.path().join("request.yaml");
+        std::fs::write(&request, body).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_decision-records"))
+            .arg("batch")
+            .arg("--request-file")
+            .arg(&request)
             .args(["--json", "--root", root.path().to_str().unwrap()])
             .output()
             .unwrap();
-        assert_eq!(result.status.code(), Some(2));
-        let response: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-        assert_eq!(response["error"]["code"], "invalid-arguments");
+        assert_eq!(
+            result.status.code(),
+            Some(2),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
         assert!(!root.path().join("docs").exists());
     }
 }
@@ -276,17 +247,18 @@ fn decision_cli_evolve_requires_successor_even_with_discard() {
 fn decision_query_rejects_invalid_tag_and_duplicate_relation_filters() {
     let root = tempfile::tempdir().unwrap();
     let cases: &[&[&str]] = &[
-        &["list", "--tag", "Bad_Tag"],
-        &["list", "--related-to", "a", "--related-to", "b"],
+        &["show", "--tag", "Bad_Tag"],
+        &["show", "--related-to", "a", "--related-to", "b"],
         &[
-            "search",
+            "show",
+            "--query",
             "term",
             "--direction",
             "both",
             "--direction",
             "both",
         ],
-        &["list", "--relation-type", "修订", "--relation-type", "替代"],
+        &["show", "--relation-type", "修订", "--relation-type", "替代"],
     ];
     for args in cases {
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))

@@ -9,11 +9,11 @@ fn query_accepts_inline_values_but_not_values_for_flags() {
     let args = |values: &[&str]| values.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
     let parsed = parse_query(
         Domain::Decision,
-        &args(&["list", "--root=/tmp", "--limit=3"]),
+        &args(&["show", "--root=/tmp", "--limit=3"]),
     )
     .unwrap();
     assert_eq!(parsed.root, "/tmp");
-    assert!(parse_query(Domain::Decision, &args(&["list", "--json=true"])).is_err());
+    assert!(parse_query(Domain::Decision, &args(&["show", "--json=true"])).is_err());
 }
 #[test]
 fn transaction_failure_keeps_unknown_paths_and_withholds_review() {

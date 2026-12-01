@@ -1,7 +1,7 @@
 ---
 title: 以闭合策略演进决策生命周期
 id: 261004-evolve-decision-lifecycle-through-closed-strategies
-status: active
+status: archived
 alignment: aligned
 createdAt: 2026-10-04T15:22:42Z
 purpose: 让决策复合演进通过完整后继集合共同维护关系、生命周期与索引，并保留可证明的恢复边界。

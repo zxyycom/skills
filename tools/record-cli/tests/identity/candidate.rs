@@ -84,7 +84,7 @@ fn decision_recorded_candidate_rename_requires_confirmation() {
             .recovery
             .as_deref()
             .unwrap()
-            .contains("--rename-recorded-decision")
+            .contains("rename_recorded_decision: true")
     );
     assert_eq!(std::fs::read(base.join("draft.md")).unwrap(), candidate);
     op.action = Action::Rename {

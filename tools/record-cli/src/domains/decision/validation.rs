@@ -33,11 +33,12 @@ fn valid_lifecycle(state: &DecisionState) -> bool {
         && valid_timestamp(&state.created_at)
 }
 
+pub(crate) fn valid_projection_text(value: &str) -> bool {
+    let length = value.js_trim().chars().count();
+    (4..=100).contains(&length) && !value.contains(['\r', '\n'])
+}
+
 fn valid_projection(state: &DecisionState) -> bool {
-    let valid_text = |value: &str| {
-        let length = value.js_trim().chars().count();
-        (4..=100).contains(&length) && !value.contains(['\r', '\n'])
-    };
     [
         &state.title,
         &state.purpose,
@@ -45,7 +46,7 @@ fn valid_projection(state: &DecisionState) -> bool {
         &state.decision,
     ]
     .into_iter()
-    .all(|value| valid_text(value))
+    .all(|value| valid_projection_text(value))
         && !state.tags.is_empty()
         && state.tags.iter().all(|tag| is_kebab(tag))
         && sorted(&state.tags)

@@ -27,7 +27,7 @@ fn investigation_list_and_search_filter_directions_before_paging_and_keep_eviden
         serde_json::from_slice::<Value>(&result.stdout).unwrap()["result"].clone()
     };
     for (direction, id) in [("predecessors", "260101-a"), ("successors", "260301-c")] {
-        let result = run(&["list", "--related-to", "b", "--direction", direction]);
+        let result = run(&["show", "--related-to", "b", "--direction", direction]);
         assert_eq!(result["total"], 1);
         assert_eq!(result["entries"][0]["id"], id);
         assert_eq!(
@@ -39,7 +39,7 @@ fn investigation_list_and_search_filter_directions_before_paging_and_keep_eviden
         );
     }
     let page = run(&[
-        "list",
+        "show",
         "--related-to",
         "b",
         "--direction",
@@ -53,7 +53,8 @@ fn investigation_list_and_search_filter_directions_before_paging_and_keep_eviden
     assert_eq!(page["entries"].as_array().unwrap().len(), 1);
     assert_eq!(page["facets"]["recordCount"], 3);
     let search = run(&[
-        "search",
+        "show",
+        "--query",
         "Shared",
         "--in",
         "metadata",

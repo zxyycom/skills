@@ -1,0 +1,8 @@
+operations:
+  - action: new
+    name: retain-raw-samples
+    title: 保留调查原始样本
+    purpose: 让复核者能定位原始输入
+    background: 汇总表无法还原每项原始观察
+    decision: 保留原件并在报告中标明版本
+    tags: [evidence]

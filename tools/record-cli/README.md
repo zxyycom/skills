@@ -9,7 +9,7 @@
 ```sh
 cargo +1.98.1 build --manifest-path tools/record-cli/Cargo.toml --locked --release --bins
 cargo +1.98.1 run --manifest-path tools/record-cli/Cargo.toml --locked --bin decision-records -- --help
-cargo +1.98.1 run --manifest-path tools/record-cli/Cargo.toml --locked --bin investigation-report -- help list
+cargo +1.98.1 run --manifest-path tools/record-cli/Cargo.toml --locked --bin investigation-report -- help show
 cargo +1.98.1 run --manifest-path tools/record-cli/Cargo.toml --locked --bin resource-records -- --help
 bun run test:record-rust
 bun run smoke:record-rust

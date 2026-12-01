@@ -1,7 +1,7 @@
 ### Case DECISION-LIFECYCLE-ALIGNMENT-RECOVERY-001: 对齐前必须显式恢复缺失索引
 
 Tests:
-- `test:b1a0a31edf7eb178425bbc9ffa798f92c8d188bfa69e02fb5cde2d99b2155b45`
+- `test:1ebf5b4c16c8f571699c666c89cdfbbb1cb4f1d5d996316e669093704a3b575b`
 
 Tags:
 - `decision-records`
@@ -10,4 +10,4 @@ Contract:
 - mark-aligned 依赖可信发布索引，缺失时不隐式重建。
 
 Proves:
-- 真实 CLI 在缺索引时拒绝且不写来源；显式 sync-index 后 mark-aligned 成功，索引为 aligned。
+- 真实短 mark-aligned 与 YAML action 在缺索引时都拒绝且不写来源；分别显式 sync-index 后，两入口给出相同的领域结果，正文及 aligned 索引逐字节一致。

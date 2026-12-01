@@ -5,7 +5,7 @@ description: >-
   以一份可独立复核的报告保存一轮形成时的背景、依据、结果和边界，
   并用稳定 Investigation ID、tags 和直接前序关系维护分类与认识演进。
 metadata:
-  version: "129"
+  version: "130"
 ---
 
 # Investigation Report
@@ -26,7 +26,7 @@ metadata:
 | --- | --- |
 | 查找、阅读或内容审阅 | 按下方查询表选择入口；使用查询前读 [CLI 查询与结果解释](references/cli-operations.md#查询与结果解释)，以实际来源和覆盖解释结果。 |
 | 创建、编辑或结构审阅 | 先读固定契约的[身份与集合](references/investigation-report-contract.md#身份与集合)、[报告边界与有效演进](references/investigation-report-contract.md#报告边界与有效演进)、[报告正文与候选准备](references/investigation-report-contract.md#报告正文与候选准备)。涉及关系或资源时，再读该契约对应章节。 |
-| 创建候选、发布、同步、调整关系、删除、更正身份或暂存 | 先读 [CLI 操作前提](references/cli-operations.md#操作前提)，再读所选操作章节及其链接的领域规则；命令参数用 `help <command>` 获取。 |
+| 创建候选、发布、同步、调整关系、删除、更正身份或暂存 | 先读 [CLI 操作前提](references/cli-operations.md#操作前提)，再读所选操作章节及其链接的领域规则；独立命令参数用 `help <command>` 获取；使用 `batch` 时按[请求字段与示例](references/batch-requests.md)准备 YAML。 |
 | 配置来源、组合 key 或理解帮助中的来源定位 | 读[来源配置与帮助](references/source-selection.md)，执行前按 [CLI 定位与选择](references/cli-operations.md#定位与选择)确认读写目标。 |
 | 首次候选集合、工具或索引异常、写入中断 | 按[维护恢复](references/maintenance-recovery.md)的实际状态分流，只处理诊断声明的范围。 |
 | 修改 CLI 或测试实现 | 从源码项目的维护入口读取实现与验证约束，再读取所改公开行为对应的契约；这些实现材料不是普通记录维护的前置。 |
@@ -36,13 +36,13 @@ metadata:
 | 已知信息或阅读目的 | 查询入口 |
 | --- | --- |
 | 准确 Investigation ID 或唯一 name | `show <selector>` |
-| tags、形成时间或直接关系 | `list` |
-| 主题、概念、原因或正文措辞 | `search <text>` |
+| tags、形成时间或直接关系 | `show`（列表模式） |
+| 主题、概念、原因或正文措辞 | `show --query <text>` |
 | 多个仓库或目录中的报告 | 按 [CLI 定位与选择](references/cli-operations.md#定位与选择)选择 key，逐源执行相应只读命令。 |
 | 认识演进 | `trace <selector>` |
-| 尚未建立的候选 | `candidates` → `show-candidate <selector>` |
+| 尚未建立的候选 | `show --candidate` → `show --candidate <selector>` |
 
-查询后使用返回的完整 ID 继续操作；多来源结果同时保留所属来源，按[逐源结果与回读](references/cli-operations.md#逐源结果与回读)继续读取或选择写入目标。正式查询与候选查询分别进行；`list`、`trace` 和 metadata 搜索反映发布快照，需要当前正文用 `show`，当前文本发现用默认 content 搜索。
+查询后使用返回的完整 ID 继续操作；多来源结果同时保留所属来源，按[逐源结果与回读](references/cli-operations.md#逐源结果与回读)继续读取或选择写入目标。正式查询与候选查询分别进行；`show`（列表模式）、`trace` 和 metadata 搜索反映发布快照，需要当前正文用 `show <selector>`，搜索当前文本用 `show --query <text>` 的默认 content 模式。
 
 ## 工作流程
 
@@ -67,7 +67,7 @@ metadata:
 - 新问题或新条件下的认识需要独立保留和复核时，新建完整报告；关系可以为空。
 - 既有格式、链接或记录错误原地修正。分篇依据是独立轮次的保留价值，而非编辑或提交次数。
 
-需要新建时，按 [候选创建与发布](references/cli-operations.md#候选创建与发布)用 `new` 创建 candidate，随后继续完善该候选。
+需要新建时，按 [候选创建与发布](references/cli-operations.md#候选创建与发布)用 `batch` 的 `new` action 创建 candidate，随后继续完善该候选。
 
 ### 3. 形成可独立复核的认识
 
@@ -113,7 +113,7 @@ tags 表达有正文依据的可检索主题。无真实直接前序时使用空
 
 agent 在当前授权范围内，自行审查证据、报告边界、资源与关系。关键事实或取舍无法确定且影响结果、超出委托范围或明确要求人工确认时再询问；删除等高风险操作须有覆盖精确目标与影响的授权。
 
-1. 用 `show-candidate` 核对结构、正文与资源 readiness，再独立完成语义审查和 publish 授权判断。
+1. 用 `show --candidate <selector>` 核对结构、正文与资源 readiness，再独立完成语义审查和 publish 授权判断。
 2. 按[候选创建与发布](references/cli-operations.md#候选创建与发布)执行；需要写前审阅预计影响时单独预检。正式编辑、关系维护、身份更正或删除按对应契约执行。
 3. 已知合法正式来源手改先 `sync-index`。普通维护（含删除、身份更正）按发布索引、所选及实际改写来源和最终组合图交付；未选正文或候选引用不作当前性证明。任务要求当前全集健康时，在维护批次验收运行全量 `check`。索引异常与恢复按[维护恢复](references/maintenance-recovery.md)处理；只读审阅保持集合状态不变。
 4. 任务要求 Git 待提交快照时，再按[暂存操作](references/cli-operations.md#待提交快照)执行 `stage`。commit 与 push 分别服从当前授权。

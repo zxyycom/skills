@@ -22,22 +22,49 @@ fn sparse_reallocation_publishes_distinct_successors_and_archives_both_predecess
     )
     .unwrap();
     let before = fs::read(collection.join("decision-index.json")).unwrap();
-    let mut op = operation("next-a");
-    op.publish_only = false;
-    assert!(preflight(&root, &mut op).is_err());
+    let run = |successors: &str, mode: &str| {
+        let request = dir.path().join("evolve.yaml");
+        fs::write(
+            &request,
+            format!("operations: [{{action: evolve, successors: [{successors}]}}]"),
+        )
+        .unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
+            .args(["--root"])
+            .arg(dir.path())
+            .args(["--decisions-dir", "decisions", "batch", "--request-file"])
+            .arg(&request)
+            .args([mode, "--json"])
+            .output()
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.code().unwrap(), value)
+    };
+    let (code, rejected) = run("{selector: next-a, alignment: unaligned}", "--preflight");
+    assert_eq!(code, 1, "{rejected}");
+    assert_eq!(rejected["result"]["operations"][0]["status"], "failed");
     assert_eq!(
         fs::read(collection.join("decision-index.json")).unwrap(),
         before
     );
     assert!(collection.join("old-a.md").exists());
     assert!(collection.join("old-b.md").exists());
-    op.successors.push(Successor {
-        selector: "next-b".into(),
-        alignment: Alignment::Aligned,
-    });
-    let result = run_transaction(&root, &mut op);
-    assert_eq!(result.status, TxStatus::Ok, "{:?}", result.errors);
-    assert!(result.committed);
+
+    let (code, evolved) = run(
+        "{selector: next-a, alignment: unaligned}, {selector: next-b, alignment: aligned}",
+        "--apply",
+    );
+    assert_eq!(code, 0, "{evolved}");
+    let result = &evolved["result"]["operations"][0]["result"];
+    assert_eq!(result["committed"], true);
+    assert_eq!(
+        result["establishedIds"],
+        serde_json::json!(["261106-next-a", "261106-next-b"])
+    );
+    assert_eq!(
+        result["archivedIds"],
+        serde_json::json!(["261105-old-a", "261105-old-b"])
+    );
     let index = fs::read(collection.join("decision-index.json")).unwrap();
     let parsed =
         record_cli::index::parse_index(&index, &record_cli::domains::decision::Definition).unwrap();

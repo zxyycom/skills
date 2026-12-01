@@ -99,23 +99,23 @@
       "260911-block-code-quality-metric-findings": "sha256:ab1bfd6fe1e0ec0e434341f490352afbd3f2b9cca6d6bd14cf30e99510d2e208",
       "260912-isolate-release-version-control-resource-boundary": "sha256:d0b1c3ab246caf6c5e955a1be034596feb1111ff3772a2a95c4f4d223b883c6d",
       "260912-separate-relation-summary-consumption-by-reading-task": "sha256:841ca324bee4dbceb4aa5f373a6d0101758bcd79a9e21607bf5065e695fcad79",
-      "260912-support-per-successor-complete-relation-replacements": "sha256:9f9070118c7255359e629a86ce2b305ff13f19d120207182a50b18147ea59811",
+      "260912-support-per-successor-complete-relation-replacements": "sha256:577ac2b1780aff6a291bf5a05b1fbfe382cb37cc2a86d4e74cfeb2c10d3848a8",
       "260919-require-gate-environment-check-prerequisite": "sha256:81fe963133b35ef8885e481e6b2615c9ff86a124ed04c92af1d7d967d2d43197",
       "260920-finalize-change-plans-by-deletion": "sha256:10cf6690d9ae70af12a38dc54996b809086e14a58c7311812c93d0715c87ba7e",
       "260922-front-load-record-context-recovery": "sha256:457ea886d899da2a9d80e4118b33afc814f5ce3951b0f64f168a96d2ec244785",
       "260922-unify-cli-workspace-location-and-help": "sha256:5a823ce3607c76af0f0bb9b735fba8e04d2a517e245c9e8e69dcf67f4a498a01",
       "260922-unify-formal-relation-maintenance-actions": "sha256:3e8ff44f1f1029cc3bb9bc7ffe5357b4e16ce7cfa7f76d420f7191719d11b395",
-      "260922-unify-record-candidate-lifecycle-actions": "sha256:70033f215c7b8e1633d7c4ed8d3a71f898c477cc3e936de29ad21661498611af",
+      "260922-unify-record-candidate-lifecycle-actions": "sha256:7e5ef04ff12673443e6dcfc1be933d6a2cb6d03a6ed57d5c3dee60d8576088dd",
       "260922-unify-record-pending-snapshot-scopes": "sha256:c9e5d72611641cea0a255fd4041f4bc6379624a154ecb1af2fe05d7249d8d87e",
       "261003-lightweight-judgment-durable-calls": "sha256:be254f6a1a0680dd997fa20469d3247e2e76d54187db0bfecdd68f185980f99a",
       "261003-lightweight-judgment-explicit-invocation": "sha256:42fe1dc47c8c6a6a5ae0809304ad5964767fa088b4a127fa89d50ad59f756b2b",
       "261003-separate-record-search-coverage-from-preview-budgets": "sha256:f7048ca3558873cd53d239ec810e7a0a2221e00f928422ca29a2c2d215540b6d",
       "261004-anchor-investigation-resources-to-explicit-report-ids": "sha256:a9d439a77fc5cf5919195e580faddf9b27d4a4801852514138e48dfd34e2042a",
-      "261004-evolve-decision-lifecycle-through-closed-strategies": "sha256:35945dd42c3847e733728bbf480d343c300e92c2a82e9b58b486b2ca8252260e",
+      "261004-evolve-decision-lifecycle-through-closed-strategies": "sha256:91f9c0dd3cfd3e962ced1d8bc3c736e1857720427d30f42fe9e56158b61bc456",
       "261004-exclude-historical-investigation-bytes-from-link-gate": "sha256:dbad1c240d0c22cbe31785024c5fd43d9e937f085090175e2a110c33b9ed7e71",
       "261004-lightweight-judgment-readonly-statistics": "sha256:70b3a59e8a5d60960d6a2ba96892ab220a7c7b6eb53d3cffe1d7f63156ab3316",
-      "261004-maintain-formal-record-relations-with-shared-input-contract": "sha256:012c634bb2c0870e64d5e1685671c4ab5eec70dc98d69f461ed744862e776a4b",
-      "261004-project-record-discovery-semantics-into-cli-help": "sha256:32d2e0d77dee41fdb2c36dc1a197d873ce1ee7e8a5dfcfe8a64d00da0e6bb26d",
+      "261004-maintain-formal-record-relations-with-shared-input-contract": "sha256:c3ce3468958cebee5614a27080bcc7c15ca518dd02acbecc6213e7d4500c3a21",
+      "261004-project-record-discovery-semantics-into-cli-help": "sha256:a6d4ac99d3725d56e99a3ed02706ce925af3f1ee917934e548b3d80d2d022205",
       "261004-recover-record-context-before-new-work": "sha256:435e069278dd7ef9d8027ef6948979663bd22f72207d6fb777337b470f2ef861",
       "261004-require-one-canonical-change-metadata-model": "sha256:8b323acb814148b44a43577839937b78f1eb22a9a5cc4aa62f2fa4b4335df2ab",
       "261004-route-current-results-to-the-minimal-durable-carrier": "sha256:a7a86d70d38638b16bf25e205e5666747e06f797e35635f6fe5af2a3321c7888",
@@ -186,6 +186,12 @@
       "261127-embed-review-checks-in-ai-ready-stages": "sha256:dc9e360f2c5f05b5f900bc88a3d3d15aeb9300fd70540586c4f5d8eb43fe368d",
       "261127-prefer-portable-markdown-unless-html-required": "sha256:118708b5c8fbd8c479990fe481b11cdd634c88b45ba2b7eb99c8244ce01ade79",
       "261201-eagle-one-way-index-replacement": "sha256:e84a00e89a0ef0ff8f0fda62cb5fcfcdc72d976de4a59737beb64f65ce4edb43",
+      "261201-evolve-decision-lifecycle-with-structured-actions": "sha256:dc6afc7b52536a0eb7883a792f4c44eb14791ff259f2283c395374a1b3b0d7b3",
+      "261201-maintain-formal-relations-with-structured-actions": "sha256:ece03be8c33d9343d805f5358a96a60c79cd80e86b2f1e4c102f0ed9ca3fefb0",
+      "261201-maintain-per-successor-complete-relations": "sha256:20156d1a3943f5b9aae8c7589454cd2f6f2254eb8d57400527a337ad8d2ebcca",
+      "261201-project-record-discovery-semantics-through-show-help": "sha256:24ad1e62d9d5aea81056181d4d6967b10a564a1ac2b117027af76cb0b92fa536",
+      "261201-separate-candidate-scaffold-and-body-readiness": "sha256:21fc97b7c94a62683de1592a1f00016ff02f813dde0b1bfdba71c08a059cf8ef",
+      "261201-unify-record-candidate-lifecycle-through-actions": "sha256:a793f8ecb8ff4b7136dd30a04b6b4a68a0bec0155411ae35a24671da355d7153",
       "activate-release-gate-checks-by-tag": "sha256:c149011e8923bd0524897d264597087f1ea7448ce39d2eeca47fb9b6d37ef5be",
       "aggregate-parent-task-completion": "sha256:f7e64043c31dcdc9d9b45166238e5295b1f04fa3b33dd74ee10bc918268275f9",
       "align-agent-lifecycle-with-task-slices": "sha256:4f902de0d52961fa76c9ba013d54186ad600e819d6ee93d215f3a41417e9cbc9",
@@ -352,7 +358,7 @@
       "select-task-graph-project-roots": "sha256:b2a206064f9b1e3ca381b2a1cc60fac2809a372d8f83558552c7ceed991147ca",
       "separate-activation-effect-from-head-pending": "sha256:916f5740245191ede7fa7bde07e0aee71f1b2b6339725d1f936e4e0122b004f4",
       "separate-agent-contract-from-tool-protocol": "sha256:9e32a861bd18b4df10e509750296021829e28e5042071b3ce83657ea1549b8b3",
-      "separate-candidate-scaffold-from-body-readiness": "sha256:e82efcd4524a017f9868ecb7e558c77bf3637bdd51921da27534d872c8fd8476",
+      "separate-candidate-scaffold-from-body-readiness": "sha256:6b63fe3cf0bc2af241a28ff1008e8a7608b33af948cb05c06154832a69d415cb",
       "separate-candidates-from-established-decisions": "sha256:4962cbc252cba5db58b73bce5c5c74eaa91a00b4d13cab6be4c1ffe8cfcb4082",
       "separate-delivery-and-auxiliary-write-ownership": "sha256:bb5a50cf408dc0ff1c32c948c7392bc577a3f229b5f25a75eb3baa80ccc08ecd",
       "separate-design-discovery-from-lifecycle-maintenance": "sha256:b5aabcdb60ebd06fd8180dca2c4bd0120c803f16fcc01ad96ae6a23b1be612e8",
@@ -430,7 +436,7 @@
       "use-stable-decision-id-for-relations-and-lifecycle": "sha256:f8202c078c4b72ba1e80d62ecc186352256501330e01c86f971b1c689b4f4dc0",
       "use-stable-decision-ids-tags-and-location-index": "sha256:f0b0bbf685e5971a93de6f97d4eb8c052a71c6349c0c490f59ac9f84c3c9b8c8",
       "use-stable-id-keyed-index-identity": "sha256:ed393f17e73cbd0124662c25492af187cfd12db3f844153a4b5b2e3a76bf1f5a",
-      "use-strategy-driven-closed-decision-relation-evolution": "sha256:1c062fb6e684bb4150ab3f9171f216fd2784367319f87623a6d2e12382ffbffa",
+      "use-strategy-driven-closed-decision-relation-evolution": "sha256:30a86a39535aae141d21667109425f276f6a980aac9a98c056dc0d097910cef0",
       "use-topic-filtered-decision-queries": "sha256:8d9e8e60389b36ea496955ac64a9d7bff08152904bda6fadeaba1961e918b12e",
       "use-typed-collection-metadata": "sha256:1cb7146b408ec2e3a72de591c8ff70759797cac582b78ee465b699c0e4327707",
       "use-versioned-overlay-skill-updates": "sha256:2cd199f238ac5138dfcc6c3c4f1071a31aad8f4bb0777b3227cbf1c4b9b57db9",
@@ -2378,9 +2384,9 @@
     },
     "260912-support-per-successor-complete-relation-replacements": {
       "name": "support-per-successor-complete-relation-replacements",
-      "sourcePath": "support-per-successor-complete-relation-replacements.md",
+      "sourcePath": "archive/support-per-successor-complete-relation-replacements.md",
       "title": "按后继分别完整替换决策关系",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-09-12T08:47:39Z",
       "purpose": "让闭合多后继事务能够表达各成员不同的完整最终关系。",
@@ -2509,9 +2515,9 @@
     },
     "260922-unify-record-candidate-lifecycle-actions": {
       "name": "unify-record-candidate-lifecycle-actions",
-      "sourcePath": "260922-unify-record-candidate-lifecycle-actions.md",
+      "sourcePath": "archive/260922-unify-record-candidate-lifecycle-actions.md",
       "title": "为记录维护统一公共候选生命周期动作",
-      "status": "active",
+      "status": "archived",
       "alignment": "unaligned",
       "createdAt": "2026-09-22T14:05:18Z",
       "purpose": "让 Decision Records 与 Investigation Report 用同一动作词汇表达候选创建、审核、建立和删除。",
@@ -2625,9 +2631,9 @@
     },
     "261004-evolve-decision-lifecycle-through-closed-strategies": {
       "name": "evolve-decision-lifecycle-through-closed-strategies",
-      "sourcePath": "evolve-decision-lifecycle-through-closed-strategies.md",
+      "sourcePath": "archive/evolve-decision-lifecycle-through-closed-strategies.md",
       "title": "以闭合策略演进决策生命周期",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-10-04T15:22:42Z",
       "purpose": "让决策复合演进通过完整后继集合共同维护关系、生命周期与索引，并保留可证明的恢复边界。",
@@ -2692,9 +2698,9 @@
     },
     "261004-maintain-formal-record-relations-with-shared-input-contract": {
       "name": "maintain-formal-record-relations-with-shared-input-contract",
-      "sourcePath": "maintain-formal-record-relations-with-shared-input-contract.md",
+      "sourcePath": "archive/maintain-formal-record-relations-with-shared-input-contract.md",
       "title": "以共同输入契约原地维护正式记录关系",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-10-04T15:22:42Z",
       "purpose": "让两域正式关系修正采用同一完整替换协议，并与生命周期事务明确分工。",
@@ -2722,9 +2728,9 @@
     },
     "261004-project-record-discovery-semantics-into-cli-help": {
       "name": "project-record-discovery-semantics-into-cli-help",
-      "sourcePath": "project-record-discovery-semantics-into-cli-help.md",
+      "sourcePath": "archive/project-record-discovery-semantics-into-cli-help.md",
       "title": "将记录发现语义投影到命令级帮助",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-10-04T15:22:39Z",
       "purpose": "让 list 与 search 的运行时帮助自足说明普通发现的结果边界与后续读取方式。",
@@ -4240,6 +4246,147 @@
         "resource-records"
       ],
       "relations": []
+    },
+    "261201-evolve-decision-lifecycle-with-structured-actions": {
+      "name": "evolve-decision-lifecycle-with-structured-actions",
+      "sourcePath": "261201-evolve-decision-lifecycle-with-structured-actions.md",
+      "title": "以结构化动作执行闭合决策演进",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-01T15:22:41Z",
+      "purpose": "以完整后继集合共同维护决策关系生命周期与索引",
+      "background": "结构化后继替代命令行分组，多文件顺序写入须如实报告恢复边界",
+      "decision": "evolve action 负责复合生命周期事务并验证最终关系闭合",
+      "tags": [
+        "decision-records",
+        "record-relations",
+        "responsibility-boundaries"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261004-evolve-decision-lifecycle-through-closed-strategies",
+          "summary": "保留闭合责任并更新结构化输入和失败边界"
+        }
+      ]
+    },
+    "261201-maintain-formal-relations-with-structured-actions": {
+      "name": "maintain-formal-relations-with-structured-actions",
+      "sourcePath": "261201-maintain-formal-relations-with-structured-actions.md",
+      "title": "以结构化动作维护正式记录关系",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-01T14:51:38Z",
+      "purpose": "让两域正式关系修正保留完整替换和共同事务",
+      "background": "来源及关系用结构化字段对应，避免命令行分组歧义",
+      "decision": "set-relations action 按来源完整替换并核对 before 与 after，各域保持图与生命周期约束",
+      "tags": [
+        "common-denominator-design",
+        "decision-records",
+        "investigation-report",
+        "record-relations",
+        "shared-protocols"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261004-maintain-formal-record-relations-with-shared-input-contract",
+          "summary": "结构化 action 承接完整替换及事务"
+        }
+      ]
+    },
+    "261201-maintain-per-successor-complete-relations": {
+      "name": "maintain-per-successor-complete-relations",
+      "sourcePath": "261201-maintain-per-successor-complete-relations.md",
+      "title": "按后继独立声明完整关系",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-01T15:24:00Z",
+      "purpose": "在闭合多后继事务中为每个成员表达完整最终关系",
+      "background": "统一覆盖难以表达不同后继的关系和摘要，结构化输入允许逐项核对",
+      "decision": "各后继分别保留原关系或提供完整替换，事务统一验证闭合",
+      "tags": [
+        "decision-records",
+        "record-relations"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "260912-support-per-successor-complete-relation-replacements",
+          "summary": "用逐后继结构化输入替代旧统一覆盖"
+        }
+      ]
+    },
+    "261201-project-record-discovery-semantics-through-show-help": {
+      "name": "project-record-discovery-semantics-through-show-help",
+      "sourcePath": "261201-project-record-discovery-semantics-through-show-help.md",
+      "title": "将记录发现语义投影到 show 帮助",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-01T14:51:37Z",
+      "purpose": "让统一查询入口帮助解释来源、覆盖与后续读取",
+      "background": "查询模式统一后，调用者仍须区分结果来源和候选边界",
+      "decision": "两域 help show 投影查询模式及示例，完整契约仍由领域拥有",
+      "tags": [
+        "cli-help",
+        "decision-records",
+        "investigation-report",
+        "responsibility-boundaries"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261004-project-record-discovery-semantics-into-cli-help",
+          "summary": "统一入口保留发现语义投影"
+        }
+      ]
+    },
+    "261201-separate-candidate-scaffold-and-body-readiness": {
+      "name": "separate-candidate-scaffold-and-body-readiness",
+      "sourcePath": "261201-separate-candidate-scaffold-and-body-readiness.md",
+      "title": "将候选脚手架与正文就绪分开判断",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-01T15:22:41Z",
+      "purpose": "让决策候选先稳定创建并继续编辑",
+      "background": "候选创建与正文完成和语义审核是独立阶段",
+      "decision": "分别报告结构与正文就绪，不覆盖创建并如实报告失败",
+      "tags": [
+        "decision-records",
+        "validation-boundaries"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "separate-candidate-scaffold-from-body-readiness",
+          "summary": "保留就绪边界并更新写入和预演方式"
+        }
+      ]
+    },
+    "261201-unify-record-candidate-lifecycle-through-actions": {
+      "name": "unify-record-candidate-lifecycle-through-actions",
+      "sourcePath": "261201-unify-record-candidate-lifecycle-through-actions.md",
+      "title": "以共同动作维护记录候选生命周期",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-01T15:22:41Z",
+      "purpose": "两域用共同动作表达候选创建审核建立和删除",
+      "background": "结构化写入和统一查询取代旧命令形态但生命周期门禁仍需共同表达",
+      "decision": "两域以结构化动作和统一查询承接候选生命周期及领域确认",
+      "tags": [
+        "common-denominator-design",
+        "decision-records",
+        "naming",
+        "project-tooling",
+        "record-lifecycle"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "260922-unify-record-candidate-lifecycle-actions",
+          "summary": "更新输入入口并保留候选生命周期边界"
+        }
+      ]
     },
     "activate-release-gate-checks-by-tag": {
       "name": "activate-release-gate-checks-by-tag",
@@ -7758,9 +7905,9 @@
     },
     "separate-candidate-scaffold-from-body-readiness": {
       "name": "separate-candidate-scaffold-from-body-readiness",
-      "sourcePath": "separate-candidate-scaffold-from-body-readiness.md",
+      "sourcePath": "archive/separate-candidate-scaffold-from-body-readiness.md",
       "title": "将候选脚手架与正文 readiness 分离",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-09-02T06:13:35Z",
       "purpose": "让长期决策候选能够先稳定创建并继续编辑。",

@@ -10,4 +10,4 @@ Contract:
 - publish 建立候选并赋予创建身份，正式记录不能重复发布。
 
 Proves:
-- 真实 CLI 发布 ready 候选后索引包含该 ID、aligned 和 UTC createdAt；重复发布失败且正文、索引字节不变。
+- 真实短 publish 与对应 YAML 发布 ready 候选均建立该 ID、aligned 和 UTC createdAt；重复发布失败且正文、索引字节不变。

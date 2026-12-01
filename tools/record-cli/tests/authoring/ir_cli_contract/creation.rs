@@ -4,20 +4,26 @@ use super::*;
 fn investigation_cli_new_duplicate_id_preserves_candidate_and_reports_readiness() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    let first = new(root, "example", &[]);
+    let first = new(root, "example", None);
     assert!(
         first.status.success(),
         "{}",
         String::from_utf8_lossy(&first.stdout)
     );
     let result: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
-    assert_eq!(result["result"]["created"], true);
-    assert_eq!(result["result"]["readiness"]["scaffoldValid"], true);
-    assert_eq!(result["result"]["readiness"]["bodyReady"], false);
+    assert_eq!(result["result"]["operations"][0]["result"]["created"], true);
+    assert_eq!(
+        result["result"]["operations"][0]["result"]["readiness"]["scaffoldValid"],
+        true
+    );
+    assert_eq!(
+        result["result"]["operations"][0]["result"]["readiness"]["bodyReady"],
+        false
+    );
     let candidate = root.join("docs/investigations/_candidate.261106-example");
     let original = fs::read(&candidate).unwrap();
     let names = candidate_names(root);
-    let second = new(root, "example", &[]);
+    let second = new(root, "example", None);
     assert!(!second.status.success());
     let result: serde_json::Value = serde_json::from_slice(&second.stdout).unwrap();
     assert_eq!(result["ok"], false);
@@ -29,7 +35,7 @@ fn investigation_cli_new_duplicate_id_preserves_candidate_and_reports_readiness(
 fn investigation_cli_new_summary_resolves_target_and_preserves_equals() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    let target = new(root, "target", &[]);
+    let target = new(root, "target", None);
     assert!(
         target.status.success(),
         "{}",
@@ -38,12 +44,9 @@ fn investigation_cli_new_summary_resolves_target_and_preserves_equals() {
     let source = new(
         root,
         "source",
-        &[
-            "--relation",
-            "补充=target",
-            "--relation-summary",
-            "261106-target=first=second",
-        ],
+        Some(
+            serde_json::json!([{ "type":"补充", "target":"261106-target", "summary":"first=second" }]),
+        ),
     );
     assert!(
         source.status.success(),
@@ -58,10 +61,10 @@ fn investigation_cli_new_summary_resolves_target_and_preserves_equals() {
 }
 
 #[test]
-fn investigation_cli_new_rejects_unbound_summary_without_writes() {
+fn investigation_cli_new_rejects_missing_relation_target_without_writes() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    let target = new(root, "target", &[]);
+    let target = new(root, "target", None);
     assert!(target.status.success());
     let path = root.join("docs/investigations/_candidate.261106-target");
     let before = fs::read(&path).unwrap();
@@ -69,7 +72,7 @@ fn investigation_cli_new_rejects_unbound_summary_without_writes() {
     let rejected = new(
         root,
         "unbound",
-        &["--relation-summary", "261106-target=summary"],
+        Some(serde_json::json!([{ "type":"补充", "target":"missing", "summary":"summary" }])),
     );
     assert!(!rejected.status.success());
     let result: serde_json::Value = serde_json::from_slice(&rejected.stdout).unwrap();
@@ -84,23 +87,20 @@ fn investigation_cli_new_rejects_unbound_summary_without_writes() {
 }
 
 #[test]
-fn investigation_cli_summary_aliases_resolve_independently_and_trim_before_validation() {
+fn investigation_cli_edge_summaries_trim_before_validation() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    assert!(new(root, "target", &[]).status.success());
+    assert!(new(root, "target", None).status.success());
     for (name, summary, expected) in [
-        ("blank", "target=\n ", None),
-        ("trimmed", "target=\n  reason  \n", Some("reason")),
+        ("blank", "\n ", None),
+        ("trimmed", "\n  reason  \n", Some("reason")),
     ] {
         let result = new(
             root,
             name,
-            &[
-                "--relation",
-                "补充=261106-target",
-                "--relation-summary",
-                summary,
-            ],
+            Some(
+                serde_json::json!([{ "type":"补充", "target":"261106-target", "summary":summary }]),
+            ),
         );
         assert!(
             result.status.success(),
@@ -111,28 +111,27 @@ fn investigation_cli_summary_aliases_resolve_independently_and_trim_before_valid
             fs::read_to_string(root.join(format!("docs/investigations/_candidate.261106-{name}")))
                 .unwrap();
         if let Some(value) = expected {
-            let yaml = text.split("---").nth(1).unwrap();
-            let parsed = yaml_rust2::YamlLoader::load_from_str(yaml).unwrap();
+            let parsed =
+                yaml_rust2::YamlLoader::load_from_str(text.split("---").nth(1).unwrap()).unwrap();
             assert_eq!(parsed[0]["relations"][0]["summary"].as_str(), Some(value));
         } else {
             assert!(!text.contains("summary:"));
         }
     }
-    for (name, summary) in [
-        ("bad-date", "261105-target=reason"),
-        ("multiline", "target=one\ntwo"),
+    for (name, target, summary) in [
+        ("missing", "absent", "reason"),
+        ("multiline", "261106-target", "one\ntwo"),
     ] {
         let result = new(
             root,
             name,
-            &[
-                "--relation",
-                "补充=261106-target",
-                "--relation-summary",
-                summary,
-            ],
+            Some(serde_json::json!([{ "type":"补充", "target":target, "summary":summary }])),
         );
-        assert!(!result.status.success());
+        assert!(
+            !result.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&result.stdout)
+        );
         assert!(
             !root
                 .join(format!("docs/investigations/_candidate.261106-{name}"))
@@ -145,18 +144,10 @@ fn investigation_cli_summary_aliases_resolve_independently_and_trim_before_valid
 fn investigation_cli_new_defaults_formed_at_to_current_utc_and_uses_its_date() {
     let fixture = tempfile::tempdir().unwrap();
     let before = time::OffsetDateTime::now_utc().unix_timestamp();
-    let output = run(
+    let output = batch(
+        env!("CARGO_BIN_EXE_investigation-report"),
         fixture.path(),
-        &[
-            "new",
-            "current",
-            "--title",
-            "Title",
-            "--question",
-            "Question",
-            "--tag",
-            "test",
-        ],
+        serde_json::json!({"action":"new", "name":"current", "title":"Title", "question":"Question", "tags":["test"]}),
     );
     let after = time::OffsetDateTime::now_utc().unix_timestamp();
     assert!(
@@ -165,7 +156,9 @@ fn investigation_cli_new_defaults_formed_at_to_current_utc_and_uses_its_date() {
         String::from_utf8_lossy(&output.stdout)
     );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let id = value["result"]["id"].as_str().unwrap();
+    let id = value["result"]["operations"][0]["result"]["id"]
+        .as_str()
+        .unwrap();
     let file = fixture
         .path()
         .join("docs/investigations")

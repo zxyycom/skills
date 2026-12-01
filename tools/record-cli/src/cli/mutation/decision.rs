@@ -6,6 +6,18 @@ mod services;
 pub(super) fn run(context: MutationContext<'_>, operation: DecisionCommand) -> i32 {
     match operation {
         DecisionCommand::Stage { selectors, scope } => services::stage(context, selectors, scope),
+        DecisionCommand::SyncIndex {
+            selectors,
+            preflight,
+        } => services::sync_index(context, selectors, preflight),
+        intent @ (DecisionCommand::Archive { .. } | DecisionCommand::MarkAligned { .. }) => {
+            lifecycle::run(context, intent)
+        }
+        other => author(&context, other).emit(context.command, context.json),
+    }
+}
+pub(super) fn author(context: &MutationContext<'_>, operation: DecisionCommand) -> Reply {
+    match operation {
         DecisionCommand::New {
             selector,
             title,
@@ -25,24 +37,23 @@ pub(super) fn run(context: MutationContext<'_>, operation: DecisionCommand) -> i
                 relations,
                 preflight_alignment,
             };
-            author_new(context, selector, input, preflight_alignment)
+            authoring::new(context, selector, input, preflight_alignment)
         }
-        DecisionCommand::SyncIndex {
-            selectors,
-            preflight,
-        } => services::sync_index(context, selectors, preflight),
         operation @ (DecisionCommand::Publish { .. } | DecisionCommand::Evolve { .. }) => {
             services::evolution(context, operation)
         }
+        DecisionCommand::SetRelations { groups, preflight } => {
+            authoring::decision_relations(context, groups, preflight)
+        }
         intent @ (DecisionCommand::Rename { .. } | DecisionCommand::Discard { .. }) => {
-            services::identity(context, intent)
+            authoring::decision_identity(context, intent)
         }
         intent @ (DecisionCommand::Reactivate { .. }
         | DecisionCommand::Archive { .. }
-        | DecisionCommand::MarkAligned { .. }) => lifecycle::run(context, intent),
-        DecisionCommand::SetRelations { groups, preflight } => {
-            services::set_relations(context, groups, preflight)
-        }
-        _ => unsupported_mutation(context),
+        | DecisionCommand::MarkAligned { .. }) => lifecycle::author(context, intent),
+        _ => Reply::error(
+            context.command,
+            crate::transaction::TxError::new("not-implemented", "unsupported authoring operation"),
+        ),
     }
 }

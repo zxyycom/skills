@@ -31,7 +31,7 @@ pub(super) fn discard_failure(
         E::ResourceDeletionNotConfirmed => (
             "discard",
             format!("{id} owns {resource_count} resource(s); deletion is not confirmed"),
-            "Inspect the owned resources and retry with --delete-owned-resources only after confirming their deletion.",
+            "Inspect the owned resources before setting delete_owned_resources: true in the discard action.",
         ),
         E::RecordedDeletionNotConfirmed => (
             if domain == Domain::Investigation {
@@ -40,7 +40,7 @@ pub(super) fn discard_failure(
                 "discard"
             },
             format!("{id} is recorded in Git history; deletion is not confirmed"),
-            "Review the recorded identity and retry with --delete-recorded only after confirming its deletion.",
+            "Review the recorded identity and confirm its deletion before setting delete_recorded: true in the discard action.",
         ),
         E::ReferencedBy(source) => (
             "discard",
@@ -79,13 +79,13 @@ pub(super) fn rename_failure(
         E::RecordedConfirmationRequired => {
             let recovery = match (domain, candidate) {
                 (Domain::Decision, _) => {
-                    "Review the recorded identity and retry with --rename-recorded-decision only after confirmation."
+                    "Review and confirm the recorded identity change before setting rename_recorded_decision: true in the rename action."
                 }
                 (Domain::Investigation, true) => {
-                    "Review the recorded candidate and retry with --rename-recorded-candidate only after confirmation."
+                    "Review and confirm the recorded candidate identity change before setting rename_recorded_candidate: true in the rename action."
                 }
                 (Domain::Investigation, false) => {
-                    "Review the recorded report and retry with --rename-recorded-report only after confirmation."
+                    "Review and confirm the recorded report identity change before setting rename_recorded_report: true in the rename action."
                 }
             };
             (

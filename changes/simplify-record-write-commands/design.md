@@ -62,7 +62,7 @@ investigation-report --key team batch --request-file publish.yaml --apply --json
 
 - **直接替换**：本次调整的是两个 skill 的业务子命令，不是项目级维护命令。`list`、`search`、`candidates`、`show-candidate` 统一由 `show` 承担；仅作 YAML action 的写入也一并移除同名子命令，不保留兼容别名。
 - **查询输出**：`show --json` 的 `command` 为 `"show"`，按调用时选择的模式解读 `result`。保留的独立命令沿用现有[机器协议](../../tools/record-cli/protocol.md)、退出码及副作用。
-- **承接现行决策**：按 [Decision Records](../../skills/decision-records/SKILL.md) 的演进流程处理两条写明旧入口的决策：`261004-project-record-discovery-semantics-into-cli-help` 的来源、覆盖和示例转由 `help show` 承载；`261004-maintain-formal-record-relations-with-shared-input-contract` 的多来源单事务及 before/after 核对转由 `set-relations` action 承载。[复合生命周期](../../docs/decisions/evolve-decision-lifecycle-through-closed-strategies.md)仍由一个 `evolve` 事务负责。
+- **承接现行决策**：按 [Decision Records](../../skills/decision-records/SKILL.md) 的演进流程处理与新接口冲突的现行判断。发现帮助转由 `help show` 承载；正式关系完整替换及 before/after 核对转由 `set-relations` action 承载。复合生命周期仍由一个 `evolve` 事务负责，每个后继分别声明是否覆盖关系。候选创建、审核、发布与专用确认的分工不变，更新指向旧写法的现行操作说明；只有整条方向落实才标记对齐。
 - **列表展示的交界**：本 Change 沿用列表展示，不调整标签预算。`reduce-record-reading-noise` 若先落地，保留其普通输出与完整 JSON 的区别；若后落地，其列表入口应为 `show`，不扩到搜索或详情。
 
 ## Risks / Trade-offs

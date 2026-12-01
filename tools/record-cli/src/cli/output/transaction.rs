@@ -53,21 +53,6 @@ pub(in crate::cli) fn output_transaction_warnings<T>(
     }
     1
 }
-pub(in crate::cli) fn print_transaction_failure<T>(
-    command: &str,
-    json: bool,
-    result: &crate::transaction::TransactionOutcome<T>,
-    body: serde_json::Value,
-) -> i32 {
-    let failure = transaction_failure_envelope(command, result, body);
-    if json {
-        println!("{failure}");
-    } else {
-        eprintln!("{failure}");
-    }
-    1
-}
-
 pub(in crate::cli) fn transaction_failure_envelope<T>(
     command: &str,
     result: &crate::transaction::TransactionOutcome<T>,

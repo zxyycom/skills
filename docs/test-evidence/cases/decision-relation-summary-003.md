@@ -9,8 +9,8 @@ Tags:
 - `decision-records`
 
 Contract:
-- `new --relation-summary <target-selector=summary>` uses the same ID-first target resolution as `--relation`, then writes only the trimmed summary on that relation.
+- 决策 new action 在每个 relations 边直接提供 target 与可选 summary；持久化只写清理后的合法摘要。
 
 Proves:
-- 真实 Decision CLI `new` 通过关系参数写入 trim 后摘要；原生 Decision 关系事务验证 name 与完整 ID 可指向同一 target、不同 ID 被拒绝。
-- 共用的 new 关系参数解析与转换路径由真实 Investigation CLI 验证：name 与完整 ID 指向同一目标，摘要保留第一个等号后的文本。此为共享层与 Decision 接线的组合证据，不声称逐字验证 Decision 输出的完整关系字段顺序。
+- 真实决策 batch 分别处理全空白、边缘空白、内部换行和长度边界；独立领域事务核对 name、完整 ID 与歧义目标的解析。
+- 真实调查 batch 证明逐边摘要中的等号保持，不被误拆成第二个 selector。此节点不约束 YAML 输出字段顺序。

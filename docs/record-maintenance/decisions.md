@@ -7,7 +7,7 @@
 ## 1. 恢复采用与当前依据
 
 1. 按公共流程确定检查范围；需要当前全集基线时运行 `bun run decision-records -- check`，局部任务读取所选来源与依赖。已知合法正式编辑先同步。
-2. 读取所选完整记录，分别保留目的、背景、采用方向、status、alignment 和直接前序。列表默认 active，检查历史时显式选择 archived。
+2. 读取所选完整记录，分别保留目的、背景、采用方向、status、alignment 和直接前序。`bun run decision-records -- show` 默认列出 active；用 `show --status archived` 选择历史，用 `show <selector>` 取得正文。
 3. active 决策取得当前规范、实现或执行证据；aligned 看完整已对齐方向的具体偏离，unaligned 分别检查未来方向仍适用的依据、完整方向是否已经实现。archived 按采用历史解释，不承担当前实现对齐检查。
 4. 候选对取显式关系、普通记录引用、共同 owner 及共同约束对象／行为检索命中的并集；同领域且至少一端为所选记录，按无序对去重。题库 `preparation.pairContext` 固定恢复共同适用条件；检索词、命中与截断写入 discoveryEvidence。
 5. 增量审阅补入直接邻居、完整拆分／归并／重划事件及受当前 owner 变化影响的决策。候选覆盖和事实缺口单列。
@@ -45,9 +45,9 @@
 | 同一记录含可分别修订、归档或对齐的方向 | 提议自包含后继及逐项承接方案；不可独立演进的局部落地仍作为整条判断处理 |
 | 共同适用的约束冲突 | 明确冲突条款和需要决定的取舍；双方各有独有价值时分别保留，冲突不等于冗余 |
 | 重复判断 | 核对独立采用历史与回放价值，再决定原地收敛、归并或获准删除 |
-| 关系遗漏、误述或事件承接不全 | 为每个 source 列完整最终关系；只改关系用 set-relations，生命周期联动按 evolve |
+| 关系遗漏、误述或事件承接不全 | 为每个 source 列完整最终关系；只改关系用 `batch` 的 `set-relations` action，生命周期联动用同一入口的 `evolve` action；字段见[决策请求](../../skills/decision-records/references/batch-requests.md) |
 | aligned 与当前事实偏离 | 报告一致性问题并保留已核对的对齐历史；区分文书误述、实现问题和新未来方向 |
-| unaligned 的完整方向已实现 | 完整核对后用 mark-aligned；实施差异本身不是未来方向的记录错误 |
+| unaligned 的完整方向已实现 | 完整核对后用 `mark-aligned`；实施差异本身不是未来方向的记录错误 |
 | 标签缺依据或同义重复 | 纠正既有值或拒绝新增；保留至少一个有效标签。新增须同时有主题依据和检索收益 |
 
 动作 kind 为 `edit_tags`、`edit_text`，或领域的 `publish`、`evolve`、`set-relations`、`mark-aligned`、`archive`、`reactivate`、`rename`、`discard`。实际创建、演进、状态变更与删除按领域门槛及本轮授权执行；同一字段或事件的发现合成一个 action。

@@ -8,7 +8,6 @@ use super::{
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Read,
     path::{Path, PathBuf},
 };
 mod args;
@@ -121,18 +120,7 @@ fn run_batch(a: &Args) -> Result<Output, String> {
 }
 
 fn read_request(a: &Args, file: &Path) -> Result<batch::Request, String> {
-    storage::require_regular_file(file)?;
-    let path_error = |e| format!("{}: {e}", file.display());
-    let mut bytes = Vec::new();
-    fs::File::open(file)
-        .map_err(path_error)?
-        .take(batch::MAX_REQUEST_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(path_error)?;
-    if bytes.len() > batch::MAX_REQUEST_BYTES {
-        return Err(batch::REQUEST_TOO_LARGE.into());
-    }
-    let text = String::from_utf8(bytes).map_err(|_| "batch request must be valid UTF-8")?;
+    let text = crate::request_yaml::read(file).map_err(|error| error.to_string())?;
     let request = batch::Request::parse(&text)?;
     if a.library_id
         .as_deref()

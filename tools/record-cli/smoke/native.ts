@@ -97,6 +97,25 @@ try {
         : /Usage:/
     );
   }
+  for (const name of ["decision-records", "investigation-report"]) {
+    const examples = path.resolve(
+      directory,
+      "../../../skills",
+      name,
+      "examples"
+    );
+    const requests = fs
+      .readdirSync(examples, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.ya?ml$/u.test(entry.name));
+    assert.ok(requests.length > 0, `No shipped request examples for ${name}`);
+    for (const { name: requestName } of requests) {
+      const request = path.join(examples, requestName);
+      const before = fs.readdirSync(root);
+      const result = cli(name, ["batch", "--request-file", request]);
+      assert.equal(result.status, "static-passed", request);
+      assert.deepEqual(fs.readdirSync(root), before, request);
+    }
+  }
   // Exercise the shipped batch entry without a library or write authorization.
   const request = path.join(root, "edit.yaml");
   fs.writeFileSync(
@@ -115,20 +134,28 @@ try {
   cli("resource-records", ["maintenance", "check-index"]);
   cli("resource-records", ["show"]);
   cli("resource-records", ["show", "missing"], 1);
-  const created = cli("decision-records", [
-    "new",
-    "sample",
-    "--title",
-    "Sample",
-    "--purpose",
-    "Purpose",
-    "--background",
-    "Background",
-    "--decision",
-    "Decision",
-    "--tag",
-    "test"
+  fs.writeFileSync(
+    request,
+    `operations:
+  - action: new
+    name: sample
+    title: Sample
+    purpose: Purpose
+    background: Background
+    decision: Decision
+    tags: [test]
+`
+  );
+  const decisionBatch = cli("decision-records", [
+    "batch",
+    "--request-file",
+    request,
+    "--apply"
   ]);
+  assert.equal(decisionBatch.status, "applied");
+  assert.ok(Array.isArray(decisionBatch.operations));
+  const created = decisionBatch.operations[0].result;
+  assertObject(created, "Invalid decision creation result");
   assert.ok("created" in created && "sourcePath" in created);
   assert.equal(created.created, true);
   assert.ok(typeof created.sourcePath === "string");
@@ -139,7 +166,7 @@ try {
     ),
     /Sample/
   );
-  const candidate = cli("decision-records", ["show-candidate", "sample"]);
+  const candidate = cli("decision-records", ["show", "--candidate", "sample"]);
   assertObject(candidate.record, "Invalid candidate record");
   assert.ok(
     "decisionId" in candidate.record && "projection" in candidate.record
@@ -152,18 +179,27 @@ try {
   assert.equal(candidate.record.projection.title, "Sample");
   cli("decision-records", ["show", "missing"], 1);
 
-  const report = cli("investigation-report", [
-    "new",
-    "old",
-    "--title",
-    "Title",
-    "--question",
-    "Question",
-    "--tag",
-    "test",
-    "--formed-at",
-    "2026-11-06T00:00:00Z"
+  fs.writeFileSync(
+    request,
+    `operations:
+  - action: new
+    name: old
+    title: Title
+    question: Question
+    tags: [test]
+    formed_at: "2026-11-06T00:00:00Z"
+`
+  );
+  const reportBatch = cli("investigation-report", [
+    "batch",
+    "--request-file",
+    request,
+    "--apply"
   ]);
+  assert.equal(reportBatch.status, "applied");
+  assert.ok(Array.isArray(reportBatch.operations));
+  const report = reportBatch.operations[0].result;
+  assertObject(report, "Invalid investigation creation result");
   assert.ok("id" in report);
   assert.equal(report.id, "261106-old");
   const resources = path.join(root, "docs/investigations/_resources");
@@ -172,7 +208,24 @@ try {
     path.join(resources, "261106-old/file.txt"),
     "private resource\n"
   );
-  const renamed = cli("investigation-report", ["rename", "old", "new"]);
+  fs.writeFileSync(
+    request,
+    `operations:
+  - action: rename
+    selector: old
+    to: new
+`
+  );
+  const renameBatch = cli("investigation-report", [
+    "batch",
+    "--request-file",
+    request,
+    "--apply"
+  ]);
+  assert.equal(renameBatch.status, "applied");
+  assert.ok(Array.isArray(renameBatch.operations));
+  const renamed = renameBatch.operations[0].result;
+  assertObject(renamed, "Invalid investigation rename result");
   assert.ok("committed" in renamed && "resourceOwnerMoved" in renamed);
   assert.equal(renamed.committed, true);
   assert.equal(renamed.resourceOwnerMoved, true);

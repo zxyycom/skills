@@ -1,13 +1,13 @@
-### Case INVESTIGATION-RELATION-TRANSACTION-PARSE-001: 关系参数拒绝缺失 source 与清空冲突
+### Case INVESTIGATION-RELATION-TRANSACTION-PARSE-001: 调查关系替换拒绝省略来源的 relations
 
 Tests:
-- `test:84fb4c401eda13363c61976627f7e8d5fad9e98a4cca1bb1aa28b118baabc22a`
+- `test:ed550800195ab513425394ec298940cce32c7887539e8ea418d36af005a3e843`
 
 Tags:
 - `investigation-report`
 
 Contract:
-- set-relations 解析须拒绝不完整或冲突的来源组。
+- set-relations 每个来源必须显式给出 relations，省略不等同于清空。
 
 Proves:
-- 调查领域解析拒绝 relation 出现在 source 之前，亦拒绝同组 clear-relations 与 relation 混用。
+- 在有效 new 后放仅有 selector 的 set-relations，真实调查 batch --apply 以参数错误拒绝整个请求，未创建前项领域目录。

@@ -1,4 +1,4 @@
-use super::*;
+use super::{mutation::Reply, *};
 
 fn is_investigation_source(
     path: &crate::source::RelativePath,
@@ -77,28 +77,24 @@ fn project_planned_identity(
     planned
 }
 
-pub(super) fn output_investigation_identity(
-    context: ExecutionContext<'_>,
+pub(super) fn investigation_identity_reply(
+    command: &str,
+    root: &crate::source::Root,
     operation: crate::mutations::identity::investigation::InvestigationIdentityOperation,
     preflight: bool,
-) -> i32 {
+) -> Reply {
     if preflight {
-        investigation_identity_preflight(context, operation)
+        investigation_identity_preflight(command, root, operation)
     } else {
-        investigation_identity_commit(context, operation)
+        investigation_identity_commit(command, root, operation)
     }
 }
 
 fn investigation_identity_preflight(
-    context: ExecutionContext<'_>,
+    command: &str,
+    root: &crate::source::Root,
     mut operation: crate::mutations::identity::investigation::InvestigationIdentityOperation,
-) -> i32 {
-    let ExecutionContext {
-        command,
-        json,
-        root,
-        ..
-    } = context;
+) -> Reply {
     let preflight = true;
     let index_path = operation.index_path.clone();
     let index_display = index_path.as_path().to_string_lossy().replace('\\', "/");
@@ -130,30 +126,17 @@ fn investigation_identity_preflight(
             }
             body["plannedSourcePaths"] = serde_json::json!(paths);
             body["plannedIndexChange"] = index_change.into();
-            emit_success(command, json, false, &body, &[])
+            Reply::Done(body, vec![])
         }
-        Err(error) => {
-            let confirmation = error.code == "recorded-deletion-confirmation-required";
-            let mut error = transaction_error(error);
-            if confirmation {
-                error = error
-                    .with_partial(&serde_json::json!({"requiresRecordedDeletionConfirmation":true}))
-                    .expect("confirmation result serializes");
-            }
-            print_error(command, json, error, 1)
-        }
+        Err(error) => Reply::error(command, error),
     }
 }
 
 fn investigation_identity_commit(
-    context: ExecutionContext<'_>,
+    command: &str,
+    root: &crate::source::Root,
     mut operation: crate::mutations::identity::investigation::InvestigationIdentityOperation,
-) -> i32 {
-    let ExecutionContext {
-        command,
-        json,
-        root,
-    } = context;
+) -> Reply {
     let preflight = false;
     let index_path = operation.index_path.clone();
     let collection = operation.collection.as_path().to_path_buf();
@@ -165,7 +148,7 @@ fn investigation_identity_commit(
     let (verified, mut body) =
         identity_transaction_body(&mut result, &index_path, is_source, project);
     if verified {
-        emit_success(command, json, false, &body, &[])
+        Reply::Done(body, vec![])
     } else {
         if result
             .errors
@@ -177,7 +160,7 @@ fn investigation_identity_commit(
         if let Some(plan) = result.planned_value.take() {
             body["plannedIdentity"] = project_planned_identity(plan);
         }
-        print_transaction_failure(command, json, &result, body)
+        Reply::Failed(transaction_failure_envelope(command, &result, body))
     }
 }
 

@@ -1,7 +1,7 @@
 ---
 title: 将候选脚手架与正文 readiness 分离
 id: separate-candidate-scaffold-from-body-readiness
-status: active
+status: archived
 alignment: aligned
 createdAt: 2026-09-02T06:13:35Z
 purpose: 让长期决策候选能够先稳定创建并继续编辑。

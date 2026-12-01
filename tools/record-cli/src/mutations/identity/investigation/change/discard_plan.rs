@@ -77,7 +77,7 @@ impl Change<'_, '_> {
                     "{} owns an empty resource directory; deletion is not confirmed",
                     self.id
                 ),
-                "Inspect the owned directory and retry with --delete-owned-resources only after confirming its deletion.",
+                "Inspect the owned directory and confirm its deletion before setting delete_owned_resources: true in the discard action.",
             ));
         }
         Ok(())

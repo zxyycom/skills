@@ -11,8 +11,6 @@ Tests:
 - `test:b2ebc9fc2ef4fa777f53ae6d7308f93a2b09f1ebfc082ed42d7f3b06374c9ecb`
 - `test:bbbef6bec221c129065217e6601a26d96036fadc60e22c685e8ae6c4796d4e9f`
 - `test:bfeb56dfc2efab1323f5d832e4d5c213155437c4bdfd7b2334f716c55a48e279`
-- `test:f5678f166a7dbad92d37941dcb0ce40bd086be36c4348b3c515f04a2cce8a9f0`
-- `test:f76751eaf56a4efd684bde32fd4361f1ff9b01077b87c2c5474a8c99576cf355`
 - `test:f8264139cd816e115baaf81969b5f1e6098c8a23af887c6c0057554b428f4799`
 - `test:f92111b2396839c984f7972b88beab3d7386960a8292ca418ba33c2e7f31403f`
 
@@ -23,6 +21,5 @@ Contract:
 - 关系替换须区分保留、清空与完整替换，并校验领域图。
 
 Proves:
-- 独立关系输入验证重复、未知项、摘要、图校验和未选范围不变。
+- 独立关系规划与事务验证重复、未知项、摘要、最终图和不变范围。
 - 调查关系准备核对 selector 先于图校验失败，以及摘要的 JS 空白裁剪、内部换行与 Unicode 码点长度边界。
-- 分组参数保留摘要原始 selector 供领域解析；完整日期 ID 的 .MD 后缀精确区分同名日期，歧义别名拒绝。

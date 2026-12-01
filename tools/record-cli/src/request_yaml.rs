@@ -1,4 +1,42 @@
-use crate::resource_records::batch::{MAX_REQUEST_BYTES, REQUEST_TOO_LARGE};
+//! Bounded, single-document YAML transport for the three native record CLIs.
+use std::{fmt, fs, io::Read, path::Path};
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+const REQUEST_TOO_LARGE: &str = "request exceeds 1 MiB";
+
+pub(crate) enum ReadError {
+    Io(String),
+    Invalid(String),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(message) | Self::Invalid(message) => f.write_str(message),
+        }
+    }
+}
+
+pub(crate) fn read(file: &Path) -> Result<String, ReadError> {
+    let path_error = |e| ReadError::Io(format!("{}: {e}", file.display()));
+    if !fs::symlink_metadata(file).map_err(path_error)?.is_file() {
+        return Err(ReadError::Invalid(format!(
+            "not a regular file: {}",
+            file.display()
+        )));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(file)
+        .map_err(path_error)?
+        .take(MAX_REQUEST_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(path_error)?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(ReadError::Invalid(REQUEST_TOO_LARGE.into()));
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| ReadError::Invalid("batch request must be valid UTF-8".into()))
+}
+
 use serde_json::{Map, Number, Value};
 use yaml_rust2::{
     Yaml,
@@ -9,7 +47,7 @@ use yaml_rust2::{
 const MAX_NODES: usize = 10_000;
 const MAX_DEPTH: usize = 40;
 
-pub(super) fn document(text: &str) -> Result<Value, String> {
+pub(crate) fn document(text: &str) -> Result<Value, String> {
     if text.len() > MAX_REQUEST_BYTES {
         return Err(REQUEST_TOO_LARGE.into());
     }

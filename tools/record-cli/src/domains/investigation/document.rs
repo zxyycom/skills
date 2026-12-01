@@ -96,7 +96,7 @@ fn candidate_projection(
     CandidateProjection { valid, state }
 }
 
-fn identity_date_matches(id: &str, formed_at: &str) -> bool {
+pub(crate) fn identity_date_matches(id: &str, formed_at: &str) -> bool {
     let dated = super::super::name_from_id(id) != id;
     !dated
         || time::OffsetDateTime::parse(formed_at, &time::format_description::well_known::Rfc3339)

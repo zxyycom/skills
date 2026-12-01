@@ -1,14 +1,15 @@
 ### Case RECORD-SET-RELATIONS-CLI-CLASSIFICATION-001: 关系分组的参数错误分类
 
 Tests:
-- `test:320fde9d3a0ba83c866f78352fb7415ba9be78162aafab473d823f61af629adb`
-- `test:6e47f8cda3c29049a6d3c915454f4c20fe67bb4cc28b7a38cdd5d44d6ef55fe9`
+- `test:ed550800195ab513425394ec298940cce32c7887539e8ea418d36af005a3e843`
+- `test:f5d0c31f9eabe176d3bdc3934790a0ebb43c6b2f1987f2a6f5792e9df304af75`
 
 Tags:
 - `decision-records`
 
 Contract:
-- 关系分组不得包含重复来源、重复目标、空组、清空与关系混用或无关系的摘要。
+- set-relations 的 sources 非空，同一来源不得重复，各来源必须提供关系列表且目标不可重复。
 
 Proves:
-- Decision evolve 使用的共享关系分组解析对上述五类输入逐一返回错误；独立真实 CLI 入口测试确认代表性无效查询和 mutation 参数以退出 2、JSON invalid-arguments 输出。两项是组合证据，未对每类分组和另一领域逐一启动进程。
+- 决策请求解码拒绝空 sources、重复来源与目标、缺少 relations 及错域类型。
+- 真实两域 batch 对晚项缺少 relations 的请求返回退出 2、invalid-request 且前项未写入；不声称所有分组错误都逐一通过 CLI 进程验证。

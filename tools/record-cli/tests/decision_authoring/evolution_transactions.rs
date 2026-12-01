@@ -101,12 +101,18 @@ fn reactivate_rejects_archive_parent_symlink_without_external_write() {
     let old = saved.join("old.md");
     let before = fs::read(&old).unwrap();
     let index = fs::read(collection.join("decision-index.json")).unwrap();
+    let request = tempfile::NamedTempFile::new().unwrap();
+    fs::write(
+        request.path(),
+        r#"operations: [{action: reactivate, selector: old, alignment: unaligned}]"#,
+    )
+    .unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
+        .arg("batch")
+        .arg("--request-file")
+        .arg(request.path())
         .args([
-            "reactivate",
-            "old",
-            "--alignment",
-            "unaligned",
+            "--apply",
             "--root",
             dir.path().to_str().unwrap(),
             "--decisions-dir",
@@ -117,7 +123,11 @@ fn reactivate_rejects_archive_parent_symlink_without_external_write() {
         .unwrap();
     assert!(!output.status.success());
     let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(body["error"]["code"], "source-read");
+    assert_eq!(body["error"]["code"], "batch-stopped");
+    assert_eq!(
+        body["result"]["operations"][0]["error"]["code"],
+        "source-read"
+    );
     assert!(
         body["error"]["message"]
             .as_str()
@@ -260,11 +270,17 @@ fn cli_set_relations_batches_sources_and_rejects_unknown_without_writes() {
         run_transaction(&root, &mut operation("bridge")).status,
         TxStatus::Ok
     );
-    let run = |args: &[&str]| {
+    let run = |sources: serde_json::Value| {
+        let request = tempfile::NamedTempFile::new().unwrap();
+        let action =
+            serde_json::json!({"operations":[{"action":"set-relations", "sources":sources}]});
+        fs::write(request.path(), action.to_string()).unwrap();
         std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
-            .arg("set-relations")
-            .args(args)
+            .arg("batch")
+            .arg("--request-file")
+            .arg(request.path())
             .args([
+                "--apply",
                 "--root",
                 dir.path().to_str().unwrap(),
                 "--decisions-dir",
@@ -277,16 +293,13 @@ fn cli_set_relations_batches_sources_and_rejects_unknown_without_writes() {
     let before = fs::read(collection.join("decision-index.json")).unwrap();
     let first = fs::read(collection.join("first.md")).unwrap();
     let second = fs::read(collection.join("second.md")).unwrap();
-    let rejected = run(&[
-        "--source",
-        "first",
-        "--relation",
-        "修订=261105-old",
-        "--source",
-        "missing",
-        "--relation",
-        "修订=261105-old",
-    ]);
+    let sources = |second: &str| {
+        serde_json::json!([
+            {"selector":"first", "relations":[{"type":"修订", "target":"261105-old"}]},
+            {"selector":second, "relations":[{"type":"修订", "target":"261105-old"}]}
+        ])
+    };
+    let rejected = run(sources("missing"));
     assert!(!rejected.status.success());
     assert_eq!(
         fs::read(collection.join("decision-index.json")).unwrap(),
@@ -294,16 +307,7 @@ fn cli_set_relations_batches_sources_and_rejects_unknown_without_writes() {
     );
     assert_eq!(fs::read(collection.join("first.md")).unwrap(), first);
     assert_eq!(fs::read(collection.join("second.md")).unwrap(), second);
-    let committed = run(&[
-        "--source",
-        "first",
-        "--relation",
-        "修订=261105-old",
-        "--source",
-        "second",
-        "--relation",
-        "修订=261105-old",
-    ]);
+    let committed = run(sources("second"));
     assert!(
         committed.status.success(),
         "{}",
@@ -317,4 +321,27 @@ fn cli_set_relations_batches_sources_and_rejects_unknown_without_writes() {
         assert_eq!(entry.relations.len(), 1);
         assert_eq!(entry.relations[0].target, "261105-old");
     }
+    let second_path = collection.join("second.md");
+    let second_after = fs::read(&second_path).unwrap();
+    let cleared = run(serde_json::json!([{"selector":"first", "relations":[]}]));
+    let response: serde_json::Value = serde_json::from_slice(&cleared.stdout).unwrap();
+    assert_eq!(cleared.status.code(), Some(0), "{response}");
+    let review = &response["result"]["operations"][0]["result"]["relationReview"]["sources"];
+    assert_eq!(review[0]["sourceId"], "261105-first");
+    assert_eq!(review[0]["before"][0]["target"], "261105-old");
+    assert_eq!(review[0]["after"], serde_json::json!([]));
+    let index = fs::read(collection.join("decision-index.json")).unwrap();
+    let parsed =
+        record_cli::index::parse_index(&index, &record_cli::domains::decision::Definition).unwrap();
+    assert!(parsed.index().entries["261105-first"].relations.is_empty());
+    assert_eq!(
+        parsed.index().entries["261105-second"].relations[0].target,
+        "261105-old"
+    );
+    assert_eq!(fs::read(second_path).unwrap(), second_after);
+    let first_after = fs::read(collection.join("first.md")).unwrap();
+    let first =
+        record_cli::domains::decision::parse_established(&first_after, "261105-first", "first.md")
+            .unwrap();
+    assert!(first.state.relations.is_empty());
 }
