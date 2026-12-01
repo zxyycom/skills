@@ -4,11 +4,11 @@
 
 ## Context
 
-Eagle 的日常读取面向固定 ID；已知登记请求可按登记键核实并复用原件。Markdown 已有检查和重建派生索引的维护入口。见[命令契约](../../skills/resource-records/references/cli-operations.md)和[续登记契约](../../skills/resource-records/references/batch-requests.md)。
+Eagle 的日常读取面向固定 ID；已知登记请求可按登记键核实并复用原件。Markdown 已有检查和重建派生索引的维护入口。见[命令契约](../../skills/resource-records/references/cli-operations.md)和[续登记契约](../../skills/resource-records/references/batch-requests.md#恢复与对账)。
 
 ## Goals / Non-Goals
 
-本草案记录独立的 CLI 需求；不把同步能力塞进伴随插件，也不在本轮提供新命令或实施任务。
+维护者经 CLI 选择目标并核对差异。伴随插件仍只负责固定索引替换。
 
 ## Decisions
 

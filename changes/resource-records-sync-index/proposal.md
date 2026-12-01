@@ -1,10 +1,10 @@
 # Proposal
 
-为 Resource Records 留下 `sync-index` 的独立草案，本轮不实现。
+拟为 Resource Records 增加显式索引同步命令 `sync-index`。
 
 ## Why
 
-Eagle 已能续登记一次受管导入，但没有维护者可以显式调用的索引同步命令。逐项续登记和从库中恢复整份索引并不是一回事。
+Eagle 可以按已知请求补办一项登记；维护者仍缺少一个入口来辨认并处理指定范围内的索引差异。
 
 ## Outcome
 
