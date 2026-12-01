@@ -6,6 +6,7 @@ fn parse(op: &str) -> Result<Request, String> {
 
 #[test]
 fn strict_public_variants_keep_request_identity_and_source_rules_separate() {
+    assert!(parse("action: register, request_id: 'batch:foo:1', successor_of: '42@v1'").is_ok());
     let successor =
         parse("action: register, request_id: k, successor_of: '42@v1', set: {tags: []}").unwrap();
     assert!(matches!(&successor.operations()[0], Operation::Successor {
@@ -132,8 +133,6 @@ fn file_backed_plans_preview_without_commit_and_check_approved_digest_before_app
             digest
         );
         assert!(!plan.to_string().contains("never-print"));
-        assert!(apply_checked(&req, &f.request_file, &f.target, &mut adapter, None).is_err());
-        assert_eq!(adapter.calls, ["preview"]);
         let stale = "0".repeat(64);
         let apply = |a: &mut Plans, d: &str| {
             apply_checked(&req, &f.request_file, &f.target, a, Some(d)).unwrap()
@@ -153,6 +152,27 @@ fn file_backed_plans_preview_without_commit_and_check_approved_digest_before_app
         assert_eq!(&adapter.calls[9..], ["prepare"]);
         fs::write(&path, b"original").unwrap();
     }
+}
+
+#[test]
+fn keyed_registration_can_apply_without_an_approved_digest() {
+    let f = Fixture::new();
+    let path = f._dir.path().join("input.dat");
+    fs::write(&path, b"original").unwrap();
+    let req =
+        parse("action: register, request_id: k, source: input.dat, target_id: auto, title: first")
+            .unwrap();
+    let mut adapter = Plans {
+        calls: vec![],
+        replayed: false,
+        input: Some(path),
+    };
+    assert!(
+        apply_checked(&req, &f.request_file, &f.target, &mut adapter, None)
+            .unwrap()
+            .is_applied()
+    );
+    assert_eq!(adapter.calls, ["prepare", "commit", "observe"]);
 }
 
 #[test]
@@ -187,7 +207,7 @@ fn unkeyed_correction_cannot_bypass_a_stale_digest_and_batches_cannot_write_a_pr
         assert!(
             Request::parse(&yaml)
                 .unwrap_err()
-                .contains("single operation")
+                .contains("batch request_id")
         );
     }
     let old = Request::parse(THREE).unwrap();

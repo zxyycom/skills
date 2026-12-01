@@ -15,6 +15,7 @@ pub(super) struct Plugin {
     pub(super) replacement: Option<ReplaceFixture>,
     pub(super) fail_add_receipt: bool,
     pub(super) web_updates: Vec<Value>,
+    pub(super) web_card_reads: usize,
     pub(super) reads_after_update: usize,
     pub(super) omit_web_deleted: bool,
     pub(super) switch_web_library_after_get: Option<PathBuf>,

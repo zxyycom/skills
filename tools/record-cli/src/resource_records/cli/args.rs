@@ -43,7 +43,7 @@ pub(super) struct Args {
 }
 
 pub(super) const HELP: &str = concat!(
-    "resource-records <show|trace|fetch|batch> [options]\n",
+    "resource-records <show|trace|fetch|batch|maintenance> [options]\n",
     "  --json --adapter <markdown|eagle> --library <path> --library-id <id>\n",
     "  Markdown: [--root <path>] [--resources-dir <workspace-relative path>]\n",
     "  Eagle: --library <path> --library-id <id> [--index-cache-dir <local path>]\n",
@@ -57,14 +57,16 @@ pub(super) const HELP: &str = concat!(
     "  fetch <id@version[/member]> --cache-dir <path>\n",
     "  batch --request-file <edit.yaml> [--preview | --apply [--expect-plan <sha256>]]\n",
     "       Default: static YAML/source checks. --preview: read-only bound single-operation plan.\n",
-    "       Successor and automatic registration require --apply --expect-plan from that preview.\n",
-    "       register: successor_of + request_id [set, source, replace_member, target_id, make_current];\n",
-    "                 or target_id: auto + request_id + source + title. Existing ref syntax is unchanged.\n",
-    "       metadata-update: ref + expected + set corrects one version. Use a separate request for each new form.\n",
+    "       --apply does not require a digest; --preview and --expect-plan support one operation only.\n",
+    "       Multi-operation successor/auto registration uses a top-level request_id, not per-item IDs.\n",
+    "       register: successor_of [set, source, replace_member, target_id, make_current];\n",
+    "                 or target_id: auto + source + title; single-operation forms use request_id.\n",
+    "       metadata-update: ref + expected + set corrects one version. Existing ref syntax is unchanged.\n",
     "  maintenance check-index (Markdown, read-only)\n",
     "  maintenance rebuild-index --apply (Markdown derived index only; authorized maintenance)\n",
     "  maintenance initialize-index (Eagle; inspect the bound fixed index or historical status)\n",
     "       Ordinary mode is read-only; --apply can seed only the explicit isolated trial.\n",
+    "  maintenance sync-name <id@version[/member]> (Eagle; writes only the bound item name)\n",
     "  Exact refs accept /member or #member. No query edits the library."
 );
 

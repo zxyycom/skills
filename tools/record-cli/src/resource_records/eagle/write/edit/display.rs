@@ -3,6 +3,8 @@ use super::super::{
     object::{CardIdentity, CardView},
     *,
 };
+mod name;
+pub(in crate::resource_records::eagle) use name::name_target;
 use std::collections::BTreeMap;
 pub(in crate::resource_records::eagle::write) type Plans = BTreeMap<String, Value>;
 
@@ -118,6 +120,12 @@ pub(in crate::resource_records::eagle::write) fn plan(
     after: &Value,
     focus: Option<&str>,
 ) -> Result<Plans, String> {
+    if before
+        .get("cardPlans")
+        .is_some_and(|plans| !plans.is_object())
+    {
+        return Err("Eagle DISPLAY_CONFLICT: malformed historical display plans".into());
+    }
     let previous = views(before)?;
     let mut plans = Plans::new();
     for (id, card) in views(after)? {

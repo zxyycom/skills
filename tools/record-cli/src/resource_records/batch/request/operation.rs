@@ -49,6 +49,8 @@ pub struct PackMember {
 pub enum Operation {
     Successor {
         request_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        batch_context: Option<String>,
         // Request::parse binds the declared relative root, never a host path.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path_root: Option<String>,
@@ -84,6 +86,8 @@ pub enum Operation {
     },
     RegisterAuto {
         request_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        batch_context: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path_root: Option<String>,
         source: String,

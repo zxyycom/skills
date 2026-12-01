@@ -109,14 +109,15 @@ fn wire_request(tool: Tool, params: Value) -> Result<WireRequest, String> {
         Tool::WebUpdate => {
             let id = card_id(&params)?;
             let name = params["name"].as_str().ok_or("missing card name")?;
-            let note = params["annotation"]
-                .as_str()
-                .ok_or("missing card annotation")?;
+            let mut body = json!({"id":id,"name":name});
+            if let Some(note) = params.get("annotation") {
+                body["annotation"] = json!(note.as_str().ok_or("invalid card annotation")?);
+            }
             (
                 WEB_ADDRESS,
                 "POST",
                 tool.name().into(),
-                ascii_json(&json!({"id":id,"name":name,"annotation":note}).to_string()),
+                ascii_json(&body.to_string()),
             )
         }
     };
@@ -220,6 +221,12 @@ fn response_data(tool: Tool, mut envelope: Value) -> Result<Value, String> {
     };
     if !ok {
         return Err("Eagle rejected request or returned an invalid envelope".into());
+    }
+    if matches!(tool, Tool::WebUpdate) {
+        return Ok(envelope
+            .get_mut("data")
+            .map(Value::take)
+            .unwrap_or(Value::Null));
     }
     envelope
         .get_mut("data")

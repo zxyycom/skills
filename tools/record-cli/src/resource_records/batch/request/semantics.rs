@@ -14,7 +14,7 @@ pub(super) fn validate(request: &Request) -> Result<(), String> {
     if let Some(root) = &request.path_root {
         relative(root, "path_root")?;
     }
-    check_batch_shape(&request.operations)?;
+    check_batch_shape(request)?;
     let mut definitions = Definitions::default();
     for (i, op) in request.operations.iter().enumerate() {
         definitions
@@ -36,13 +36,18 @@ pub(super) fn validate(request: &Request) -> Result<(), String> {
     Ok(())
 }
 
-fn check_batch_shape(operations: &[Operation]) -> Result<(), String> {
-    match operations {
+fn check_batch_shape(request: &Request) -> Result<(), String> {
+    match request.operations.as_slice() {
         [] => Err("operations must be a nonempty list".into()),
         [_] => Ok(()),
-        batch if batch.iter().any(|op| {
-            op.needs_plan() || matches!(op, Operation::MetadataUpdateRef { .. })
-        }) => Err("submit version-specific edits and allocations as a single operation; no sequential batch plan is available".into()),
+        batch
+            if batch
+                .iter()
+                .any(|op| op.needs_plan() || matches!(op, Operation::MetadataUpdateRef { .. }))
+                && request.request_id.is_none() =>
+        {
+            Err("multi-operation registration requires a batch request_id".into())
+        }
         _ => Ok(()),
     }
 }

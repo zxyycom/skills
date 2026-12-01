@@ -17,7 +17,7 @@ bun run test:record-delivery
 bun run check -- --scope record-rust
 ```
 
-构建后用各二进制的帮助核对实际参数。决策和调查用 `help <command>`，以 `--root` 指定工作区；资源用 `resource-records --help`，分别按 [Markdown 或 Eagle 绑定](../../skills/resource-records/references/cli-operations.md#绑定目标和授权)操作。Windows Eagle 的[固定索引插件](eagle-fixed-index-service/README.md)只接收单向替换请求，CLI 按固定条目 ID 回读整文件摘要；常规查询不依赖此插件。原卡展示另由 CLI 通过 Eagle 内置 HTTP v2（Build 21+）按媒体条目 ID 更新 `name`、`annotation` 并独立回读。两项验收与单一写方要求见[写入指南](../../skills/resource-records/references/eagle-write.md)。
+构建后用各二进制的帮助核对实际参数。决策和调查用 `help <command>`，以 `--root` 指定工作区；资源用 `resource-records --help`，分别按 [Markdown 或 Eagle 绑定](../../skills/resource-records/references/cli-operations.md#绑定目标和授权)操作。Windows Eagle 的[固定索引插件](eagle-fixed-index-service/README.md)只接收单向替换请求，CLI 按固定条目 ID 回读整文件摘要；常规查询不依赖此插件。真实资料变更的Eagle 条目展示由 CLI 通过 Eagle 内置 HTTP v2（Build 21+）更新名称和条目注释并独立回读；仅修名的维护入口只提交名称。验收与单一写方要求见[写入指南](../../skills/resource-records/references/eagle-write.md)。
 
 `smoke:record-rust` 默认读取 `tools/record-cli/target/release` 下的三个领域可执行文件，并自行创建私有 Git fixture；若构建时指定了 `--target` 或其他目标目录，用 `RECORD_CLI_BIN_DIR` 指向三份同版可执行文件所在的 release 目录。验证写操作用独立 fixture；涉及 Git 的验收使用真实 Git 状态。`test:record-rust` 运行 Cargo 全 target 测试及 ignored 节点；`record-rust` scope 还包含格式、Clippy、离线交付和项目代码质量检查。quick 不要求 Rust 工具链。
 

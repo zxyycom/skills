@@ -10,6 +10,7 @@ fn next(target: Option<&str>, replacement: bool) -> Operation {
     Operation::Successor {
         path_root: None,
         request_id: "attempt".into(),
+        batch_context: None,
         successor_of: "42@v1".into(),
         set: crate::resource_records::batch::Metadata {
             title: Some("New".into()),

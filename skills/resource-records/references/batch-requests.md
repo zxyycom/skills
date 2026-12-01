@@ -10,7 +10,7 @@ resource-records batch --request-file edit.yaml --json
 
 请求文件使用 UTF-8，最多 1 MiB（1,048,576 字节）。此上限只针对 YAML，不限制所引用原件的大小。
 
-预检只读请求和所交原件。通过时返回 `static-passed`、请求中的库 ID、从 1 起的操作编号及适用的原件路径和 SHA-256；每项的 `unchecked` 列出未核实的前提。静态通过不证明库中存在基版、编号可用或写入已获准。应用时须显式绑定同一库 ID；Eagle 的后继和首次自动领号还必须[先取得库计划](#先预览实际库再按摘要应用)。
+预检只读请求和所交原件。通过时返回 `static-passed`、请求中的库 ID、从 1 起的操作编号及适用的原件路径和 SHA-256；每项的 `unchecked` 列出未核实的前提。静态通过不证明库中存在基版、编号可用或写入已获准。应用时须显式绑定同一库 ID；可选[单项库预览](#可选预览实际库并按摘要应用)。
 
 | 适配器 | 应用范围 |
 | --- | --- |
@@ -21,13 +21,13 @@ resource-records batch --request-file edit.yaml --json
 
 ## Eagle 版本登记与订正
 
-从下表选一项，单独保存为一份 YAML：**这三种写法的 `operations` 都只能有一条**，混入另一项连静态预检也不通过。先确认所用程序的 `help batch` 含 `--preview` 和 `--expect-plan`；不支持时不要改用旧写法代办。可复制的请求见[隔离示例](examples.md#eagle-隔离版本登记)；机器检查用[版本请求 schema](eagle-version-request.schema.json)。其他写法见[通用请求字段](#请求字段)。
+从下表选择意图。可复制的单项请求见[隔离示例](examples.md#eagle-隔离版本登记)；[版本请求 schema](eagle-version-request.schema.json)只描述这些单项示例，不覆盖批量写法。其他写法见[通用请求字段](#请求字段)。
 
 | 意图 | 字段与结果 |
 | --- | --- |
-| 首次登记，系统领号 | `action: register`，必填 `target_id: auto`、`request_id`、`source` 和顶层 `title`。可带顶层元数据及 `expected_sha256`。不带 `ref`；成功发布后得到新 ID 的当前 `v1`。已知首次登记引用仍可用旧式 `ref`。 |
+| 首次登记，系统领号 | `action: register`，必填 `target_id: auto`、`request_id`、`source` 和 `title`（与 `source` 同属操作项）。可带操作级元数据及 `expected_sha256`。不带 `ref`；成功发布后得到新 ID 的当前 `v1`。已知首次登记引用仍可用旧式 `ref`。 |
 | 旧资料当时成立，现在要发新版 | `action: register`，必填 `successor_of`（同库确切**整版**）及库内稳定的 `request_id`。不要填结果 `ref`。省略 `target_id` 保留 ID；`auto` 领库内下一号；核准映射可给未占用的正十进制**字符串**，如 `"73"`，不带前导零。沿革内续发 `vN`，换号也不从 v1 重计。 |
-| 旧值录错，只改那一版 | `action: metadata-update`，用整版 `ref`、`expected` 与 `set`，不填 `request_id`，不发号或新增版本。新旧值写同一组非空字段。Eagle 有多版时，旧式裸 `id` 报歧义，不会默认命中当前版。若已核实索引标题正确而原卡仍显示登记编号，可用相同的新旧标题预览展示修复。核对卡 ID 和旧显示名，发现人工改动就停止。 |
+| 旧值录错，只改那一版 | `action: metadata-update`，用整版 `ref`、`expected` 与 `set`，不填 `request_id`，不发号或新增版本。新旧值写同一组非空字段。Eagle 有多版时，旧式裸 `id` 报歧义，不会默认命中当前版。索引标题正确、仅Eagle 条目名称错误时，使用[名称同步入口](cli-operations.md#显式维护恢复与旧归档)，不登记资料变更。 |
 
 后继从基版复制 `title/tags/collections/uses/body`，再以可选 `set` 整字段替换；列表不合并，`[]` 清空，备注可用空串，未知键和 `null` 拒绝。`uses` 是检索字段，不是项目选用。默认不切换当前版；`make_current: true` 切换同一沿革的当前版，旧引用、项目已选版本和文件名不改。
 
@@ -40,12 +40,33 @@ resource-records batch --request-file edit.yaml --json
 
 替换时可用 `expected_sha256` 钉住字节。基版有多个自有原件时，还须用 `replace_member` 点名其中一个（主文件为 `main`）；其他成员和顺序不变。这两个字段只随 `source` 使用。冻结图包可继承原有别名、顺序、确切目标和摘要；要重编用 `pack-create`，不能用 `source` 改绑冻结成员。
 
-### 先预览实际库，再按摘要应用
+含自动领号或后继登记的多项批次必须在 YAML 根提供稳定的 `request_id`，各项均须是这两种 `register`，不再填写操作级 `request_id`；单项可用操作级键，或用根键并省略操作级键，不能两层同填。每一行是独立动作，即使内容相同也不合并。批次键用于安全重放，不能对更改后的请求或原件字节复用；结果引用以执行回执 `evidence.result.ref` 为准。
+
+例如，同一获准批次分别为两个原件领号：
+
+```yaml
+library_id: demo-eagle
+request_id: demo-two-items
+path_root: originals
+operations:
+  - action: register
+    target_id: auto
+    title: 第一张
+    source: first.png
+  - action: register
+    target_id: auto
+    title: 第二张
+    source: second.png
+```
+
+这只是请求形状；须先准备获准原件和目标库。静态预检不绑定库，多项不提供绑定预览；实际编号及每项状态须在应用结果中核对。
+
+### 可选预览实际库并按摘要应用
 
 1. 先运行无 `--preview`、无 `--apply` 的静态预检。它不会分配引用、查看原卡或返回计划摘要。
 2. 获准读取目标库及使用库外缓存后，带上[库绑定](cli-operations.md#eagle-当前索引)运行 `batch --request-file <请求> --preview --json`。预览不预留编号。确认 `result.status` 为 `previewed`、`result.libraryId` 正确；在 `result.summary` 核对结果引用和前序、自有字段前后值、成员、当前版变化，以及已有卡的旧名和目标名。新导入的卡尚无真实 ID。保留请求和 `result.planDigest`。
-3. 获得该计划的写授权并绑定固定索引插件后，用相同库、请求和原件执行 `batch --request-file <请求> --apply --expect-plan <原摘要> --json`。`--preview` 与 `--apply` 互斥。后继和自动领号缺摘要即拒绝；确切订正允许只用 `--apply`，但核准特定展示修复时应使用已审过的摘要。计划不再匹配时重新预览并确认，不直接换新摘要重试。摘要不会锁住 Eagle；从预览到回读须保持同库、单一写方。
-4. 核对退出码及 `result.operations[0].status`。该项的 `evidence.result` 是操作摘要，`evidence.indexPublished` 只证明索引发布。用新进程 `show` 查新旧快照、`trace` 查前序、`fetch` 核对各自原件；另在 Eagle 核对原卡标题与备注中的版本列表。失败或中断按[恢复与对账](#恢复与对账)处理。
+3. 获得写授权并绑定固定索引插件后，可直接用相同库、请求和原件执行 `batch --request-file <请求> --apply --json`。若审过单项计划并要求与其一致，可加 `--expect-plan <原摘要>`；绑定预览和显式摘要只支持单项，`--preview` 与 `--apply` 互斥。计划不再匹配时重新预览并确认，不直接换新摘要重试。摘要不会锁住 Eagle；从预览到回读须保持同库、单一写方。
+4. 核对退出码及 `result.operations[]` 每项状态。各项的 `evidence.result` 是操作摘要，`evidence.indexPublished` 只证明索引发布。用新进程 `show` 查新旧快照、`trace` 查前序、`fetch` 核对各自原件；另在 Eagle 核对原卡标题与备注中的版本列表。失败或中断按[恢复与对账](#恢复与对账)处理。
 
 ### Eagle 资源标题
 
@@ -61,7 +82,7 @@ resource-records batch --request-file edit.yaml --json
 
 ## 请求字段
 
-请求为单份 UTF-8 YAML 文档，根对象包含 `library_id`、非空的 `operations` 列表，可选 `path_root`。默认以请求文件所在目录为原件根；`path_root` 相对此目录，`source` 相对原件根。使用获准的普通本地原件，来源必须位于原件根内、不经过链接；应用时原件须在目标库外。未知键、重复键、显式 `null`、YAML 别名及标签均拒绝。版本或成员引用使用同版查询返回的确切引用，不在查询与 YAML 之间转换语法；需要原件的字段必须能定位到唯一原件。ID、版本和成员键以 ASCII 字母或数字开头，其余可含 ASCII 字母、数字及 `._-`。同批先定义，再引用；禁止前向引用和重复定义。
+请求为单份 UTF-8 YAML 文档，根对象包含 `library_id`、非空的 `operations` 列表，可选 `path_root`；根级 `request_id` 的适用条件见[版本登记](#eagle-版本登记与订正)。默认以请求文件所在目录为原件根；`path_root` 相对此目录，`source` 相对原件根。使用获准的普通本地原件，来源必须位于原件根内、不经过链接；应用时原件须在目标库外。未知键、重复键、显式 `null`、YAML 别名及标签均拒绝。版本或成员引用使用同版查询返回的确切引用，不在查询与 YAML 之间转换语法；需要原件的字段必须能定位到唯一原件。ID、版本和成员键以 ASCII 字母或数字开头，其余可含 ASCII 字母、数字及 `._-`。同批先定义，再引用；禁止前向引用和重复定义。
 
 | `action` | 字段及语义 |
 | --- | --- |
@@ -80,9 +101,9 @@ resource-records batch --request-file edit.yaml --json
 
 输出中断或结果未知时，先停写并保留请求、原件、计划和逐项回执。用新进程只读核对同一绑定的索引、确切对象及原件摘要；索引未变也不能排除原件已导入。按下列情形决定能否续做，不能仅因超时重放批次。
 
-**后继或首次领号：** 用原请求重新 `--preview`，保留 `request_id`、声明的 `path_root`、源文件名和字节。先对照库内回执，再判断计划是否过期：
+**后继或首次领号：** 保留原请求的 `request_id`、声明的 `path_root`、源文件名和字节，先对照库内回执；单项可重新 `--preview`，多项不支持绑定预览。再判断是否获准恢复：
 
-- 已发布：预览的 `result.replayed: true` 和原摘要说明这是同一次登记，不代表原卡已同步。若应用项为 `unknown` 且 `evidence.indexPublished: true`，按 `evidence.displayPending` 指出的卡 ID 核对展示；若仍无法确认，保持停写。只有核实索引回执、卡的当前状态及恢复授权后，才以原请求和原摘要补办；程序按当前索引中的计划只补仍缺的展示，已到目标则只回读。不重新导入、发号或发布旧索引。
+- 已发布：索引回执说明业务登记已发布，不代表原卡已同步。若应用项为 `unknown` 且 `evidence.indexPublished: true`，按回执核对展示；若仍无法确认，保持停写。核实索引回执、卡的当前状态并取得恢复授权后，才以原请求续做。展示交由同批后项处理时，`displayDelegatedToLaterBatchItem` 不证明后项已完成；继续检查后项回执。不重新导入、发号或发布旧索引。
 - 未确认发布：无回执不是“未导入”。在导入意图尚未结清时，只有找到唯一、可验真的同请求原件，才能获准续发布；原件未出现、归属不明或多命中时停止（例如 `IMPORT_UNCONFIRMED`），不能换请求键或因超时再次导入。摘要已经改变时不能拿旧授权续做。
 - `REQUEST_CONFLICT` 表示同键已对应不同参数或原件；`ID_CONFLICT` 表示映射目标已被占用。前者应找回原请求，后者应核实映射，不换键或碰运气换号。
 

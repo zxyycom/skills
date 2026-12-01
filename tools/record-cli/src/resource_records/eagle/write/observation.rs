@@ -9,11 +9,10 @@ impl Eagle {
     ) -> Result<Observation, String> {
         let plan = self.decode_plan(operation, value)?;
         let loaded = self.load()?;
-        let mut evidence =
-            json!({"libraryId":self.library_id,"revision":loaded.revision,"itemId":loaded.item_id});
         if let Some(receipt) = planning::receipt(&loaded.manifest, operation, &plan.request_hash)? {
-            return self.observe_receipt(&loaded, &plan, receipt, evidence);
+            return self.observe_receipt(&loaded, operation, &plan, receipt);
         }
+        let mut evidence = self.base_evidence(&loaded);
         if let Some(reg) = &plan.registration {
             self.observe_registration(&loaded.manifest, operation, reg, &mut evidence)?;
         }
@@ -23,10 +22,49 @@ impl Eagle {
     fn observe_receipt(
         &self,
         loaded: &Loaded,
+        operation: &Operation,
         plan: &Plan,
         receipt: &Value,
-        mut evidence: Value,
     ) -> Result<Observation, String> {
+        self.check_receipt(loaded, plan, receipt)?;
+        let mut evidence = self.base_evidence(loaded);
+        evidence["result"] = receipt["summary"].clone();
+        let cards = match receipt_cards(&loaded.manifest, receipt) {
+            Ok(cards) => cards,
+            Err(reason) => {
+                self.require_current(&loaded.revision)?;
+                evidence["indexPublished"] = json!(true);
+                return Ok(Observation {
+                    status: ItemStatus::Unknown,
+                    reason: Some(format!("Eagle DISPLAY_UNAVAILABLE: {reason}")),
+                    evidence: Some(evidence),
+                });
+            }
+        };
+        let delegated = later_batch_cards(&loaded.manifest, operation)?;
+        let deferred: Vec<_> = cards
+            .keys()
+            .filter(|id| delegated.contains(*id))
+            .cloned()
+            .collect();
+        if !deferred.is_empty() {
+            evidence["displayDelegatedToLaterBatchItem"] = json!(deferred);
+        }
+        self.display_observation(
+            loaded,
+            evidence,
+            cards
+                .iter()
+                .filter(|(id, _)| !delegated.contains(*id))
+                .map(|(_, card)| card),
+        )
+    }
+
+    fn base_evidence(&self, loaded: &Loaded) -> Value {
+        json!({"libraryId":self.library_id,"revision":loaded.revision,"itemId":loaded.item_id})
+    }
+
+    fn check_receipt(&self, loaded: &Loaded, plan: &Plan, receipt: &Value) -> Result<(), String> {
         self.project(loaded)?;
         if self
             .fixed_attempt
@@ -37,13 +75,11 @@ impl Eagle {
                 "Eagle WRITE_OUTCOME_UNKNOWN: published envelope differs from offered bytes".into(),
             );
         }
-        let cards = planning::receipt_plans(&loaded.manifest, receipt)?;
         if receipt["planDigest"] != plan.plan_digest {
             return Err("Eagle STALE_PLAN: observed a different authorized publication".into());
         }
         self.verify_version_bindings(&loaded.manifest, required(&receipt["summary"], "ref")?)?;
-        evidence["result"] = receipt["summary"].clone();
-        self.display_observation(loaded, evidence, cards.values())
+        Ok(())
     }
 
     fn settle_observation(
@@ -156,4 +192,76 @@ impl Eagle {
             evidence: Some(evidence),
         })
     }
+}
+
+fn receipt_cards(
+    manifest: &Value,
+    receipt: &Value,
+) -> Result<std::collections::BTreeMap<String, Value>, String> {
+    let cards = planning::receipt_plans(manifest, receipt)?;
+    let digest = digest_value(&cards)?;
+    if cards.is_empty()
+        && (receipt["summary"]["cards"]
+            .as_array()
+            .is_none_or(|rows| !rows.is_empty())
+            || receipt
+                .get("cardPlanDigest")
+                .is_some_and(|expected| *expected != digest))
+    {
+        return Err("inconsistent empty display evidence".into());
+    }
+    Ok(cards)
+}
+
+// Only another authenticated receipt from a later position of the same batch
+// may take responsibility for a card. Its complete current plan map must match
+// its stored digest; a changed aggregate alone proves nothing about any card.
+fn later_batch_cards(
+    manifest: &Value,
+    operation: &Operation,
+) -> Result<std::collections::HashSet<String>, String> {
+    let mut delegated = std::collections::HashSet::new();
+    let Some((prefix, position)) = batch_position(operation) else {
+        return Ok(delegated);
+    };
+    let Some(receipts) = manifest["receipts"].as_object() else {
+        return Ok(delegated);
+    };
+    for (id, receipt) in receipts {
+        if !later_position(id, prefix, position) {
+            continue;
+        }
+        let Ok(plans) = planning::receipt_plans(manifest, receipt) else {
+            continue;
+        };
+        if receipt["cardPlanDigest"] == digest_value(&plans)? {
+            delegated.extend(plans.into_keys());
+        }
+    }
+    Ok(delegated)
+}
+
+fn batch_position(operation: &Operation) -> Option<(&str, usize)> {
+    if !matches!(
+        operation,
+        Operation::RegisterAuto {
+            batch_context: Some(_),
+            ..
+        } | Operation::Successor {
+            batch_context: Some(_),
+            ..
+        }
+    ) {
+        return None;
+    }
+    let (prefix, position) = edit::receipt_key(operation)?.rsplit_once(':')?;
+    if !prefix.starts_with("batch:") {
+        return None;
+    }
+    Some((prefix, position.parse().ok()?))
+}
+
+fn later_position(id: &str, prefix: &str, position: usize) -> bool {
+    id.rsplit_once(':')
+        .is_some_and(|(other, n)| other == prefix && n.parse::<usize>().is_ok_and(|n| n > position))
 }

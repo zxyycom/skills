@@ -78,17 +78,15 @@ fn successor_cli_distinguishes_static_preview_binding_and_apply_authority() {
     ] {
         assert_eq!(invoke(flags, 2)["error"]["code"], "invalid-arguments");
     }
+    fs::create_dir(&target).unwrap();
+    let no_digest = invoke(&["--apply", "--library-id", "fixture"], 1);
     assert!(
-        invoke(&["--apply", "--library-id", "fixture"], 1)["error"]["message"]
+        !no_digest["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("--expect-plan")
+            .contains("--expect-plan"),
+        "{no_digest}"
     );
-    assert!(
-        !target.exists(),
-        "missing digest must fail before opening target"
-    );
-    fs::create_dir(&target).unwrap();
     let unsupported = invoke(&["--preview", "--library-id", "fixture"], 1);
     assert!(
         unsupported["error"]["message"]
@@ -111,6 +109,33 @@ fn successor_cli_distinguishes_static_preview_binding_and_apply_authority() {
     let error: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(error["error"]["code"], "index-required", "{error}");
     assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+}
+
+#[test]
+fn cli_static_checks_multi_registration_and_rejects_forged_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("absent-library");
+    let request = temp.path().join("batch.yaml");
+    fs::write(temp.path().join("one.png"), b"one").unwrap();
+    fs::write(temp.path().join("two.png"), b"two").unwrap();
+    let yaml = "library_id: fixture\nrequest_id: batch\noperations:\n  - {action: register, target_id: auto, title: One, source: one.png}\n  - {action: register, target_id: auto, title: Two, source: two.png}\n";
+    fs::write(&request, yaml).unwrap();
+    let args = ["batch", "--request-file", request.to_str().unwrap()];
+    let result = run(&root, &args, 0);
+    assert_eq!(result["result"]["status"], "static-passed");
+    assert_eq!(result["result"]["operations"].as_array().unwrap().len(), 2);
+    fs::write(
+        &request,
+        yaml.replace("title: Two", "request_id: forged, title: Two"),
+    )
+    .unwrap();
+    assert!(
+        run(&root, &args, 1)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("per-item request_id")
+    );
+    assert!(!root.exists());
 }
 
 #[test]

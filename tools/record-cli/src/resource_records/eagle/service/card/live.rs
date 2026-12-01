@@ -3,7 +3,7 @@
 use super::*;
 
 impl Eagle {
-    fn check_web_library(&self) -> Result<(), String> {
+    pub(super) fn check_web_library(&self) -> Result<(), String> {
         let info = self.transport.call(Tool::WebLibrary, json!({}))?;
         let path = Path::new(
             info["path"]
@@ -79,7 +79,7 @@ impl LiveCard {
 
 // The id filter returns a single item; list responses use data.data + pagination.
 // Do not pick the first candidate if the server ignored or widened the filter.
-fn web_item(mut data: Value, id: &str) -> Result<Item, String> {
+pub(super) fn web_item(mut data: Value, id: &str) -> Result<Item, String> {
     if data.get("id").is_none()
         && data["total"] == 1
         && data["offset"] == 0

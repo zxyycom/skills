@@ -145,6 +145,12 @@ impl WriteAdapter for Eagle {
 }
 
 impl Eagle {
+    pub(in crate::resource_records) fn sync_name(&self, reference: &str) -> Result<Value, String> {
+        let loaded = self.load()?;
+        let (item_id, title) = display::name_target(&loaded.manifest, reference)?;
+        self.rename_bound_card(&item_id, &title)?;
+        Ok(json!({"ref":reference,"itemId":item_id,"name":title}))
+    }
     fn replay_commit(&self, loaded: &Loaded, receipt: &Value, plan: &Plan) -> Result<(), String> {
         if receipt["planDigest"] != plan.plan_digest {
             return Err(

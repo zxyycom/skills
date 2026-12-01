@@ -17,6 +17,12 @@ pub struct Request {
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    request_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     path_root: Option<String>,
     #[serde(deserialize_with = "decode_operations")]
     operations: Vec<Operation>,
@@ -153,11 +159,12 @@ impl Request {
         // The adapter hashes the operation, not the surrounding document.
         // Bind only the validated, caller-declared string. An omitted root
         // stays absent, including when the request is moved to another host.
-        if let [
-            Operation::Successor { path_root, .. } | Operation::RegisterAuto { path_root, .. },
-        ] = request.operations.as_mut_slice()
-        {
-            path_root.clone_from(&request.path_root);
+        for op in &mut request.operations {
+            if let Operation::Successor { path_root, .. }
+            | Operation::RegisterAuto { path_root, .. } = op
+            {
+                path_root.clone_from(&request.path_root);
+            }
         }
         Ok(request)
     }
@@ -168,6 +175,32 @@ impl Request {
 
     pub(super) fn operations(&self) -> &[Operation] {
         &self.operations
+    }
+
+    pub(super) fn execution_operations(
+        &self,
+        hashes: &[Option<&str>],
+    ) -> Result<Vec<Operation>, String> {
+        use sha2::{Digest, Sha256};
+        let mut operations = self.operations.clone();
+        if self.request_id.is_some() {
+            let bytes = serde_json::to_vec(&(self, hashes)).map_err(|e| e.to_string())?;
+            let context = format!("{:x}", Sha256::digest(bytes));
+            for op in &mut operations {
+                match op {
+                    Operation::Successor { batch_context, .. }
+                    | Operation::RegisterAuto { batch_context, .. } => {
+                        *batch_context = Some(context.clone())
+                    }
+                    _ => {
+                        return Err(
+                            "batch request_id only supports keyed register operations".into()
+                        );
+                    }
+                }
+            }
+        }
+        Ok(operations)
     }
 
     pub fn preview(&self, request_file: &Path) -> Result<Preview, String> {

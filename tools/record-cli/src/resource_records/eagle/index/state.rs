@@ -26,7 +26,7 @@ pub(super) fn validate(m: &Value) -> Result<(), String> {
     let high = m["idHighWater"]
         .as_u64()
         .ok_or("Eagle INVALID_INDEX: idHighWater")?;
-    for key in ["currentByLineage", "receipts", "cardPlans"] {
+    for key in ["currentByLineage", "receipts"] {
         if !m[key].is_object() {
             return Err(format!("Eagle INVALID_INDEX: missing {key}"));
         }
@@ -44,7 +44,7 @@ pub(super) fn validate(m: &Value) -> Result<(), String> {
         .chain(m["corrections"].as_object())
         .flat_map(|v| v.values())
     {
-        if !bound_receipt(receipt, &versions, &m["cardPlans"]) {
+        if !bound_receipt(receipt, &versions) {
             return Err("Eagle INVALID_INDEX: invalid or unbound request receipt".into());
         }
     }
@@ -93,18 +93,9 @@ fn hashes_valid(row: &Value, fields: &[&str]) -> bool {
         .all(|f| row[*f].as_str().is_some_and(valid_hash))
 }
 
-fn bound_receipt(receipt: &Value, versions: &HashSet<String>, cards: &Value) -> bool {
+fn bound_receipt(receipt: &Value, versions: &HashSet<String>) -> bool {
     hashes_valid(receipt, &["requestHash", "planDigest"])
-        && receipt
-            .get("cardPlanDigest")
-            .is_none_or(|digest| digest.as_str().is_some_and(valid_hash))
         && receipt["summary"]["ref"]
             .as_str()
             .is_some_and(|s| versions.contains(s))
-        && receipt["cardIds"].as_array().is_some_and(|ids| {
-            ids.iter().all(|id| {
-                id.as_str()
-                    .is_some_and(|id| cards.get(id).is_some_and(Value::is_object))
-            })
-        })
 }

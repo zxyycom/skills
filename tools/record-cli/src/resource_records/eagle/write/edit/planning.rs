@@ -125,7 +125,9 @@ impl<'a> Planner<'a> {
             plan_digest: required(receipt, "planDigest")?.into(),
             replayed: true,
             summary: receipt["summary"].clone(),
-            cards: receipt_plans(&self.loaded.manifest, receipt)?,
+            // An unavailable display plan must not erase a proven business
+            // receipt; commit/observation will retain the display uncertainty.
+            cards: receipt_plans(&self.loaded.manifest, receipt).unwrap_or_default(),
         })
     }
 
@@ -295,10 +297,7 @@ pub(in crate::resource_records::eagle::write) fn receipt<'a>(
 }
 
 fn validate_receipt(r: &Value) -> Result<(), String> {
-    if !valid_hash(required(r, "planDigest")?)
-        || !r["summary"].is_object()
-        || !r["cardIds"].is_array()
-    {
+    if !valid_hash(required(r, "planDigest")?) || !r["summary"].is_object() {
         return Err("Eagle INVALID_INDEX: malformed publication receipt".into());
     }
     Ok(())
@@ -327,6 +326,9 @@ pub(in crate::resource_records::eagle::write) fn install(
     plan: &Plan,
     cards: &Plans,
 ) -> Result<(), String> {
+    if m.get("cardPlans").is_some_and(|value| !value.is_object()) {
+        return Err("Eagle INVALID_INDEX: display plans are not a mapping; preserve and reconcile them before writing".into());
+    }
     for (id, value) in cards {
         m["cardPlans"][id] = value.clone();
     }

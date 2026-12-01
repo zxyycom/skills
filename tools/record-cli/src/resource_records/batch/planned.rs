@@ -20,10 +20,6 @@ impl Request {
             if !valid_sha256(digest) {
                 return Err("--expect-plan requires 64 lowercase hexadecimal characters".into());
             }
-        } else if self.operations().iter().any(Operation::needs_plan) {
-            return Err(
-                "run batch --preview and supply its digest with --apply --expect-plan".into(),
-            );
         }
         Ok(())
     }
@@ -65,9 +61,15 @@ pub(in crate::resource_records) fn preview(
     adapter: &mut dyn WriteAdapter,
 ) -> Result<Value, String> {
     check_identity(request, target, adapter)?;
-    let op = one(request)?;
+    one(request)?;
     let sources = request.sources(file, Some(&target.library_path))?;
     let source = sources[0].as_ref();
+    let hashes: Vec<_> = sources
+        .iter()
+        .map(|s| s.as_ref().map(|s| s.description().sha256.as_str()))
+        .collect();
+    let operations = request.execution_operations(&hashes)?;
+    let op = &operations[0];
     let plan = adapter.preview(op, source.map(|s| s.description()))?;
     if let Some(source) = source {
         source.recheck()?;

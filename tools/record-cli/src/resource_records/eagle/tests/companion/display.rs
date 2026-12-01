@@ -2,6 +2,8 @@
 use super::*;
 use crate::resource_records::eagle::service::{CardIdentity, CardView};
 
+mod name;
+
 struct Card {
     f: Fixture,
     index: PathBuf,

@@ -1,6 +1,9 @@
 //! A published card plan authorizes one Web API write, not an atomic compare-and-set.
 
+mod history;
 mod live;
+mod rename;
+use history::require_receipt_plan;
 
 use super::super::projection::{canonical_ref, files, resources};
 use super::*;
@@ -11,7 +14,7 @@ use serde::Serialize;
 const NOTE_LIMIT: usize = 256 * 1024;
 const CONFLICT: &str = "Eagle DISPLAY_CONFLICT: managed card differs from expected state";
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::resource_records::eagle) struct CardIdentity {
     pub item_id: String,
@@ -27,7 +30,7 @@ pub(in crate::resource_records::eagle) struct CardView {
     pub versions: Vec<Value>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Display {
     title: String,
@@ -260,6 +263,7 @@ impl Eagle {
         // annotation. Do not re-adopt a manually stripped or edited note as
         // an original legacy note; a still-pending published old value is OK.
         let loaded = self.load()?;
+        require_receipt_plan(&loaded.manifest, &identity.item_id)?;
         if let Some(saved) = loaded.manifest["cardPlans"].get(&identity.item_id) {
             self.bound_plan(saved)?.at_target(live)?;
         } else if &live.display != target

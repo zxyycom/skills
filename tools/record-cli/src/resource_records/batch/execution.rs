@@ -25,6 +25,12 @@ pub(super) struct ReadySource {
     _directory: tempfile::TempDir,
 }
 
+impl ReadySource {
+    pub(super) fn sha256(&self) -> &str {
+        &self.staged.source.sha256
+    }
+}
+
 fn prepare_source(approved: ApprovedSource) -> Result<ReadySource, String> {
     let directory =
         tempfile::tempdir().map_err(|e| format!("create registration staging directory: {e}"))?;
@@ -58,12 +64,18 @@ pub(super) fn run(
     report: &mut Report,
     expected: Option<&str>,
 ) {
-    for ((op, source), item) in request
-        .operations()
+    let hashes: Vec<_> = sources
         .iter()
-        .zip(sources)
-        .zip(&mut report.operations)
-    {
+        .map(|s| s.as_ref().map(ReadySource::sha256))
+        .collect();
+    let operations = match request.execution_operations(&hashes) {
+        Ok(operations) => operations,
+        Err(reason) => {
+            report.reason = Some(reason);
+            return;
+        }
+    };
+    for ((op, source), item) in operations.iter().zip(sources).zip(&mut report.operations) {
         if let Err(reason) = execute_one(op, source.as_ref(), adapter, item, expected) {
             report.reason = Some(reason);
             return;

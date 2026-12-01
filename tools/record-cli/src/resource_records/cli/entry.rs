@@ -26,6 +26,7 @@ fn fail(command: &str, message: &str, status: i32) -> Value {
         let recovery = match command {
             "batch" => "检查请求与绑定，查询库的当前状态；不要盲目重放",
             "fetch" => "核对确切版本、原件和缓存；不会覆盖已有副本",
+            "maintenance" => "核对目标和索引；写入结果不明时检查条目，不要盲目重试",
             _ => "核对目标和索引；不要用查询错误推断库已修改",
         };
         ("resource-error", recovery)
@@ -97,6 +98,9 @@ fn execute(a: super::args::Args) -> i32 {
 
 fn output_recovery(a: &super::args::Args) -> Option<&'static str> {
     match (a.command.as_str(), a.apply) {
+        ("maintenance", false) if a.positionals.first().is_some_and(|s| s == "sync-name") => {
+            Some("item name may have been updated; check it before retrying")
+        }
         ("maintenance", true) => {
             Some("index may have been committed or unchanged; use maintenance to check")
         }

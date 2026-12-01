@@ -113,6 +113,7 @@ impl Transport for Fake {
                 Ok(json!({"path":p.web_library.as_ref().unwrap_or(&p.path)}))
             }
             Tool::WebCard => {
+                p.web_card_reads += 1;
                 assert_eq!(params, json!({"id":params["id"]}));
                 if !p.web_updates.is_empty() {
                     p.reads_after_update += 1;
@@ -131,32 +132,39 @@ impl Transport for Fake {
                 }
                 Ok(card)
             }
-            Tool::WebUpdate => {
-                // v2 is an update by ID, not a server-side compare-and-swap.
-                assert_eq!(
-                    params,
-                    json!({"id":params["id"],"name":params["name"],"annotation":params["annotation"]})
-                );
-                p.web_updates.push(params.clone());
-                let result = p.update_result;
-                let item = p
-                    .items
-                    .iter_mut()
-                    .find(|i| i["id"] == params["id"])
-                    .ok_or("unknown card")?;
-                let mut reply = item.clone();
-                reply["name"] = params["name"].clone();
-                reply["annotation"] = params["annotation"].clone();
-                if !matches!(result, UpdateResult::EchoWithoutSave) {
-                    *item = reply.clone();
-                }
-                if matches!(result, UpdateResult::ErrorAfterSave) {
-                    Err("lost update response".into())
-                } else {
-                    Ok(reply)
-                }
-            }
+            Tool::WebUpdate => update_card(&mut p, params),
         }
+    }
+}
+
+fn update_card(p: &mut Plugin, params: Value) -> Result<Value, String> {
+    // v2 is an update by ID, not a server-side compare-and-swap.
+    assert!(
+        params
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|k| ["id", "name", "annotation"].contains(&k.as_str()))
+    );
+    p.web_updates.push(params.clone());
+    let result = p.update_result;
+    let item = p
+        .items
+        .iter_mut()
+        .find(|i| i["id"] == params["id"])
+        .ok_or("unknown card")?;
+    let mut reply = item.clone();
+    reply["name"] = params["name"].clone();
+    if let Some(annotation) = params.get("annotation") {
+        reply["annotation"] = annotation.clone();
+    }
+    if !matches!(result, UpdateResult::EchoWithoutSave) {
+        *item = reply.clone();
+    }
+    if matches!(result, UpdateResult::ErrorAfterSave) {
+        Err("lost update response".into())
+    } else {
+        Ok(reply)
     }
 }
 

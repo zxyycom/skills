@@ -12,6 +12,9 @@ use scenarios::{
 #[path = "audit_tests.rs"]
 mod audit;
 
+#[path = "batch_publication_tests.rs"]
+mod batch_publication;
+
 #[test]
 fn unknown_import_reconciles_original_digest_without_a_second_add() {
     let f = Fixture::new();

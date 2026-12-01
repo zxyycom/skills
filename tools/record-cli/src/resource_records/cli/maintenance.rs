@@ -21,6 +21,7 @@ fn index(a: &Args, action: &str) -> Result<Value, String> {
         "initialize-index" => {
             open_eagle(a, &path, IndexAccess::Maintenance)?.initialize_current_index(a.apply)
         }
+        "sync-name" => open_eagle(a, &path, IndexAccess::Current)?.sync_name(&a.positionals[1]),
         _ => Err("unsupported maintenance action".into()),
     }
 }

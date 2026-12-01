@@ -151,6 +151,12 @@ fn validate_batch(a: &Args) -> Result<(), String> {
 }
 
 fn validate_maintenance(a: &Args) -> Result<(), String> {
+    if let [action, reference] = a.positionals.as_slice() {
+        if action == "sync-name" && a.eagle && !a.apply {
+            return ExactRef::parse(reference).map(|_| ());
+        }
+        return Err("unsupported maintenance action or target".into());
+    }
     let [action] = a.positionals.as_slice() else {
         return Err("expected exactly one maintenance action; see --help".into());
     };

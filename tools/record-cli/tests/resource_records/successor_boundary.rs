@@ -23,7 +23,7 @@ fn rejected_successor_preserves_legacy_prefix_and_frozen_project_selection() {
         "demo",
     ];
     fs::write(&request, format!("{prefix}  - {{action: register, successor_of: 'base@v1', request_id: next, make_current: true}}\n")).unwrap();
-    assert_error(root, &args, 1, &["single operation"]);
+    assert_error(root, &args, 1, &["batch request_id"]);
     assert_eq!(before("records/base.md"), base);
     assert_eq!(before("resource-index.json"), index);
     assert_eq!(frozen(), selection);
