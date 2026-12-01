@@ -206,7 +206,9 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
+        // Use the physical path in bindings even when TEMP contains a Windows 8.3 alias.
+        let temp_root = std::env::temp_dir().canonicalize().unwrap();
+        let tmp = tempfile::tempdir_in(temp_root).unwrap();
         let path = tmp.path().join("test.library");
         fs::create_dir(&path).unwrap();
         Self {
