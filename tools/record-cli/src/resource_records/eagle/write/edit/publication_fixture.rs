@@ -11,6 +11,7 @@ pub(super) struct Probe {
     pub(super) fail_before_add: bool,
     pub(super) hidden_by_id: Option<String>,
     pub(super) fail_display: bool,
+    pub(super) web_updates: usize,
     pub(super) items: Vec<Value>,
 }
 
@@ -18,6 +19,56 @@ impl Probe {
     fn matches_id(&self, ids: &Value, id: &Value) -> bool {
         ids.as_array()
             .is_none_or(|ids| ids.contains(id) && self.hidden_by_id.as_deref() != id.as_str())
+    }
+    fn get_items(&self, params: &Value) -> Value {
+        json!(
+            self.items
+                .iter()
+                .filter(|i| self.matches_id(&params["ids"], &i["id"])
+                    && params["tags"].as_array().is_none_or(|tags| tags
+                        .iter()
+                        .all(|v| i["tags"].as_array().unwrap().contains(v))))
+                .collect::<Vec<_>>()
+        )
+    }
+
+    fn import(&mut self, input: &Value) -> Result<Value, String> {
+        self.adds += 1;
+        if self.fail_before_add {
+            return Err("unconfirmed Add".into());
+        }
+        let source = Path::new(input["source"]["path"].as_str().unwrap());
+        // A copied library carries its native cards, not this transport's counters.
+        let id = (1..)
+            .map(|n| format!("CARD-{n}"))
+            .find(|id| !self.items.iter().any(|i| i["id"] == *id))
+            .unwrap();
+        let dest = self.path.join(format!("{id}.media"));
+        fs::copy(source, &dest).unwrap();
+        self.items.push(json!({"id":id,"name":source.file_stem().unwrap().to_str().unwrap(),"filePath":dest,"noThumbnail":true,"isDeleted":false,
+            "tags":input["tags"],"annotation":input["annotation"]}));
+        save_native(&self.path, self.items.last().unwrap());
+        if self.fail_add_receipt {
+            Err("simulated lost Add receipt".into())
+        } else {
+            Ok(json!([{"type":"path","success":true,"itemId":id}]))
+        }
+    }
+
+    fn update_display(&mut self, params: &Value) -> Result<Value, String> {
+        self.web_updates += 1;
+        if self.fail_display {
+            return Err("simulated Web API interruption before save".into());
+        }
+        let i = self
+            .items
+            .iter_mut()
+            .find(|i| i["id"] == params["id"])
+            .ok_or("card unavailable")?;
+        i["name"] = params["name"].clone();
+        i["annotation"] = params["annotation"].clone();
+        save_native(&self.path, i);
+        Ok(i.clone())
     }
 }
 
@@ -140,64 +191,20 @@ impl Transport for Wire {
         p.replacements += 1;
         http::Replacement::Unconfirmed
     }
-    fn sync_card_display(&self, plan: &Value) -> Result<(), String> {
-        let mut p = self.0.borrow_mut();
-        let root = p.path.clone();
-        if p.fail_display {
-            return Err("simulated SDK interruption before save".into());
-        }
-        let i = p
-            .items
-            .iter_mut()
-            .find(|i| i["id"] == plan["identity"]["itemId"])
-            .unwrap();
-        if i["name"] != plan["expected"]["title"]
-            || i["annotation"] != plan["expected"]["annotation"]
-        {
-            return Err("refused changed card".into());
-        }
-        i["name"] = plan["target"]["title"].clone();
-        i["annotation"] = plan["target"]["annotation"].clone();
-        save_native(&root, i);
-        Ok(())
-    }
     fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
         let mut p = self.0.borrow_mut();
         match tool {
             Tool::AppInfo => Ok(json!({"libraryPath":p.path})),
-            Tool::Get => Ok(json!(
-                p.items
-                    .iter()
-                    .filter(|i| p.matches_id(&params["ids"], &i["id"])
-                        && params["tags"].as_array().is_none_or(|tags| tags
-                            .iter()
-                            .all(|v| i["tags"].as_array().unwrap().contains(v))))
-                    .collect::<Vec<_>>()
-            )),
-            Tool::Add => {
-                p.adds += 1;
-                if p.fail_before_add {
-                    return Err("unconfirmed Add".into());
-                }
-                let input = &params["items"][0];
-                let source = Path::new(input["source"]["path"].as_str().unwrap());
-                // A copied library carries its native cards, not this transport's counters.
-                let id = (1..)
-                    .map(|n| format!("CARD-{n}"))
-                    .find(|id| !p.items.iter().any(|i| i["id"] == *id))
-                    .unwrap();
-                let dest = p.path.join(format!("{id}.media"));
-                fs::copy(source, &dest).unwrap();
-                p.items.push(json!({"id":id,"name":source.file_stem().unwrap().to_str().unwrap(),"filePath":dest,"noThumbnail":true,"isDeleted":false,
-                    "tags":input["tags"],"annotation":input["annotation"]}));
-                save_native(&p.path, p.items.last().unwrap());
-                if p.fail_add_receipt {
-                    Err("simulated lost Add receipt".into())
-                } else {
-                    Ok(json!([{"type":"path","success":true,"itemId":id}]))
-                }
-            }
-            Tool::Update => panic!("unexpected unrestricted update"),
+            Tool::Get => Ok(p.get_items(&params)),
+            Tool::Add => p.import(&params["items"][0]),
+            Tool::WebLibrary => Ok(json!({"path":p.path})),
+            Tool::WebCard => p
+                .items
+                .iter()
+                .find(|i| i["id"] == params["id"] && p.hidden_by_id.as_deref() != i["id"].as_str())
+                .cloned()
+                .ok_or_else(|| "card unavailable".into()),
+            Tool::WebUpdate => p.update_display(&params),
         }
     }
 }

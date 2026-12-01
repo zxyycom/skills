@@ -1,6 +1,8 @@
-//! Exact, replayable display CAS. The receipt contains no physical paths.
+//! A published card plan authorizes one Web API write, not an atomic compare-and-set.
 
-use super::super::projection::canonical_ref;
+mod live;
+
+use super::super::projection::{canonical_ref, files, resources};
 use super::*;
 use crate::resource_records::projection::ExactRef;
 use serde::Serialize;
@@ -49,20 +51,15 @@ struct Plan {
 }
 
 impl Plan {
-    fn bound_display<'a>(&self, live: &'a LiveCard) -> Result<&'a Display, String> {
-        if self.registration_tagged != live.tagged {
-            return Err(CONFLICT.into());
-        }
-        Ok(&live.display)
-    }
-
     // Only the exact expected state may advance. A third state must not be
     // treated as a pending write, either before saving or during readback.
     fn at_target(&self, live: &LiveCard) -> Result<bool, String> {
-        let observed = self.bound_display(live)?;
-        if observed == &self.target {
+        if self.registration_tagged != live.tagged {
+            return Err(CONFLICT.into());
+        }
+        if live.display == self.target {
             Ok(true)
-        } else if observed == &self.expected {
+        } else if live.display == self.expected {
             Ok(false)
         } else {
             Err(CONFLICT.into())
@@ -71,6 +68,34 @@ impl Plan {
 }
 
 impl CardIdentity {
+    // A receipt/cardPlans entry alone cannot authorize touching an unrelated card.
+    fn check_index_binding(&self, manifest: &Value) -> Result<(), String> {
+        let mut owned = resources(manifest)?
+            .iter()
+            .flat_map(files)
+            .filter(|f| f["objectId"] == self.item_id)
+            .peekable();
+        if owned.peek().is_none() {
+            return Err(CONFLICT.into());
+        }
+        let origin = canonical_ref(&self.origin_ref)?;
+        owned.try_for_each(|file| self.check_index_file(file, &origin))
+    }
+
+    fn check_index_file(&self, file: &Value, origin: &str) -> Result<(), String> {
+        let stored = file.get("originRef").unwrap_or(&file["ref"]);
+        if file.get("target").is_some()
+            || file.get("itemId").is_some_and(|id| id != &self.item_id)
+            || file["sha256"] != self.sha256
+            || file["registrationKey"] != self.key
+            || canonical_ref(stored.as_str().ok_or(CONFLICT)?)? != origin
+            || file["filename"] != json!(self.filename)
+        {
+            return Err(CONFLICT.into());
+        }
+        Ok(())
+    }
+
     fn verify_note_identity(
         &self,
         n: &ObjectNote,
@@ -204,37 +229,6 @@ impl Eagle {
         display(&note, view).map(|_| ())
     }
 
-    fn live_media_item(&self, id: &CardIdentity) -> Result<Item, String> {
-        id.check()?;
-        if self.fixed_index_id.as_deref() == Some(&id.item_id) {
-            return Err("Eagle DISPLAY_CONFLICT: fixed index is not a media card".into());
-        }
-        self.check_path()?;
-        let item = self.by_id(&id.item_id)?.ok_or(CONFLICT)?;
-        if item.is_deleted == Some(true) {
-            return Err(CONFLICT.into());
-        }
-        Ok(item)
-    }
-
-    fn read_card(&self, id: &CardIdentity) -> Result<LiveCard, String> {
-        let item = self.live_media_item(id)?;
-        let tagged = id.check_tags(&item.tags)?;
-        let raw = item.annotation.as_deref().ok_or(CONFLICT)?;
-        let (mut original, path) = self.original_with_path(&item, true)?;
-        let note = parse_note(raw, &self.library_id, id, Some(&path))?;
-        verify(&mut original, &id.sha256)?;
-        self.check_path()?;
-        Ok(LiveCard {
-            display: Display {
-                title: item.name.ok_or(CONFLICT)?,
-                annotation: raw.into(),
-            },
-            note,
-            tagged,
-        })
-    }
-
     pub(in crate::resource_records::eagle) fn preflight_card(
         &self,
         identity: &CardIdentity,
@@ -242,7 +236,7 @@ impl Eagle {
         target: &CardView,
     ) -> Result<Value, String> {
         self.check_card_capacity(identity, target)?;
-        let live = self.read_card(identity)?;
+        let live = self.read_card(identity, None)?;
         let target = display(&live.note, target)?;
         self.check_card_history(identity, previous, &live, &target)?;
         serde_json::to_value(Plan {
@@ -262,7 +256,7 @@ impl Eagle {
         live: &LiveCard,
         target: &Display,
     ) -> Result<(), String> {
-        // If this card has a published CAS plan we know its exact raw
+        // If this card has a published plan we know its exact raw
         // annotation. Do not re-adopt a manually stripped or edited note as
         // an original legacy note; a still-pending published old value is OK.
         let loaded = self.load()?;
@@ -303,29 +297,44 @@ impl Eagle {
         Ok(p)
     }
 
+    fn published_card_plan(&self, value: &Value, revision: &str) -> Result<Plan, String> {
+        let p = self.bound_plan(value)?;
+        if self.fixed_trial {
+            return Err("Eagle UNSUPPORTED: fixed trial cannot update media displays".into());
+        }
+        let published = self.load()?;
+        if published.revision != revision
+            || published.manifest["schemaVersion"] != 2
+            || published.manifest["cardPlans"].get(&p.identity.item_id) != Some(value)
+        {
+            return Err("Eagle DISPLAY_CONFLICT: not the current published card plan".into());
+        }
+        p.identity.check_index_binding(&published.manifest)?;
+        Ok(p)
+    }
+
     pub(in crate::resource_records::eagle) fn sync_card(
         &self,
         value: &Value,
+        revision: &str,
     ) -> Result<(), String> {
-        let p = self.bound_plan(value)?;
-        let published = self.load()?;
-        if published.manifest["cardPlans"].get(&p.identity.item_id) != Some(value) {
-            return Err("Eagle DISPLAY_CONFLICT: not the current published card plan".into());
-        }
-        if p.at_target(&self.read_card(&p.identity)?)? {
+        let p = self.published_card_plan(value, revision)?;
+        let at_target = || p.at_target(&self.read_card(&p.identity, Some(revision))?);
+        if at_target()? {
             return Ok(());
         }
-        let mut offer = value.clone();
-        offer["revision"] = json!(published.revision);
-        let result = self.transport.sync_card_display(&offer);
-        // The official read API can lag the SDK. Poll only recognizable old
-        // state, never a third state, and never resubmit the mutation.
-        poll(|| {
-            p.at_target(&self.read_card(&p.identity)?)
-                .map(|done| done.then_some(()))
-        })
-        .map_err(|e| match result {
-            Ok(()) => e,
+        // No conditional update or library lock in v2: there is a race between
+        // the last read and this single POST. Never retry the write on error.
+        let result = self.transport.call(
+            Tool::WebUpdate,
+            json!({
+                "id": p.identity.item_id, "name": p.target.title, "annotation": p.target.annotation
+            }),
+        );
+        // A dropped reply may still have applied. Only an independent read in
+        // the same revision and library can confirm; never poll a third state.
+        poll(|| at_target().map(|done| done.then_some(()))).map_err(|e| match result {
+            Ok(_) => e,
             Err(why) => format!("{why}; {e}"),
         })
     }
@@ -335,8 +344,8 @@ impl Eagle {
         value: &Value,
     ) -> Result<(), String> {
         let p = self.bound_plan(value)?;
-        let live = self.read_card(&p.identity)?;
-        if p.bound_display(&live)? != &p.target {
+        let live = self.read_card(&p.identity, None)?;
+        if !p.at_target(&live)? {
             return Err("Eagle DISPLAY_UNVERIFIED: card not at published target".into());
         }
         Ok(())

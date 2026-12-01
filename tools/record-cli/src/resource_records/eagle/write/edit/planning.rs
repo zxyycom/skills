@@ -173,9 +173,7 @@ impl<'a> Planner<'a> {
             summary,
             cards,
         };
-        if self.eagle.fixed_index_id.is_some() {
-            check_capacity(draft.manifest, self.op, &plan)?;
-        }
+        check_capacity(draft.manifest, self.op, &plan)?;
         Ok(plan)
     }
 
@@ -227,7 +225,9 @@ fn check_candidate(
     pending: bool,
 ) -> Result<(), String> {
     if applying_trial && !cards.is_empty() {
-        return Err("Eagle UNSUPPORTED: fixed trial cannot synchronize media cards; use the bound v2 companion".into());
+        return Err(
+            "Eagle UNSUPPORTED: the fixed-index trial does not enable media card updates".into(),
+        );
     }
     if pending
         && draft
@@ -244,7 +244,7 @@ fn check_candidate(
 }
 
 fn check_capacity(mut candidate: Value, op: &Operation, plan: &Plan) -> Result<(), String> {
-    install(&mut candidate, op, plan, &plan.cards);
+    install(&mut candidate, op, plan, &plan.cards)?;
     // Account for envelope fields and the size of a still-unknown import's
     // escaped CAS note (bounded to 256 KiB each by the card owner).
     let pending = plan.cards.contains_key(PENDING_OBJECT);
@@ -326,23 +326,27 @@ pub(in crate::resource_records::eagle::write) fn install(
     op: &Operation,
     plan: &Plan,
     cards: &Plans,
-) {
+) -> Result<(), String> {
     for (id, value) in cards {
         m["cardPlans"][id] = value.clone();
     }
     super::intent::clear(m, op);
-    let mut summary = plan.summary.clone();
-    summary["cards"] = display_titles(cards);
-    let receipt = json!({"requestHash":plan.request_hash,"planDigest":plan.plan_digest,"summary":summary,"cardIds":cards.keys().collect::<Vec<_>>()});
-    if let Some(id) = super::receipt_key(op) {
-        m["receipts"][id] = receipt;
+    let slot = if let Some(id) = super::receipt_key(op) {
+        &mut m["receipts"][id]
     } else if matches!(
         op,
         Operation::MetadataUpdateRef { .. } | Operation::MetadataUpdate { .. }
     ) && let Some(text) = plan.summary["ref"].as_str()
     {
-        m["corrections"][text] = receipt;
-    }
+        &mut m["corrections"][text]
+    } else {
+        return Ok(());
+    };
+    let mut summary = plan.summary.clone();
+    summary["cards"] = display_titles(cards);
+    *slot = json!({"requestHash":plan.request_hash,"planDigest":plan.plan_digest,
+        "summary":summary,"cardIds":cards.keys().collect::<Vec<_>>(),"cardPlanDigest":digest_value(cards)?});
+    Ok(())
 }
 
 fn display_titles(cards: &Plans) -> Value {

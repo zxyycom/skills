@@ -123,8 +123,7 @@ impl Eagle {
     pub(super) fn fixed_preflight(&self, id: &str, expected: &str) -> Result<(), String> {
         self.ensure_replacement_enabled()?;
         self.hold_fixed_writer()?;
-        self.check_fixed_revision(id, expected)?;
-        self.transport.probe_index_writer(expected)
+        self.check_fixed_revision(id, expected)
     }
 
     pub(super) fn check_fixed_revision(&self, id: &str, expected: &str) -> Result<(), String> {
@@ -165,7 +164,7 @@ impl Eagle {
         let (_stage, path) = self.stage_fixed(&next)?;
         self.check_fixed_revision(id, expected)?;
         *offered_revision = Some(next.revision.clone());
-        let receipt = self.transport.replace_index(IndexReplacement {
+        let submission = self.transport.replace_index(IndexReplacement {
             library: &self.library,
             id,
             prior: expected,
@@ -173,7 +172,7 @@ impl Eagle {
             seed,
             source: &path,
         });
-        self.confirm_fixed_replacement(id, expected, &next.revision, receipt)
+        self.confirm_fixed_replacement(id, expected, &next.revision, submission)
     }
 
     fn stage_fixed(&self, next: &Loaded) -> Result<(tempfile::TempDir, PathBuf), String> {
@@ -190,19 +189,44 @@ impl Eagle {
         Ok((stage, path))
     }
 
+    fn observe_fixed_replacement(
+        &self,
+        id: &str,
+        expected: &str,
+        submission: &Replacement,
+    ) -> Result<Loaded, String> {
+        let mut delay = Duration::from_millis(50);
+        loop {
+            let observed = self.fixed_current(id);
+            let Replacement::Submitted(pending) = submission else {
+                return observed;
+            };
+            let waiting = match &observed {
+                Ok(state) => state.revision == expected,
+                Err(e) => e.starts_with("Eagle INDEX_UNAVAILABLE:"),
+            };
+            let remaining = pending.until.saturating_duration_since(Instant::now());
+            if !waiting || remaining.is_zero() {
+                return observed;
+            }
+            thread::sleep(delay.min(remaining));
+            delay = (delay * 2).min(Duration::from_millis(750));
+        }
+    }
+
     fn confirm_fixed_replacement(
         &self,
         id: &str,
         expected: &str,
         next: &str,
-        receipt: Replacement,
+        submission: Replacement,
     ) -> Result<(), String> {
-        match self.fixed_current(id) {
+        match self.observe_fixed_replacement(id, expected, &submission) {
             Ok(observed) if observed.revision == next => Ok(()),
-            Ok(observed) if observed.revision == expected && receipt == Replacement::Rejected => {
+            Ok(observed) if observed.revision == expected && matches!(submission, Replacement::Rejected) => {
                 Err("Eagle WRITE_NOT_APPLIED: replacement rejected; verified prior index".into())
             }
-            Ok(observed) if observed.revision == expected && receipt == Replacement::NotInvoked => {
+            Ok(observed) if observed.revision == expected && matches!(submission, Replacement::NotInvoked) => {
                 Err("Eagle WRITE_NOT_APPLIED: companion did not invoke replaceFile; verified prior index".into())
             }
             observation => Err(format!(

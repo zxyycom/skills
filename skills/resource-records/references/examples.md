@@ -194,7 +194,7 @@ New-Item -ItemType Directory originals | Out-Null
 
 ### 这些 Eagle 示例只做预检
 
-这三个预检无需库绑定或插件。它们核对请求形状和登记字节，不判定目标 ID 是否已存在。对已命名 ID 追加版本不必重填标题；改名和首次建立用[各自的标题规则](batch-requests.md#eagle-资源标题)。库内能力、旧值和写后可见性须在获准目标上另验，见[写入门槛](cli-operations.md#eagle-写入启用门槛)。
+这三个预检无需库绑定或插件。它们核对请求形状和登记字节，不判定目标 ID 是否已存在。对已命名 ID 追加版本不必重填标题；改名和首次建立用[各自的标题规则](batch-requests.md#eagle-资源标题)。库内能力、旧值和写后可见性须在获准目标上另验，见[写入门槛](eagle-write.md#eagle-写入启用门槛)。
 
 ## Eagle 隔离版本登记
 
@@ -238,7 +238,7 @@ if ($plan.replayed) { throw '该请求已有回执；停止新登记演练，按
 $plan | ConvertTo-Json -Depth 20
 ```
 
-**单独授权后才应用当前这一项。** 核对上表结果、成员、旧／新标题和计划摘要。若不是预期的空库／前序，停止，不用猜测的引用继续。绑定同版后台服务，仅在本次写入及恢复范围获准后执行：
+**单独授权后才应用当前这一项。** 核对上表结果、成员、旧／新标题和计划摘要。若不是预期的空库／前序，停止，不用猜测的引用继续。按[写入指南](eagle-write.md)绑定固定索引插件，确认 Eagle 内置 HTTP v2（Build 21+）可用。保持同库且不并行手工改卡；本次写入及恢复范围获准后执行：
 
 ```powershell
 $raw = & $rr batch --request-file $file @bound --apply --expect-plan $plan.planDigest --json
@@ -261,6 +261,6 @@ foreach ($ref in '1@v1','1@v2','73@v3') {
 if ($LASTEXITCODE -ne 0) { throw '前序回读失败' }
 ```
 
-在 `show` 的 `result.selected` 比对 `snapshot`、`current` 和 `parent`；在 `fetch` 的 `result` 核对 `ref` 与 `sha256`：前两版对应第一张 PNG，第三版对应第二张。追溯应为 `73@v3 → 1@v2 → 1@v1`。在 Eagle 应看到两张媒体卡（不计索引）：旧原件的名称是 v2 标题、备注含 v1 和 v2；换入的原件显示 v3 标题，备注中的 v3 不是当前版。客户端实看不能由索引回执代替。
+在 `show` 的 `result.selected` 比对 `snapshot`、`current` 和 `parent`；在 `fetch` 的 `result` 核对 `ref` 与 `sha256`：前两版对应第一张 PNG，第三版对应第二张。追溯应为 `73@v3 → 1@v2 → 1@v1`。再按索引中的媒体条目 ID 核对两张原卡（不计索引），而不是按同名搜索结果验收。预期：旧原件的名称是 v2 标题、备注含 v1 和 v2；换入的原件显示 v3 标题，备注中的 v3 不是当前版。将索引回读、原卡名称与备注的回读、客户端实看分别记录。以上是验收预期，不是实机结果。
 
 要试另外两种[后继组合](batch-requests.md#eagle-版本登记与订正)，**分别从已完成订正、尚未执行末行的隔离基线开始**。复制末行请求并给新意图独立的 `request_id`：同号换原件只去掉 `target_id`，预期 `1@v3`、新原件摘要；换号复用只去掉 `source` 和 `expected_sha256`，预期 `73@v3`、仍为 v2 的原件摘要。默认都不启用。若原请求曾经提交且结果未知，不做这些变体，先按[恢复与对账](batch-requests.md#恢复与对账)核实原请求。

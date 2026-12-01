@@ -2,49 +2,6 @@
 use super::*;
 
 impl Transport for Fake {
-    fn sync_card_display(&self, offer: &Value) -> Result<(), String> {
-        let mut p = self.0.borrow_mut();
-        if p.share_cards_with_sdk || p.replacement.is_none() {
-            return Err("fixture has no in-memory display writer".into());
-        }
-        let id = offer["identity"]["itemId"]
-            .as_str()
-            .ok_or("missing media ID")?;
-        let published = fixture_published_card(&p, id, offer)?;
-        let item = p
-            .items
-            .iter_mut()
-            .find(|i| i["id"] == id)
-            .ok_or("fixture media missing")?;
-        if !item["tags"]
-            .as_array()
-            .is_some_and(|tags| tags.iter().any(|t| t == OBJECT_TAG))
-            || item["isDeleted"] != false
-        {
-            return Err("fixture target is not a managed media card".into());
-        }
-        let actual = json!({"title":item["name"],"annotation":item["annotation"]});
-        if actual == published["target"] {
-            return Ok(());
-        }
-        if actual != published["expected"] {
-            return Err("fixture display CAS conflict".into());
-        }
-        let title = published["target"]["title"]
-            .as_str()
-            .ok_or("invalid target title")?;
-        let annotation = published["target"]["annotation"]
-            .as_str()
-            .ok_or("invalid target annotation")?;
-        item["name"] = json!(title);
-        item["annotation"] = json!(annotation);
-        Ok(())
-    }
-
-    fn can_publish_legacy_fixture(&self) -> bool {
-        !self.0.borrow().block_legacy_publication
-    }
-
     fn can_replace_index(&self) -> bool {
         self.0.borrow().replacement.is_some()
     }
@@ -114,7 +71,6 @@ impl Transport for Fake {
             }
             Tool::Get => {
                 p.gets.push(params.clone());
-                p.read_shared_cards()?;
                 let filtered = p.items.iter().filter(|item| {
                     params["ids"]
                         .as_array()
@@ -133,9 +89,6 @@ impl Transport for Fake {
             }
             Tool::Add => {
                 p.adds += 1;
-                if p.fail_before_add {
-                    return Err("receipt lost before visibility".into());
-                }
                 let input = &params["items"][0];
                 let src = PathBuf::from(input["source"]["path"].as_str().unwrap());
                 assert_eq!(input["source"]["type"], "path");
@@ -149,58 +102,62 @@ impl Transport for Fake {
                 let item = json!({"id":id,"name":src.file_stem().and_then(|n|n.to_str()).unwrap(),
                     "isDeleted":false,"tags":input["tags"],"annotation":input["annotation"],
                     "filePath":copied,"thumbnailPath":copied,"noThumbnail":true});
-                p.record_import(item)?;
+                p.items.push(item);
                 if p.fail_add_receipt {
                     return Err("receipt lost after save".into());
                 }
                 Ok(json!([{"type":"path","success":true,"itemId":id}]))
             }
-            Tool::Update => {
-                p.updates += 1;
-                if p.lose_update_before_save {
-                    return Err("write interrupted before pointer update".into());
+            Tool::WebLibrary => {
+                assert_eq!(params, json!({}));
+                Ok(json!({"path":p.web_library.as_ref().unwrap_or(&p.path)}))
+            }
+            Tool::WebCard => {
+                assert_eq!(params, json!({"id":params["id"]}));
+                if !p.web_updates.is_empty() {
+                    p.reads_after_update += 1;
                 }
-                let input = &params["items"][0];
-                let item = p.items.iter_mut().find(|i| i["id"] == input["id"]).unwrap();
-                for field in ["tags", "annotation"] {
-                    if input.get(field).is_some() {
-                        item[field] = input[field].clone();
-                    }
+                if let Some(next) = p.switch_web_library_after_get.take() {
+                    p.web_library = Some(next);
                 }
-                if p.lose_update_receipt_after_save {
-                    return Err("pointer updated, but receipt lost".into());
+                let mut card = p
+                    .items
+                    .iter()
+                    .find(|i| i["id"] == params["id"])
+                    .cloned()
+                    .ok_or("unknown card")?;
+                if p.omit_web_deleted {
+                    card.as_object_mut().unwrap().remove("isDeleted");
                 }
-                Ok(json!([{"id":input["id"],"success":true}]))
+                Ok(card)
+            }
+            Tool::WebUpdate => {
+                // v2 is an update by ID, not a server-side compare-and-swap.
+                assert_eq!(
+                    params,
+                    json!({"id":params["id"],"name":params["name"],"annotation":params["annotation"]})
+                );
+                p.web_updates.push(params.clone());
+                let result = p.update_result;
+                let item = p
+                    .items
+                    .iter_mut()
+                    .find(|i| i["id"] == params["id"])
+                    .ok_or("unknown card")?;
+                let mut reply = item.clone();
+                reply["name"] = params["name"].clone();
+                reply["annotation"] = params["annotation"].clone();
+                if !matches!(result, UpdateResult::EchoWithoutSave) {
+                    *item = reply.clone();
+                }
+                if matches!(result, UpdateResult::ErrorAfterSave) {
+                    Err("lost update response".into())
+                } else {
+                    Ok(reply)
+                }
             }
         }
     }
-}
-
-fn fixture_published_card(p: &Plugin, id: &str, offer: &Value) -> Result<Value, String> {
-    if id == "FIXED" || !valid_item_id(id) {
-        return Err("invalid fixture display locator".into());
-    }
-    let index = p
-        .items
-        .iter()
-        .find(|i| i["id"] == "FIXED")
-        .ok_or("fixture fixed item missing")?;
-    let bytes = fs::read(
-        index["filePath"]
-            .as_str()
-            .ok_or("missing fixture index path")?,
-    )
-    .map_err(|e| e.to_string())?;
-    let mut plan = offer.clone();
-    if plan.as_object_mut().and_then(|o| o.remove("revision")) != Some(json!(sha(&bytes))) {
-        return Err("stale fixture display revision".into());
-    }
-    let envelope: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let manifest = &envelope["payload"]["manifest"];
-    if manifest["libraryId"] != plan["libraryId"] || manifest["cardPlans"].get(id) != Some(&plan) {
-        return Err("display is not the current published fixture plan".into());
-    }
-    Ok(plan)
 }
 
 fn save_with_different_object(p: &mut Plugin, source: &Path, target: &Path) {

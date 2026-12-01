@@ -1,20 +1,20 @@
-//! Independently observable SDK writes and official reads of one temporary media card.
+//! Isolated Web API state and checked original. No plugin or HTTP server is started.
 use super::*;
 use crate::resource_records::eagle::service::{CardIdentity, CardView};
 
 struct Card {
-    host: Mailbox,
+    f: Fixture,
+    index: PathBuf,
     identity: CardIdentity,
-    state: PathBuf,
     original: PathBuf,
 }
 
 impl Card {
     fn new() -> Self {
-        let host = Mailbox::new();
-        let library = host.f.probe.borrow().path.clone();
+        let f = Fixture::writable_fixed(json!([]));
+        let library = f.probe.borrow().path.clone();
         let original = library.join("42.media");
-        let state = library.join(".fixture-card-CARD.json");
+        let index = library.join("index.json");
         fs::write(&original, b"unchanged image").unwrap();
         let identity = CardIdentity {
             item_id: "CARD".into(),
@@ -28,32 +28,33 @@ impl Card {
         let item = json!({"id":"CARD","name":"42","isDeleted":false,"annotation":note.to_string(),
             "tags":[OBJECT_TAG,format!("rr-registration-{}",sha(b"fixture-key")),"keep"],
             "star":4,"folders":["personal"],"filePath":original});
-        fs::write(&state, item.to_string()).unwrap();
+        f.probe.borrow_mut().items.push(item);
         Self {
-            host,
+            f,
+            index,
             identity,
-            state,
             original,
         }
     }
 
     fn writer(&self) -> Eagle {
-        let mut e = self.host.f.reopen_fixed();
-        // The SDK is a separate process. Official card_get sees its persisted
-        // test state, not a pre-filled response or an echoed SDK receipt.
-        let inner = std::mem::replace(&mut e.transport, Box::new(Loopback));
-        e.transport = Box::new(OfficialRead {
-            state: self.state.clone(),
-            inner,
-        });
-        Companion::fixture(&mut e, self.host.dir.clone(), "FIXED");
-        e
+        self.f.reopen_fixed()
     }
-
     fn item(&self) -> Value {
-        serde_json::from_slice(&fs::read(&self.state).unwrap()).unwrap()
+        self.f.probe.borrow().items[1].clone()
     }
-
+    fn set_item(&self, item: &Value) {
+        self.f.probe.borrow_mut().items[1] = item.clone();
+    }
+    fn plan(&self) -> Value {
+        self.writer()
+            .preflight_card(&self.identity, None, &view())
+            .unwrap()
+    }
+    fn sync(&self, plan: &Value) -> Result<(), String> {
+        self.writer()
+            .sync_card(plan, &sha(&fs::read(&self.index).unwrap()))
+    }
     fn publish(&self, plan: &Value) {
         let binding = json!({"objectId":"CARD","originRef":"42@v1","registrationKey":"fixture-key",
             "sha256":self.identity.sha256,"filename":self.identity.filename,"ref":"42@v1"});
@@ -69,23 +70,7 @@ impl Card {
                 "snapshot":rows[1]["snapshot"],"file":reused}]}],"cardPlans":{"CARD":plan}
         }})
         .to_string();
-        fs::write(&self.host.index,format!(r#"{{"format":"resource-records-fixed-index-v1","sha256":"{}","payload":{payload}}}"#,sha(payload.as_bytes()))).unwrap();
-    }
-}
-
-struct OfficialRead {
-    state: PathBuf,
-    inner: Box<dyn Transport>,
-}
-
-impl Transport for OfficialRead {
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
-        if matches!(tool, Tool::Get) && params["ids"] == json!(["CARD"]) {
-            let bytes = fs::read(&self.state).map_err(|e| e.to_string())?;
-            let item: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-            return Ok(json!([item]));
-        }
-        self.inner.call(tool, params)
+        fs::write(&self.index,format!(r#"{{"format":"resource-records-fixed-index-v1","sha256":"{}","payload":{payload}}}"#,sha(payload.as_bytes()))).unwrap();
     }
 }
 
@@ -99,81 +84,80 @@ fn view() -> CardView {
 }
 
 #[test]
-fn published_display_recovers_after_sdk_error_by_readback_without_replacing_or_importing() {
+fn lost_web_update_response_requires_same_card_readback_and_only_one_write() {
     let card = Card::new();
     let before = card.item();
-    let plan = card
-        .writer()
-        .preflight_card(&card.identity, None, &view())
-        .unwrap();
-    assert_eq!(plan["expected"]["title"], "42");
+    let plan = card.plan();
+    assert_eq!(
+        plan["expected"],
+        json!({"title":before["name"],"annotation":before["annotation"]})
+    );
+    assert!(card.f.probe.borrow().web_updates.is_empty());
     card.publish(&plan);
-    let fixed = fs::read(&card.host.index).unwrap();
-    let _sdk = card.host.host("lost-display-receipt");
-    assert!(card.writer().verify_card(&plan).is_err());
-    card.writer().sync_card(&plan).unwrap();
+    let fixed = fs::read(&card.index).unwrap();
+    card.f.probe.borrow_mut().update_result = fixture::UpdateResult::ErrorAfterSave;
+    card.sync(&plan).unwrap();
+    assert!(card.f.probe.borrow().reads_after_update > 0);
     card.writer().verify_card(&plan).unwrap();
-    card.writer().sync_card(&plan).unwrap();
-
+    card.sync(&plan).unwrap();
     let mut expected = before.clone();
     let mut note: Value = serde_json::from_str(before["annotation"].as_str().unwrap()).unwrap();
     note["versions"] = json!(view().versions);
     expected["annotation"] = json!(note.to_string());
     expected["name"] = json!("新名");
     assert_eq!(card.item(), expected);
+    let probe = card.f.probe.borrow();
     assert_eq!(
-        fs::read_to_string(card.host.f.tmp.path().join("display-calls")).unwrap(),
-        "CARD\n"
+        probe.web_updates,
+        [json!({"id":"CARD","name":"新名","annotation":expected["annotation"]})]
     );
     assert_eq!(fs::read(&card.original).unwrap(), b"unchanged image");
-    assert_eq!(fs::read(&card.host.index).unwrap(), fixed);
-    assert!(card.host.calls().is_empty());
-    assert_eq!(card.host.f.probe.borrow().adds, 0);
+    assert_eq!(fs::read(&card.index).unwrap(), fixed);
+    assert_eq!((probe.adds, probe.replacements), (0, 0));
 }
 
 #[test]
-fn changed_display_at_sdk_boundary_is_not_overwritten() {
+fn echoed_update_is_not_confirmation_when_independent_get_still_shows_old_state() {
     let card = Card::new();
-    let plan = card
-        .writer()
-        .preflight_card(&card.identity, None, &view())
-        .unwrap();
+    let before = card.item();
+    let plan = card.plan();
     card.publish(&plan);
-    let _sdk = card.host.host("edit-during-display");
-    let err = card.writer().sync_card(&plan).unwrap_err();
-    assert!(err.contains("DISPLAY_CONFLICT"), "{err}");
-    assert_eq!(card.item()["name"], "hand edit");
-    assert!(!card.host.f.tmp.path().join("display-calls").exists());
-    assert!(card.host.calls().is_empty());
+    card.f.probe.borrow_mut().update_result = fixture::UpdateResult::EchoWithoutSave;
+    assert!(card.sync(&plan).is_err());
+    let p = card.f.probe.borrow();
+    assert_eq!(p.web_updates.len(), 1);
+    assert!(p.reads_after_update > 0);
+    assert_eq!(card.item(), before);
+    assert_eq!((p.adds, p.replacements), (0, 0));
 }
 
 #[test]
-fn binding_changed_during_final_card_read_refuses_before_save() {
-    for mode in ["revoke-during-final-read", "rebind-during-final-read"] {
-        let card = Card::new();
-        let before = card.item();
-        let plan = card
-            .writer()
-            .preflight_card(&card.identity, None, &view())
-            .unwrap();
-        card.publish(&plan);
-        let _sdk = card.host.host(mode);
-        let result = card.writer().sync_card(&plan);
-        if mode == "revoke-during-final-read" {
-            assert!(!card.host.config.exists());
-        } else {
-            let config: Value =
-                serde_json::from_slice(&fs::read(&card.host.config).unwrap()).unwrap();
-            assert_eq!(config["itemId"], "OTHER");
-        }
-        assert!(
-            !card.host.f.tmp.path().join("display-calls").exists(),
-            "{mode}: save called"
-        );
-        assert_eq!(card.item(), before);
-        assert!(card.host.calls().is_empty());
-        assert!(result.unwrap_err().contains("service refused: unavailable"));
+fn changed_display_before_web_update_is_not_overwritten() {
+    let card = Card::new();
+    let plan = card.plan();
+    card.publish(&plan);
+    for (key, value) in [("name", "hand edit"), ("annotation", "personal notes")] {
+        let mut edited = card.item();
+        edited["name"] = plan["expected"]["title"].clone();
+        edited[key] = json!(value);
+        card.set_item(&edited);
+        assert!(card.sync(&plan).is_err());
+        assert_eq!(card.item(), edited);
     }
+    assert!(card.f.probe.borrow().web_updates.is_empty());
+}
+
+#[test]
+fn wrong_web_library_refuses_before_card_update() {
+    let card = Card::new();
+    let before = card.item();
+    let plan = card.plan();
+    card.publish(&plan);
+    let another = tempfile::tempdir().unwrap();
+    card.f.probe.borrow_mut().switch_web_library_after_get = Some(another.path().to_path_buf());
+    assert!(card.sync(&plan).unwrap_err().contains("WRONG_LIBRARY"));
+    assert!(card.f.probe.borrow().web_updates.is_empty());
+    assert_eq!(card.item(), before);
 }
 
 #[test]
@@ -185,14 +169,13 @@ fn original_five_field_note_upgrades_without_inventing_a_filename_or_registratio
         "key":"fixture-key","sha256":card.identity.sha256});
     item["annotation"] = json!(note.to_string());
     item["tags"] = json!([OBJECT_TAG, "keep"]);
-    fs::write(&card.state, item.to_string()).unwrap();
+    card.set_item(&item);
     let plan = card
         .writer()
         .preflight_card(&card.identity, None, &view())
         .unwrap();
     card.publish(&plan);
-    let _sdk = card.host.host("normal");
-    card.writer().sync_card(&plan).unwrap();
+    card.sync(&plan).unwrap();
     let mut visible = card.item();
     assert_eq!(visible["tags"], item["tags"]);
     let mut decoded: Value = serde_json::from_str(visible["annotation"].as_str().unwrap()).unwrap();
@@ -205,12 +188,12 @@ fn original_five_field_note_upgrades_without_inventing_a_filename_or_registratio
         .as_array_mut()
         .unwrap()
         .push(json!(format!("rr-registration-{}", sha(b"fixture-key"))));
-    fs::write(&card.state, visible.to_string()).unwrap();
+    card.set_item(&visible);
     assert!(card.writer().verify_card(&plan).is_err());
 }
 
 #[test]
-fn legacy_missing_filename_requires_verified_basename_at_sdk() {
+fn legacy_missing_filename_requires_verified_original_basename() {
     let card = Card::new();
     let actual = card.original.with_file_name("42.png");
     fs::copy(&card.original, &actual).unwrap();
@@ -220,26 +203,18 @@ fn legacy_missing_filename_requires_verified_basename_at_sdk() {
     item["annotation"] = json!(note.to_string());
     item["name"] = json!("42.png");
     item["filePath"] = json!(actual);
-    fs::write(&card.state, item.to_string()).unwrap();
-    let eagle = card.writer();
-    let plan = eagle.preflight_card(&card.identity, None, &view()).unwrap();
+    card.set_item(&item);
+    let plan = card.plan();
     card.publish(&plan);
-    let _sdk = card.host.host("normal");
-    let mut offer = plan.clone();
-    offer["revision"] = json!(sha(&fs::read(&card.host.index).unwrap()));
-
-    // Same item, bytes AND displayed filename; only the actual basename is
-    // different. Bypass the CLI preflight and demand an independent SDK refusal.
     item["filePath"] = json!(card.original);
-    fs::write(&card.state, item.to_string()).unwrap();
-    assert!(eagle.transport.sync_card_display(&offer).is_err());
-    assert!(!card.host.f.tmp.path().join("display-calls").exists());
+    card.set_item(&item);
+    assert!(card.sync(&plan).is_err());
+    assert!(card.f.probe.borrow().web_updates.is_empty());
     assert_eq!(card.item(), item);
 
     item["filePath"] = json!(actual);
-    fs::write(&card.state, item.to_string()).unwrap();
-    eagle.sync_card(&plan).unwrap();
-    eagle.verify_card(&plan).unwrap();
+    card.set_item(&item);
+    card.sync(&plan).unwrap();
     let mut written: Value =
         serde_json::from_str(card.item()["annotation"].as_str().unwrap()).unwrap();
     assert_eq!(
@@ -247,31 +222,62 @@ fn legacy_missing_filename_requires_verified_basename_at_sdk() {
         Some(json!(view().versions))
     );
     assert_eq!(written, note);
-    assert_eq!(
-        fs::read_to_string(card.host.f.tmp.path().join("display-calls")).unwrap(),
-        "CARD\n"
-    );
+    assert_eq!(card.f.probe.borrow().web_updates.len(), 1);
 }
 
 #[test]
-fn display_service_requires_current_published_plan_and_matching_original_bytes() {
+fn display_update_requires_current_published_plan_and_matching_original_bytes() {
     let card = Card::new();
-    let eagle = card.writer();
-    let plan = eagle.preflight_card(&card.identity, None, &view()).unwrap();
+    let plan = card.plan();
     card.publish(&plan);
-    let _sdk = card.host.host("normal");
-    let mut offer = plan.clone();
-    offer["revision"] = json!(sha(&fs::read(&card.host.index).unwrap()));
-    let mut unapproved = offer.clone();
+    let mut unapproved = plan.clone();
     unapproved["target"]["title"] = json!("not approved");
-    // Call the transport directly: the SDK service must enforce policy even
-    // when an IPC sender bypasses the Rust planner's checks.
-    assert!(eagle.transport.sync_card_display(&unapproved).is_err());
+    assert!(card.sync(&unapproved).is_err());
+    assert!(card.writer().sync_card(&plan, &"a".repeat(64)).is_err());
+    // A saved plan is not authority for a card absent from the index's file bindings.
+    let valid = fs::read(&card.index).unwrap();
+    let envelope: Value = serde_json::from_slice(&valid).unwrap();
+    let mut payload = envelope["payload"].clone();
+    for r in payload["manifest"]["resources"].as_array_mut().unwrap() {
+        r["versions"][0]["file"]["objectId"] = json!("ANOTHER");
+    }
+    let raw = payload.to_string();
+    fs::write(
+        &card.index,
+        format!(
+            r#"{{"format":"resource-records-fixed-index-v1","sha256":"{}","payload":{raw}}}"#,
+            sha(raw.as_bytes())
+        ),
+    )
+    .unwrap();
+    assert!(card.sync(&plan).is_err());
+    fs::write(&card.index, valid).unwrap();
+    // An explicit V4 deletion wins even when v2 omits the flag. The old
+    // display must not trigger a POST; an exact target is not a verified card.
+    let original = card.item();
+    let mut deleted = original.clone();
+    deleted["isDeleted"] = json!(true);
+    card.f.probe.borrow_mut().omit_web_deleted = true;
+    card.set_item(&deleted);
+    assert!(card.sync(&plan).unwrap_err().contains("DISPLAY_CONFLICT"));
+    deleted["name"] = plan["target"]["title"].clone();
+    deleted["annotation"] = plan["target"]["annotation"].clone();
+    card.set_item(&deleted);
+    assert!(card.writer().verify_card(&plan).is_err());
+    deleted["filePath"] = json!(card.original.with_file_name("missing.media"));
+    card.set_item(&deleted);
+    assert!(
+        card.writer()
+            .verify_card(&plan)
+            .unwrap_err()
+            .contains("DISPLAY_CONFLICT")
+    );
+    card.set_item(&original);
+    card.f.probe.borrow_mut().omit_web_deleted = false;
     fs::write(&card.original, b"different original").unwrap();
-    assert!(eagle.transport.sync_card_display(&offer).is_err());
+    assert!(card.sync(&plan).is_err());
     assert_eq!(card.item()["name"], "42");
-    assert!(!card.host.f.tmp.path().join("display-calls").exists());
-    assert!(card.host.calls().is_empty());
+    assert!(card.f.probe.borrow().web_updates.is_empty());
 }
 
 #[test]
@@ -298,7 +304,7 @@ fn preflight_rejects_unproven_names_notes_registration_markers_and_oversize_disp
     ] {
         let mut drift = item.clone();
         drift[field] = value;
-        fs::write(&card.state, drift.to_string()).unwrap();
+        card.set_item(&drift);
         assert!(
             writer
                 .preflight_card(&card.identity, None, &view())
@@ -307,6 +313,7 @@ fn preflight_rejects_unproven_names_notes_registration_markers_and_oversize_disp
         );
         assert_eq!(card.item(), drift);
     }
+    assert!(card.f.probe.borrow().web_updates.is_empty());
     let mut large = view();
     large.versions[1]["snapshot"]["body"] = json!("x".repeat(256 * 1024));
     assert!(

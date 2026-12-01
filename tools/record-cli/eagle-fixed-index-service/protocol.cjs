@@ -5,10 +5,9 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { TextDecoder } = require("node:util");
 
-const format = "resource-records-eagle-service-v1";
 const indexLimit = 128 * 1024 * 1024;
 const messageLimit = 8192;
-const jobPattern = /^rr-eagle-[A-Za-z0-9_-]{6,64}$/;
+const requestName = /^(rr-set-[A-Za-z0-9_-]{6,64})\.request$/;
 const indexPrefix =
   /^\{"format":"resource-records-fixed-index-v1","sha256":"([a-f0-9]{64})","payload":/;
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -19,8 +18,10 @@ const id = (value) =>
 const text = (bytes) =>
   new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 
+class ProtocolError extends Error {}
+
 function need(condition, code) {
-  if (!condition) throw new Error(code);
+  if (!condition) throw new ProtocolError(code);
 }
 
 function exactKeys(value, keys) {
@@ -44,7 +45,8 @@ function normal(value, paths = path) {
     return null;
   if (paths !== path.win32) return paths.resolve(value);
   if (value.startsWith("\\\\?\\")) {
-    value = value.slice(4).replace(/^unc\\/i, "\\\\");
+    value = value.slice(4);
+    if (/^unc\\/i.test(value)) value = "\\\\" + value.slice(4);
   }
   if (!/^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i.test(value)) return null;
   return paths.resolve(value).toLowerCase();
@@ -78,16 +80,18 @@ async function directory(value) {
 async function readBounded(file, limit) {
   const real = await fs.realpath(file);
   need(same(file, real), "path");
-  const entry = await fs.lstat(real);
-  need(entry.isFile() && entry.nlink === 1, "path");
+  const entry = await fs.lstat(real, { bigint: true });
+  need(entry.isFile() && entry.nlink === 1n, "path");
   const handle = await fs.open(real, "r");
   try {
-    const stat = await handle.stat();
+    const stat = await handle.stat({ bigint: true });
     need(
-      stat.ino === entry.ino && stat.dev === entry.dev && stat.size <= limit,
+      stat.ino === entry.ino &&
+        stat.dev === entry.dev &&
+        stat.size <= BigInt(limit),
       "path"
     );
-    return await readExact(handle, stat.size);
+    return await readExact(handle, Number(stat.size));
   } finally {
     await handle.close();
   }
@@ -152,138 +156,58 @@ function checkMailbox(mailbox, library) {
   );
 }
 
-function readRequest(bytes, job) {
+function readRequest(bytes, binding) {
   const req = JSON.parse(text(bytes));
-  const fields = [
-    "format",
-    "action",
-    "requestId",
-    "library",
-    "libraryId",
-    "itemId",
-    "prior",
-    "next",
-    "expiresAt"
-  ];
   need(
-    exactKeys(req, fields) && req.format === format && req.requestId === job,
-    "binding"
-  );
-  need(
-    id(req.itemId) && hash(req.prior) && Number.isSafeInteger(req.expiresAt),
-    "binding"
-  );
-  need(
-    ["probe", "probe-v2"].includes(req.action)
-      ? req.next === null
-      : ["replace", "sync-display"].includes(req.action) && hash(req.next),
+    exactKeys(req, ["library", "libraryId", "itemId", "prior", "next"]) &&
+      same(req.library, binding.library) &&
+      req.libraryId === binding.libraryId &&
+      req.itemId === binding.itemId &&
+      hash(req.prior) &&
+      hash(req.next),
     "binding"
   );
   return req;
 }
 
-function checkDeadline(req) {
-  const now = Date.now();
-  need(now < req.expiresAt && req.expiresAt <= now + 30_000, "expired");
-}
-
-function checkRequestBinding(req, binding) {
-  need(
-    same(req.library, binding.library) &&
-      req.libraryId === binding.libraryId &&
-      req.itemId === binding.itemId,
-    "binding"
-  );
-  checkDeadline(req);
-}
-
-function readEnvelope(bytes, expected, binding, parent) {
-  need(digest(bytes) === expected, "candidate");
+// The CLI validates resource semantics. Here only the offered bytes and the
+// destination/parent binding matter; never walk the resource or relation arrays.
+function candidateSeed(bytes, req, binding) {
+  need(digest(bytes) === req.next, "candidate");
   const envelope = text(bytes);
   const prefix = indexPrefix.exec(envelope);
   need(prefix && envelope.endsWith("}"), "candidate");
   const raw = envelope.slice(prefix[0].length, -1);
   need(digest(raw) === prefix[1], "candidate");
   const payload = JSON.parse(raw);
-  const fields = ["itemId", "parent", "seedTag", "manifest"];
-  const validShape =
-    parent === undefined
-      ? currentShape(payload, fields)
-      : exactKeys(payload, fields);
-  need(validShape, "candidate");
-  checkIdentity(payload, binding, parent);
-  const seed = checkedSeed(payload.seedTag);
-  const manifest = payload.manifest;
-  checkManifest(manifest, binding);
-  return { seed, manifest };
-}
-
-function checkManifest(manifest, binding) {
   need(
-    [1, 2].includes(manifest?.schemaVersion) &&
-      manifest.libraryId === binding.libraryId &&
-      Array.isArray(manifest.resources) &&
-      Array.isArray(manifest.relations),
+    payload.itemId === binding.itemId &&
+      payload.parent === req.prior &&
+      payload.manifest?.libraryId === binding.libraryId,
     "candidate"
   );
-  if (manifest.schemaVersion === 2) {
-    need(
-      Number.isInteger(manifest.idHighWater) &&
-        manifest.idHighWater >= 0 &&
-        ["currentByLineage", "receipts", "cardPlans"].every((k) =>
-          record(manifest[k])
-        ),
-      "candidate"
-    );
-  }
+  return payload.seedTag ?? null;
 }
 
-function currentShape(payload, fields) {
-  return (
-    record(payload) &&
-    owns(payload, "parent") &&
-    owns(payload, "manifest") &&
-    Object.keys(payload).every((key) => fields.includes(key))
-  );
-}
-
-function checkIdentity(payload, binding, parent) {
-  if (payload.parent === null) {
-    // Only an existing seed may predate the fixed item binding.
-    need(parent === undefined, "candidate");
-    need((payload.itemId ?? binding.itemId) === binding.itemId, "candidate");
-    return;
-  }
-  need(payload.itemId === binding.itemId && hash(payload.parent), "candidate");
-  need(parent === undefined || payload.parent === parent, "candidate");
-}
-
-function checkedSeed(seed = null) {
-  if (seed !== null) {
-    need(id(seed) && seed.startsWith("rr-fixed-trial-seed-resource-records-eagle-"), "candidate");
-  }
-  return seed;
+function currentSeed(bytes, prior) {
+  need(digest(bytes) === prior, "target");
+  return JSON.parse(text(bytes)).payload.seedTag ?? null;
 }
 
 module.exports = {
-  checkDeadline,
-  checkRequestBinding,
+  ProtocolError,
   digest,
   directory,
-  exactKeys,
-  format,
   indexLimit,
   inside,
-  id,
-  hash,
-  jobPattern,
+  requestName,
   loadBinding,
   messageLimit,
   need,
   normal,
   readBounded,
-  readEnvelope,
+  candidateSeed,
+  currentSeed,
   readRequest,
-  text,
   same
 };

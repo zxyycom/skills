@@ -1,0 +1,41 @@
+use super::*;
+
+#[test]
+fn card_display_uses_builtin_web_routes_and_only_two_mutable_fields() {
+    let addr: SocketAddr = "127.0.0.1:41595".parse().unwrap();
+    let info = wire_request(Tool::WebLibrary, json!({})).unwrap();
+    assert_eq!(
+        (
+            info.address,
+            info.method,
+            info.path.as_str(),
+            info.body.as_str()
+        ),
+        (addr, "GET", "/api/v2/library/info", "")
+    );
+    let get = wire_request(Tool::WebCard, json!({"id":"CARD-1"})).unwrap();
+    assert_eq!(
+        (
+            get.address,
+            get.method,
+            get.path.as_str(),
+            get.body.as_str()
+        ),
+        (addr, "GET", "/api/v2/item/get?id=CARD-1", "")
+    );
+    let update = wire_request(Tool::WebUpdate, json!({"id":"CARD-1","name":"新标题","annotation":"两版","tags":["personal"],"folders":["keep"]})).unwrap();
+    assert_eq!(
+        (update.address, update.method, update.path.as_str()),
+        (addr, "POST", "/api/v2/item/update")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&update.body).unwrap(),
+        json!({"id":"CARD-1","name":"新标题","annotation":"两版"})
+    );
+    let item = json!({"id":"CARD-1","name":"新标题"});
+    assert_eq!(
+        response_data(Tool::WebCard, json!({"status":"success","data":item})).unwrap(),
+        item
+    );
+    assert!(response_data(Tool::WebCard, json!({"success":true,"data":item})).is_err());
+}

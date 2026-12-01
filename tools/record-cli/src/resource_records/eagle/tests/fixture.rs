@@ -1,7 +1,6 @@
 //! Fake Eagle transport with real, test-owned original files.
 
 use super::*;
-use std::collections::HashMap;
 use std::{cell::RefCell, rc::Rc};
 
 type Probe = Rc<RefCell<Plugin>>;
@@ -12,20 +11,24 @@ pub(super) struct Plugin {
     pub(super) items: Vec<Value>,
     pub(super) gets: Vec<Value>,
     pub(super) adds: usize,
-    pub(super) updates: usize,
     pub(super) replacements: usize,
-    pub(super) block_legacy_publication: bool,
     pub(super) replacement: Option<ReplaceFixture>,
     pub(super) fail_add_receipt: bool,
-    pub(super) fail_before_add: bool,
-    pub(super) lose_update_before_save: bool,
-    pub(super) lose_update_receipt_after_save: bool,
-    // Node-hosted SDK fixtures read/write these same TempDir card records.
-    // Other tests deliberately edit items in memory to simulate user changes.
-    pub(super) share_cards_with_sdk: bool,
-    sdk_cards: HashMap<String, PathBuf>,
+    pub(super) web_updates: Vec<Value>,
+    pub(super) reads_after_update: usize,
+    pub(super) omit_web_deleted: bool,
+    pub(super) switch_web_library_after_get: Option<PathBuf>,
+    pub(super) web_library: Option<PathBuf>,
+    pub(super) update_result: UpdateResult,
 }
 
+#[derive(Default, Clone, Copy)]
+pub(super) enum UpdateResult {
+    #[default]
+    Save,
+    ErrorAfterSave,
+    EchoWithoutSave,
+}
 #[derive(Clone, Copy)]
 pub(super) enum ReplaceFixture {
     SaveWithoutReceipt,
@@ -38,38 +41,6 @@ pub(super) enum ReplaceFixture {
 
 struct Fake(Probe);
 
-impl Plugin {
-    fn record_import(&mut self, item: Value) -> Result<(), String> {
-        if self.share_cards_with_sdk
-            && item["tags"]
-                .as_array()
-                .is_some_and(|tags| tags.iter().any(|tag| tag == OBJECT_TAG))
-        {
-            let id = item["id"].as_str().expect("fixture item ID");
-            assert!(valid_item_id(id));
-            let path = self.path.join(format!(".fixture-card-{id}.json"));
-            fs::write(&path, item.to_string()).map_err(|e| e.to_string())?;
-            self.sdk_cards.insert(id.to_owned(), path);
-        }
-        self.items.push(item);
-        Ok(())
-    }
-
-    fn read_shared_cards(&mut self) -> Result<(), String> {
-        for current in &mut self.items {
-            if let Some(path) = current["id"].as_str().and_then(|id| self.sdk_cards.get(id)) {
-                let bytes = fs::read(path).map_err(|e| format!("read fixture SDK card: {e}"))?;
-                let item: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-                if item["id"] != current["id"] {
-                    return Err("fixture SDK card identity changed".into());
-                }
-                *current = item;
-            }
-        }
-        Ok(())
-    }
-}
-
 mod transport;
 
 pub(super) struct Fixture {
@@ -79,7 +50,9 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
+        // Use the physical path in bindings even when TEMP contains a Windows 8.3 alias.
+        let temp_root = std::env::temp_dir().canonicalize().unwrap();
+        let tmp = tempfile::tempdir_in(temp_root).unwrap();
         let path = tmp.path().join("test.library");
         fs::create_dir(&path).unwrap();
         Self {

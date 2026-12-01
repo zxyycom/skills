@@ -23,33 +23,7 @@ Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--appl
 
 查询可读的旧索引不会迁移数据。新版写端发布 v2 后，旧资料标记 `snapshotBasis: legacy-record`，只说明来自可核实的旧记录，不证明各历史版本当时的值。当前版未知时不猜测，不用旧写端覆盖 v2。维护方核对索引结构用 [v2 业务清单 schema](eagle-version-index.schema.json)。
 
-### Eagle 写入启用门槛
-
-默认不启用。库维护方在获准的隔离库核对以下固定索引条件后，才能配置日常写入：
-
-1. 同版 CLI 与后台插件替换完整索引后，新进程按**同一 ID**读到预期的整文件 SHA-256。
-2. 固定索引刷新失败时，查询报错，原有好缓存保持不变。
-3. 在独立隔离试验路径中，Eagle SDK 实际收到不存在的替换源并报失败；独立读端仍能按原 ID 取回旧索引，整文件 SHA-256 不变。CLI 预检拒绝不算 SDK 失败；这项验收不证明断电持久性。普通服务不接受路径或缺源注入。
-
-上述条件不证明媒体卡展示可用。启用版本登记前，另按[隔离版本示例](examples.md#eagle-隔离版本登记)回读确切版本、成员原件和原卡的标题／备注；程序回读和客户端实看分别记录。
-
-### 绑定 Windows 后台伴随插件
-
-1. 获准后，由库维护方核对活动库、逻辑库 ID 与已存在的合法固定索引条目 ID；为同一 Windows 用户准备一个私有、本机绝对路径的专用信箱，置于任何 Eagle 库之外。不要与不受信任的用户或进程共享信箱写权限。
-2. 维护方在 `%LOCALAPPDATA%\resource-records\eagle-fixed-index-service.json` 独立填写以下 UTF-8 配置（替换占位值），然后用 Eagle 的开发插件加载功能选择同版插件目录（源码位置 `tools/record-cli/eagle-fixed-index-service`，`manifest.json` 的插件 ID 为 `ZRRXFIXEDSV01`）。确认后台服务已读取绑定；安装 skill 本身不会启用服务。更换绑定时用新的专用信箱并重新加载服务。
-
-   ```json
-   {
-     "library": "D:/sandbox/approved-assets.library",
-     "libraryId": "approved-assets",
-     "itemId": "EXAMPLEFIXEDID",
-     "mailbox": "D:/sandbox/private-eagle-mailbox"
-   }
-   ```
-
-3. 仅在获准的 CLI 进程设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 与 `RESOURCE_RECORDS_EAGLE_SERVICE_DIR`，分别取配置中的 `itemId` 与 `mailbox`。按[预览与应用契约](batch-requests.md#先预览实际库再按摘要应用)提交。读库预览不需要开启写信箱。写端在导入前探测同版服务；探测失败就停止。固定索引替换与单张已绑定媒体卡的展示同步是两个受限动作；普通服务与隔离试验互斥。
-
-保持单一写方，**从调用前到独立回读完成都不要切库或并行编辑**。活动库检查与官方 `item_add` 不是一个原子操作，CLI 不锁住 Eagle 的跨请求切库。结果未知先按同一 ID 和完整摘要只读对账，不重放。暂停时先停止提交并撤走本机绑定文件；若插件仍驻留，恢复字节相同的原配置便可恢复接单。持久停用应在 Eagle 中禁用新插件，并清除 CLI 的服务目录变量。已经发给 SDK 的调用不能撤销，须独立回读。信箱中的交接文件不是恢复日志，不能重用；历史索引与素材不清理。
+应用写入前，由库维护方完成[隔离验收和 Windows 插件绑定](eagle-write.md)。涉及原卡展示时，CLI 还需 Eagle 内置 HTTP v2（Build 21+）；按媒体条目 ID 更新、读回，与固定索引条目分开核对。
 
 ## show：列表、筛选、搜索、详情
 
@@ -71,9 +45,9 @@ Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--appl
 
 ### Eagle 图包成员与选用
 
-- **查成员。** 索引中的一个版本可同时含 `file`（主文件）、`members`（自有成员）及 `pack`（有序冻结别名）。详情保留原件摘要和别名的 `id/target/sha256`；从 `references[].members` 选确切引用。别名指向原件，不另存副本，也不改变取件的逐字节验真。
-- **查别名目标。** 用 `trace <别名引用> --type member`。别名 ID 不与自有成员或保留的 `main` 冲突，必须锁到摘要匹配的确切原件，不能再指向别名。已有显式 `member` 边须与锁定目标相同，吻合则保留而不重复派生。存储分隔符 `#` 与 `/` 等价，但整版与 `/main` 是不同端点；端点或摘要冲突会拒绝索引或写入候选。
-- **查集合选用。** 用 `show <集合 ID>` 回读索引中的 `selections`；Eagle 不从此字段派生 `selection` 边，空追溯不能证明没有选用。
+- **查成员**：索引中的一个版本可同时含 `file`（主文件）、`members`（自有成员）及 `pack`（有序冻结别名）。详情保留原件摘要和别名的 `id/target/sha256`；从 `references[].members` 选确切引用。别名指向原件，不另存副本，也不改变取件的逐字节验真。
+- **查别名目标**：用 `trace <别名引用> --type member`。别名 ID 不与自有成员或保留的 `main` 冲突，必须锁到摘要匹配的确切原件，不能再指向别名。已有显式 `member` 边须与锁定目标相同，吻合则保留而不重复派生。存储分隔符 `#` 与 `/` 等价，但整版与 `/main` 是不同端点；端点或摘要冲突会拒绝索引或写入候选。
+- **查集合选用**：用 `show <集合 ID>` 回读索引中的 `selections`；Eagle 不从此字段派生 `selection` 边，空追溯不能证明没有选用。
 
 ## trace：按方向追溯同一修订
 
@@ -103,9 +77,9 @@ Eagle 的 `version-parent` 表示直接沿革，不代表制作输入。对复�
 
 ## 显式维护、恢复与旧归档
 
-- **Markdown 索引：** `maintenance check-index --root <工作区>` 对照源卡和派生索引，只读。经针对该索引的维护授权，执行 `maintenance rebuild-index --root <工作区> --apply`，只是从有效源卡重建派生索引；再运行检查和详情回读。不要手改索引，也不要在普通查询失败时顺便重建。找不到可用程序或索引时，可在获准范围内直接读 Markdown；明确实际读到哪些源卡，不能等同于全索引查询或媒体验真。
-- **Eagle 索引：** 库维护方以已核对的活动库和逻辑库 ID 运行 `maintenance initialize-index`。指定固定 ID 就检查该条目，否则检查历史指针或快照。索引结构可读但标题缺失或非法时，回执给出 `untitledRecordIds`。这是只读诊断，不刷新日用副本；普通路径不能用 `--apply` 创建或升级索引。由维护方用可信源恢复标题、另行验证固定索引后，再交给日常入口。
-- **旧版 CLI：** 维护旧 Markdown 卡才使用项目固定的旧程序（顶层 `list`、`search`、`check`、`sync-index`）。这和现行 CLI 的 Eagle 显式维护是两回事；旧程序成功不证明新版已登记。
+- **Markdown 索引**： `maintenance check-index --root <工作区>` 对照源卡和派生索引，只读。经针对该索引的维护授权，执行 `maintenance rebuild-index --root <工作区> --apply`，只是从有效源卡重建派生索引；再运行检查和详情回读。不要手改索引，也不要在普通查询失败时顺便重建。找不到可用程序或索引时，可在获准范围内直接读 Markdown；明确实际读到哪些源卡，不能等同于全索引查询或媒体验真。
+- **Eagle 索引**： 库维护方以已核对的活动库和逻辑库 ID 运行 `maintenance initialize-index`。指定固定 ID 就检查该条目，否则检查历史指针或快照。索引结构可读但标题缺失或非法时，回执给出 `untitledRecordIds`。这是只读诊断，不刷新日用副本；普通路径不能用 `--apply` 创建或升级索引。由维护方用可信源恢复标题、另行验证固定索引后，再交给日常入口。
+- **旧 Markdown 归档**：只有项目明确固定了旧程序的归档才沿用其命令。旧版的顶层 `sync-index` 不适用于 Eagle。
 
 ## 机器输出
 

@@ -95,6 +95,9 @@ fn hashes_valid(row: &Value, fields: &[&str]) -> bool {
 
 fn bound_receipt(receipt: &Value, versions: &HashSet<String>, cards: &Value) -> bool {
     hashes_valid(receipt, &["requestHash", "planDigest"])
+        && receipt
+            .get("cardPlanDigest")
+            .is_none_or(|digest| digest.as_str().is_some_and(valid_hash))
         && receipt["summary"]["ref"]
             .as_str()
             .is_some_and(|s| versions.contains(s))

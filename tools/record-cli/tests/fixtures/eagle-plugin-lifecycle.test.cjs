@@ -1,26 +1,16 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const fs = require("node:fs/promises");
 const { createRequire } = require("node:module");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const tools = path.resolve(__dirname, "../..");
+const { scratch, seed, sha, envelope } = require("./eagle-plugin-fixture.cjs");
 
-async function scratch(t) {
-  const root = await fs.mkdtemp(
-    path.join(await fs.realpath(os.tmpdir()), "rr-plugin-")
-  );
-  t.after(async () => await fs.rm(root, { recursive: true, force: true }));
-  const library = path.join(root, "test.library");
-  await fs.mkdir(library);
-  return { root, library };
-}
+const tools = path.resolve(__dirname, "../..");
 
 async function load(name, globals, substitute) {
   const filename = path.join(tools, name);
@@ -58,7 +48,8 @@ test("companion lifecycle", { timeout: 5000 }, async (t) => {
     (id) =>
       id === "node:fs"
         ? {
-            watch: () => {
+            watch: (_dir, listener) => {
+              watcher.on("change", listener);
               watches++;
               return watcher;
             }
@@ -68,7 +59,16 @@ test("companion lifecycle", { timeout: 5000 }, async (t) => {
   watcher.close = () => {
     closes++;
   };
-  const status = {};
+  const rejected = Promise.withResolvers();
+  const status = {
+    set textContent(value) {
+      this.text = value;
+      if (value.includes("未确认")) rejected.resolve(value);
+    },
+    get textContent() {
+      return this.text;
+    }
+  };
   const lifecycle = {};
   await load(
     "eagle-fixed-index-service/main.cjs",
@@ -90,6 +90,12 @@ test("companion lifecycle", { timeout: 5000 }, async (t) => {
   await Promise.all([lifecycle.create(plugin), lifecycle.create(plugin)]);
   assert.equal(watches, 1);
   assert.match(status.textContent, /已读取独立绑定/u);
+  const stem = "rr-set-invalid";
+  await fs.mkdir(path.join(mailbox, stem));
+  await fs.writeFile(path.join(mailbox, stem + ".request"), "{}");
+  watcher.emit("change", "rename", stem + ".request");
+  assert.match(await rejected.promise, /binding.*监听仍在运行.*对账/u);
+  assert.equal(closes, 0);
   watcher.emit("error", new Error("synthetic watch failure"));
   assert.match(status.textContent, /监听已停止.*对账.*不要重发/u);
   await lifecycle.create(plugin);
@@ -98,25 +104,12 @@ test("companion lifecycle", { timeout: 5000 }, async (t) => {
   assert.equal(closes, 1);
 });
 
-const seed = "rr-fixed-trial-seed-resource-records-eagle-fixture";
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-
-function envelope(itemId, parent) {
-  const manifest = {
-    schemaVersion: 1,
-    libraryId: "fixed-index-trial",
-    resources: [],
-    relations: []
-  };
-  const payload = { itemId, parent, seedTag: seed, manifest };
-  return JSON.stringify({
-    format: "resource-records-fixed-index-v1",
-    sha256: sha(JSON.stringify(payload)),
-    payload
-  });
-}
-
-async function trialOffer(root, library, prior) {
+async function trialOffer(
+  root,
+  library,
+  prior,
+  format = "resource-records-eagle-trial-v2"
+) {
   const dir = await fs.mkdtemp(path.join(root, "resource-records-eagle-"));
   const request = path.join(dir, "replace-request.json");
   const next = envelope("FIXED", prior);
@@ -124,14 +117,13 @@ async function trialOffer(root, library, prior) {
   await fs.writeFile(
     request,
     JSON.stringify({
-      format: "resource-records-eagle-trial-v1",
+      format,
       itemId: "FIXED",
       seedTag: seed,
       library,
       prior,
       next: sha(next),
-      missingSource: false,
-      expiresAt: Date.now() + 30_000
+      missingSource: false
     })
   );
   return { dir, request, next };
@@ -142,6 +134,7 @@ test("trial lifecycle", { timeout: 5000 }, async (t) => {
   const original = path.join(library, "original.json");
   const old = envelope(null, null);
   await fs.writeFile(original, old);
+  const receiverNow = Date.now() - 250;
   const first = await trialOffer(root, library, sha(old));
   const second = await trialOffer(root, library, sha(old));
   await fs.writeFile(path.join(first.dir, "replace-receipt.tmp"), "occupied");
@@ -162,6 +155,7 @@ test("trial lifecycle", { timeout: 5000 }, async (t) => {
   const nodes = { "#trial": form, "#run": button, "#status": status };
   let create;
   await load("eagle-fixed-index-trial/trial.js", {
+    Date: { now: () => receiverNow },
     document: {
       querySelector: (id) => nodes[id],
       getElementById: (id) => ({ value: fields[id] })
@@ -197,8 +191,30 @@ test("trial lifecycle", { timeout: 5000 }, async (t) => {
       ...listeners.map((listen) => listen(event)),
       form.onsubmit?.(event)
     ]);
+  const expired = await trialOffer(root, library, sha(old));
+  const staleTime = new Date(receiverNow - 121_000);
+  await fs.utimes(expired.request, staleTime, staleTime);
+  const obsolete = await trialOffer(
+    root,
+    library,
+    sha(old),
+    "resource-records-eagle-trial-v1"
+  );
+  for (const [invalid, reason] of [
+    [expired, /请求已经超时/u],
+    [obsolete, /试验协议不匹配/u]
+  ]) {
+    fields.request = invalid.request;
+    await submit();
+    assert.match(status.textContent, reason);
+    assert.equal(calls.length, 0);
+  }
+  fields.request = first.request;
   const pending = submit();
-  await started.promise;
+  await Promise.race([
+    started.promise,
+    pending.then(() => assert.fail(status.textContent))
+  ]);
   try {
     fields.request = second.request;
     create();

@@ -68,7 +68,7 @@ fn relation_edits_cannot_diverge_from_the_exact_frozen_member_target() {
             .any(|e| e.id.as_deref() == Some("reference"))
     );
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates, p.replacements), (0, 0, 3));
+    assert_eq!((p.adds, p.replacements), (0, 3));
 }
 
 fn add(id: &str, from: &str, to: &str, kind: &str) -> Operation {

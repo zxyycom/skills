@@ -1,36 +1,16 @@
 //! Real batch preview/apply with fresh adapters against one private fixed index.
 use super::*;
-use crate::resource_records::batch::{self, Request, Target};
 #[path = "publication_fixture.rs"]
 mod fixture;
 use fixture::Fixture;
+#[path = "publication_scenarios.rs"]
+mod scenarios;
+use scenarios::{
+    AUTO, CHANGE, RENAME, base_for_replacement, library_with_frozen_history, run, submit,
+};
 
 #[path = "audit_tests.rs"]
 mod audit;
-
-const AUTO: &str = "library_id: fixture\noperations:\n  - {action: register, target_id: auto, request_id: seed-one, title: First, source: unique-file-name.png}\n";
-const RENAME: &str = "library_id: fixture\noperations:\n  - {action: register, request_id: rename-one, successor_of: '1@v1', set: {title: Second}, make_current: true}\n";
-
-fn run(f: &Fixture, yaml: &str, digest: Option<&str>) -> Result<Value, String> {
-    let target = Target {
-        library_id: "fixture".into(),
-        library_path: f.probe.borrow().path.clone(),
-    };
-    let path = f.tmp.path().join("request.yaml");
-    let request = Request::parse(yaml)?;
-    let mut adapter = f.reopen_fixed();
-    if let Some(expected) = digest {
-        return serde_json::to_value(batch::apply_checked(
-            &request,
-            &path,
-            &target,
-            &mut adapter,
-            Some(expected),
-        )?)
-        .map_err(|e| e.to_string());
-    }
-    batch::preview(&request, &path, &target, &mut adapter)
-}
 
 #[test]
 fn unknown_import_reconciles_original_digest_without_a_second_add() {
@@ -107,6 +87,14 @@ fn published_display_retry_performs_no_second_index_or_original_write() {
         .as_str()
         .unwrap()
         .to_owned();
+    assert_eq!(
+        (
+            f.probe.borrow().adds,
+            f.probe.borrow().replacements,
+            f.probe.borrow().web_updates
+        ),
+        (0, 0, 0)
+    );
     f.probe.borrow_mut().fail_display = true;
     let first = run(&f, AUTO, Some(&digest)).unwrap();
     assert_eq!(
@@ -117,12 +105,52 @@ fn published_display_retry_performs_no_second_index_or_original_write() {
         first["operations"][0]["evidence"]["displayPending"],
         "CARD-1"
     );
+    assert_eq!(first["operations"][0]["status"], "unknown", "{first}");
+    assert_eq!(
+        f.probe.borrow().web_updates,
+        1,
+        "read-only observation must not retry an update"
+    );
     let writes = f.probe.borrow().replacements;
     f.probe.borrow_mut().fail_display = false;
     assert_eq!(run(&f, AUTO, Some(&digest)).unwrap()["status"], "applied");
     let p = f.probe.borrow();
     assert_eq!((p.adds, p.replacements), (1, writes));
+    assert_eq!(p.web_updates, 2);
     assert_eq!(p.items[1]["name"], "First");
+}
+
+#[test]
+fn old_request_cannot_apply_a_newer_pending_display_on_the_same_card() {
+    let f = Fixture::new();
+    let first = run(&f, AUTO, None).unwrap();
+    let d1 = first["planDigest"].as_str().unwrap();
+    assert_eq!(run(&f, AUTO, Some(d1)).unwrap()["status"], "applied");
+    let next = run(&f, RENAME, None).unwrap();
+    let d2 = next["planDigest"].as_str().unwrap();
+    f.probe.borrow_mut().fail_display = true;
+    let interrupted = run(&f, RENAME, Some(d2)).unwrap();
+    assert_eq!(
+        interrupted["operations"][0]["evidence"]["displayPending"], "CARD-1",
+        "{interrupted}"
+    );
+    f.probe.borrow_mut().fail_display = false;
+    let counts = || {
+        let p = f.probe.borrow();
+        (p.web_updates, p.adds, p.replacements)
+    };
+    let before = counts();
+    let replay = run(&f, AUTO, Some(d1)).unwrap();
+    assert_eq!(replay["operations"][0]["status"], "unknown", "{replay}");
+    assert_eq!(
+        counts(),
+        before,
+        "an earlier receipt cannot approve a later update"
+    );
+    assert_eq!(f.probe.borrow().items[1]["name"], "First");
+    assert_eq!(run(&f, RENAME, Some(d2)).unwrap()["status"], "applied");
+    assert_eq!(counts(), (before.0 + 1, before.1, before.2));
+    assert_eq!(f.probe.borrow().items[1]["name"], "Second");
 }
 
 #[test]
@@ -228,22 +256,6 @@ fn legacy_number_display_is_repaired_without_new_version_or_new_original() {
     assert_eq!(fs::read(original).unwrap(), bytes);
 }
 
-fn submit(f: &Fixture, q: &str) -> Value {
-    let preview = run(f, q, None).unwrap();
-    let applied = run(f, q, Some(preview["planDigest"].as_str().unwrap())).unwrap();
-    assert_eq!(applied["status"], "applied", "{applied}");
-    preview
-}
-
-const CHANGE: &str = "library_id: fixture\noperations:\n  - {action: register, request_id: mapped, successor_of: '1@v1', target_id: '73', source: new.png, set: {title: New}, make_current: true}\n";
-
-fn base_for_replacement() -> Fixture {
-    let f = Fixture::new();
-    submit(&f, AUTO);
-    fs::write(f.tmp.path().join("new.png"), b"replacement").unwrap();
-    f
-}
-
 #[test]
 fn changed_base_or_occupied_id_rejects_preview_before_import_or_card_edit() {
     let correction = "library_id: fixture\noperations:\n  - {action: metadata-update, ref: '1@v1', expected: {title: First}, set: {title: Corrected}}\n";
@@ -278,30 +290,6 @@ fn changed_base_or_occupied_id_rejects_preview_before_import_or_card_edit() {
         );
         assert_eq!(state(), before);
     }
-}
-
-fn library_with_frozen_history() -> Fixture {
-    let f = base_for_replacement();
-    submit(&f, CHANGE);
-    submit(
-        &f,
-        "library_id: fixture\noperations:\n  - {action: pack-create, ref: 'pack@v1', title: Frozen, members: [{id: z, target: '73@v2'}, {id: a, target: '1@v1'}]}",
-    );
-    // CHANGE published the cross-ID replacement. Carry all four bindings through
-    // one cold copy; the frozen pack must not follow 73 when its bytes change.
-    fs::write(f.tmp.path().join("last.png"), b"last original").unwrap();
-    for (parent, fields, target) in [
-        ("73@v2", "source: last.png", "73@v3"),
-        ("73@v3", "target_id: '8'", "8@v4"),
-        ("8@v4", "set: {title: Final}", "8@v5"),
-    ] {
-        let q = format!(
-            "library_id: fixture\noperations:\n  - {{action: register, request_id: 'from-{parent}', successor_of: '{parent}', {fields}, make_current: true}}"
-        );
-        assert_eq!(submit(&f, &q)["summary"]["ref"], target);
-    }
-    assert_eq!(f.probe.borrow().adds, 3);
-    f
 }
 
 #[test]

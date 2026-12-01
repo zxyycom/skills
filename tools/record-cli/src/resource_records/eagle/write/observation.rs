@@ -8,14 +8,14 @@ impl Eagle {
         value: &Value,
     ) -> Result<Observation, String> {
         let plan = self.decode_plan(operation, value)?;
-        let mut loaded = self.load()?;
+        let loaded = self.load()?;
         let mut evidence =
             json!({"libraryId":self.library_id,"revision":loaded.revision,"itemId":loaded.item_id});
         if let Some(receipt) = planning::receipt(&loaded.manifest, operation, &plan.request_hash)? {
             return self.observe_receipt(&loaded, &plan, receipt, evidence);
         }
         if let Some(reg) = &plan.registration {
-            self.observe_registration(&mut loaded.manifest, operation, reg, &mut evidence)?;
+            self.observe_registration(&loaded.manifest, operation, reg, &mut evidence)?;
         }
         self.settle_observation(operation, &plan, &loaded, evidence)
     }
@@ -53,9 +53,7 @@ impl Eagle {
         loaded: &Loaded,
         evidence: Value,
     ) -> Result<Observation, String> {
-        if self.exact_fixed_result(plan, &loaded.revision)
-            && (self.fixed_index_id.is_some() || digest_value(&loaded.manifest)? == plan.after)
-        {
+        if self.exact_fixed_result(plan, &loaded.revision) {
             return self.observe_published(operation, plan, loaded, evidence);
         }
         if loaded.revision == plan.revision
@@ -94,9 +92,6 @@ impl Eagle {
     }
 
     fn exact_fixed_result(&self, plan: &Plan, revision: &str) -> bool {
-        if self.fixed_index_id.is_none() {
-            return true;
-        }
         if plan.unchanged {
             return revision == plan.revision;
         }
@@ -133,24 +128,18 @@ impl Eagle {
 
     fn observe_registration(
         &self,
-        manifest: &mut Value,
+        manifest: &Value,
         operation: &Operation,
         reg: &Registration,
         evidence: &mut Value,
     ) -> Result<(), String> {
         if edit::find_file(manifest, ExactRef::parse(&reg.reference)?)?.is_some() {
             evidence["object"] = self.verify_registered(manifest, operation, reg)?;
-            if self.fixed_index_id.is_none() && reg.imports() {
-                edit::set_object_id(manifest, &reg.reference, PENDING_OBJECT)?;
-            }
         }
         Ok(())
     }
 
     fn observe_unpublished(&self, plan: &Plan, mut evidence: Value) -> Result<Observation, String> {
-        if let Some(staged) = self.pending_publication(&plan.revision)? {
-            evidence["unpublishedIndex"] = json!(staged);
-        }
         if let Some(reg) = plan.registration.as_ref().filter(|reg| reg.fresh) {
             let ids: Vec<_> = self
                 .registration_objects(reg)?

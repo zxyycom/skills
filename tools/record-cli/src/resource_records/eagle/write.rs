@@ -153,6 +153,12 @@ impl Eagle {
         }
         self.project(loaded)?;
         let plans = planning::receipt_plans(&loaded.manifest, receipt)?;
+        // A later publication can rebind the same card ID to a new plan.
+        // Its POST is not authorized by this receipt. Old receipts without
+        // the binding also fall back to independent observation only.
+        if receipt["cardPlanDigest"] != digest_value(&plans)? {
+            return Ok(());
+        }
         self.preflight_publication(&loaded.revision)?;
         display::sync(self, &loaded.manifest, plans.keys(), &loaded.revision)
     }
@@ -165,15 +171,14 @@ impl Eagle {
         loaded: &Loaded,
     ) -> Result<(), String> {
         let (prior, cards) = self.stage_original(loaded, operation, &plan, &mut draft)?;
-        planning::install(&mut draft.manifest, operation, &plan, &cards);
+        planning::install(&mut draft.manifest, operation, &plan, &cards)?;
         let mut offered = None;
         let result = self.publish(&prior, &draft.manifest, &mut offered);
         self.fixed_attempt = offered.clone().map(|next| FixedAttempt { plan, next });
         result?;
-        if let Some(next) = offered {
-            return display::sync(self, &draft.manifest, cards.keys(), &next);
-        }
-        Ok(())
+        let revision =
+            offered.ok_or("Eagle WRITE_OUTCOME_UNKNOWN: no offered fixed index revision")?;
+        display::sync(self, &draft.manifest, cards.keys(), &revision)
     }
 
     fn stage_original(
@@ -346,7 +351,7 @@ fn registered_tags(op: &Operation) -> &[String] {
     }
 }
 
-fn digest_value(value: &Value) -> Result<String, String> {
+fn digest_value(value: &impl Serialize) -> Result<String, String> {
     serde_json::to_vec(value)
         .map(|bytes| sha(&bytes))
         .map_err(|e| format!("Eagle fingerprint encoding: {e}"))

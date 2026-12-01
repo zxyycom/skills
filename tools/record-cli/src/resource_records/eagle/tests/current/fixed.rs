@@ -43,10 +43,7 @@ fn fixed_index_commit_reads_same_id_and_ignores_legacy_candidate() {
             .contains("STALE_INDEX")
     );
     let p = f.probe.borrow();
-    assert_eq!(
-        (p.adds, p.updates, p.replacements, p.items.len()),
-        (0, 0, 1, 2)
-    );
+    assert_eq!((p.adds, p.replacements, p.items.len()), (0, 1, 2));
     assert!(
         p.gets
             .iter()
@@ -183,7 +180,7 @@ fn fixed_index_without_replacement_capability_refuses_before_mutation() {
             .contains("replacement is disabled")
     );
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates, p.replacements), (0, 0, 0));
+    assert_eq!((p.adds, p.replacements), (0, 0));
 }
 
 #[test]
@@ -208,29 +205,27 @@ fn fixed_trial_bootstrap_adds_one_seed_in_nonempty_fixture_without_using_a_point
     let p = f.probe.borrow();
     assert_eq!(p.items[0], old_item);
     assert_eq!(p.items[1]["tags"], json!([receipt["trialSeedTag"]]));
-    assert_eq!((p.adds, p.updates, p.replacements), (1, 0, 0));
+    assert_eq!((p.adds, p.replacements), (1, 0));
     assert_eq!(
         sha(&fs::read(old_item["filePath"].as_str().unwrap()).unwrap()),
         legacy
-    );
-    assert!(
-        fs::read_dir(f.cache_file().parent().unwrap())
-            .unwrap()
-            .all(|entry| !entry
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .starts_with("bootstrap-"))
     );
 }
 
 #[test]
 fn unbound_candidate_can_inspect_legacy_but_cannot_use_it_as_current() {
     let f = Fixture::new();
+    let revision = f.add_legacy(None, &fixed_manifest("historical"));
+    let mut historical = f.probe.borrow().items[0].clone();
+    let mut note: Value = serde_json::from_str(historical["annotation"].as_str().unwrap()).unwrap();
+    note["currentIndex"] = json!({"format":"resource-records-current-v1","libraryId":"fixture","itemId":"$self","revision":revision});
+    historical["annotation"] = json!(note.to_string());
+    historical["tags"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("resource-records-current-v1"));
+    f.probe.borrow_mut().items[0] = historical.clone();
     let mut eagle = f.reopen();
-    eagle.initialize_current_index(true).unwrap();
-    f.probe.borrow_mut().block_legacy_publication = true;
-    f.probe.borrow_mut().gets.clear();
     assert!(eagle.current().err().unwrap().contains("INDEX_REQUIRED"));
     assert!(
         eagle
@@ -239,12 +234,12 @@ fn unbound_candidate_can_inspect_legacy_but_cannot_use_it_as_current() {
             .contains("INDEX_REQUIRED")
     );
     assert!(f.probe.borrow().gets.is_empty());
-    assert_eq!(
-        eagle.initialize_current_index(false).unwrap()["status"],
-        "existing"
-    );
+    let inspected = eagle.initialize_current_index(false).unwrap();
+    assert_eq!(inspected["status"], "existing");
+    assert_eq!(inspected["revision"], revision);
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates, p.replacements), (1, 0, 0));
+    assert_eq!(p.items.as_slice(), &[historical]);
+    assert_eq!((p.adds, p.replacements), (0, 0));
 }
 
 #[test]
@@ -271,7 +266,6 @@ fn fixed_writer_lock_is_shared_across_adapters_and_released_on_exit() {
 #[test]
 fn plain_candidate_cannot_initialize_legacy_pointer_in_empty_library() {
     let f = Fixture::new();
-    f.probe.borrow_mut().block_legacy_publication = true;
     let eagle = f.reopen();
     assert_eq!(
         eagle.initialize_current_index(false).unwrap()["status"],
@@ -284,7 +278,7 @@ fn plain_candidate_cannot_initialize_legacy_pointer_in_empty_library() {
             .contains("legacy pointer publication is disabled")
     );
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates, p.replacements), (0, 0, 0));
+    assert_eq!((p.adds, p.replacements), (0, 0));
     assert!(p.items.is_empty());
 }
 
@@ -314,5 +308,5 @@ fn fixed_trial_wrong_id_cannot_publish_another_trials_seed() {
         "{error}"
     );
     let p = f.probe.borrow();
-    assert_eq!((p.adds, p.updates, p.replacements), (2, 0, 0));
+    assert_eq!((p.adds, p.replacements), (2, 0));
 }

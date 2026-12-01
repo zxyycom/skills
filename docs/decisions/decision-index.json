@@ -185,6 +185,7 @@
       "261118-agent-memory-sqlite-fact-source": "sha256:a667fe624febe7984d2f935ee6e69b008d9563eef61d9531fb038ae7d17812e5",
       "261127-embed-review-checks-in-ai-ready-stages": "sha256:dc9e360f2c5f05b5f900bc88a3d3d15aeb9300fd70540586c4f5d8eb43fe368d",
       "261127-prefer-portable-markdown-unless-html-required": "sha256:118708b5c8fbd8c479990fe481b11cdd634c88b45ba2b7eb99c8244ce01ade79",
+      "261201-eagle-one-way-index-replacement": "sha256:e84a00e89a0ef0ff8f0fda62cb5fcfcdc72d976de4a59737beb64f65ce4edb43",
       "activate-release-gate-checks-by-tag": "sha256:c149011e8923bd0524897d264597087f1ea7448ce39d2eeca47fb9b6d37ef5be",
       "aggregate-parent-task-completion": "sha256:f7e64043c31dcdc9d9b45166238e5295b1f04fa3b33dd74ee10bc918268275f9",
       "align-agent-lifecycle-with-task-slices": "sha256:4f902de0d52961fa76c9ba013d54186ad600e819d6ee93d215f3a41417e9cbc9",
@@ -4221,6 +4222,22 @@
       "tags": [
         "ai-ready-docs",
         "document-structure"
+      ],
+      "relations": []
+    },
+    "261201-eagle-one-way-index-replacement": {
+      "name": "eagle-one-way-index-replacement",
+      "sourcePath": "261201-eagle-one-way-index-replacement.md",
+      "title": "Eagle 固定索引使用单向替换和独立回读",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-01T07:40:30Z",
+      "purpose": "让插件只负责替换绑定条目，让登记结果由库内实际内容证明。",
+      "background": "导入原件与发布索引不是事务，探测插件或收到回执都不能证明索引已经更新。",
+      "decision": "CLI 准备并提交一次，插件核对现场后执行；CLI 按固定 ID 回读，未确认时对账续登记。",
+      "tags": [
+        "eagle",
+        "resource-records"
       ],
       "relations": []
     },

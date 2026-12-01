@@ -118,9 +118,6 @@ pub(in crate::resource_records::eagle::write) fn plan(
     after: &Value,
     focus: Option<&str>,
 ) -> Result<Plans, String> {
-    if eagle.fixed_index_id.is_none() {
-        return Ok(Plans::new());
-    } // test-only historical pointer
     let previous = views(before)?;
     let mut plans = Plans::new();
     for (id, card) in views(after)? {
@@ -148,11 +145,7 @@ pub(in crate::resource_records::eagle::write) fn sync<'a>(
 ) -> Result<(), String> {
     for id in ids {
         let plan = stored(m, id)?;
-        eagle.require_current(revision)?;
-        if eagle.verify_card(plan).is_err() {
-            eagle.sync_card(plan)?;
-        }
-        eagle.verify_card(plan)?;
+        eagle.sync_card(plan, revision)?;
     }
     eagle.require_current(revision)
 }

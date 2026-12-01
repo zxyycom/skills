@@ -1,28 +1,30 @@
-//! Direct client for the V4 Eagle MCP plugin's loopback tool endpoint.
+//! Loopback HTTP: existing V4 tools for originals, built-in Web API v2 for card displays.
+
+mod framing;
+use framing::read_response;
 
 use super::{Eagle, valid_item_id};
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpStream},
     path::Path,
     time::{Duration, Instant},
 };
 
 const ADDRESS: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 41596);
+const WEB_ADDRESS: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 41595);
 // One deadline per tool call (connect, request, response), never a write retry.
 const TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_HEADER: usize = 16 * 1024;
-const MAX_RESPONSE: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Tool {
     AppInfo,
     Get,
     Add,
-    #[cfg(test)]
-    Update,
+    WebLibrary,
+    WebCard,
+    WebUpdate,
 }
 
 impl Tool {
@@ -31,16 +33,17 @@ impl Tool {
             Self::AppInfo => "get_app_info",
             Self::Get => "item_get",
             Self::Add => "item_add",
-            #[cfg(test)]
-            Self::Update => "item_update",
+            Self::WebLibrary => "/api/v2/library/info",
+            Self::WebCard => "/api/v2/item/get",
+            Self::WebUpdate => "/api/v2/item/update",
         }
     }
 }
 
 // This is an adapter hook for the Plugin SDK, not an HTTP tool.
 // Rejected means the invocation has finished with an explicit failure.
-#[derive(PartialEq, Eq)]
 pub(super) enum Replacement {
+    Submitted(super::service::Pending),
     Rejected,
     NotInvoked,
     Unconfirmed,
@@ -56,23 +59,8 @@ pub(super) struct IndexReplacement<'a> {
 }
 
 pub(super) trait Transport {
-    // This is a compare-and-set of an indexed managed display, never a
-    // general item_update or a substitution for fixed-index replaceFile.
-    fn sync_card_display(&self, _plan: &Value) -> Result<(), String> {
-        Err("Eagle UNSUPPORTED: managed display writer unavailable".into())
-    }
-
-    #[cfg(test)]
-    fn can_publish_legacy_fixture(&self) -> bool {
-        false
-    }
-
     fn can_replace_index(&self) -> bool {
         false
-    }
-
-    fn probe_index_writer(&self, _prior: &str) -> Result<(), String> {
-        Ok(())
     }
 
     fn replace_index(&self, _request: IndexReplacement<'_>) -> Replacement {
@@ -86,9 +74,65 @@ pub(super) struct Loopback;
 
 impl Transport for Loopback {
     fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
-        let request = ascii_json(&json!({"tool":tool.name(), "params":params}).to_string());
-        exchange(ADDRESS, &request, TIMEOUT).map_err(|err| format!("Eagle {}: {err}", tool.name()))
+        let request = wire_request(tool, params)?;
+        exchange(&request, TIMEOUT)
+            .and_then(|envelope| response_data(tool, envelope))
+            .map_err(|err| format!("Eagle {}: {err}", tool.name()))
     }
+}
+
+struct WireRequest {
+    address: SocketAddr,
+    method: &'static str,
+    path: String,
+    body: String,
+}
+
+fn wire_request(tool: Tool, params: Value) -> Result<WireRequest, String> {
+    let (address, method, path, body) = match tool {
+        Tool::AppInfo | Tool::Get | Tool::Add => (
+            ADDRESS,
+            "POST",
+            "/api/tools/call".into(),
+            ascii_json(&json!({"tool":tool.name(),"params":params}).to_string()),
+        ),
+        Tool::WebLibrary => (WEB_ADDRESS, "GET", tool.name().into(), String::new()),
+        Tool::WebCard => {
+            let id = card_id(&params)?;
+            (
+                WEB_ADDRESS,
+                "GET",
+                format!("{}?id={id}", tool.name()),
+                String::new(),
+            )
+        }
+        Tool::WebUpdate => {
+            let id = card_id(&params)?;
+            let name = params["name"].as_str().ok_or("missing card name")?;
+            let note = params["annotation"]
+                .as_str()
+                .ok_or("missing card annotation")?;
+            (
+                WEB_ADDRESS,
+                "POST",
+                tool.name().into(),
+                ascii_json(&json!({"id":id,"name":name,"annotation":note}).to_string()),
+            )
+        }
+    };
+    Ok(WireRequest {
+        address,
+        method,
+        path,
+        body,
+    })
+}
+
+fn card_id(params: &Value) -> Result<&str, String> {
+    params["id"]
+        .as_str()
+        .filter(|s| valid_item_id(s))
+        .ok_or_else(|| "invalid card ID".into())
 }
 
 fn ascii_json(json: &str) -> String {
@@ -108,21 +152,27 @@ fn ascii_json(json: &str) -> String {
     wire
 }
 
-fn exchange(address: SocketAddr, request: &str, timeout: Duration) -> Result<Value, String> {
+fn exchange(request: &WireRequest, timeout: Duration) -> Result<Value, String> {
+    let WireRequest {
+        address,
+        method,
+        path,
+        body,
+    } = request;
     let deadline = Instant::now() + timeout;
     let stream =
-        TcpStream::connect_timeout(&address, timeout).map_err(|e| format!("connect: {e}"))?;
+        TcpStream::connect_timeout(address, timeout).map_err(|e| format!("connect: {e}"))?;
     let mut stream = DeadlineStream { stream, deadline };
     // The plugin accepts HTTP/1.0. Do not negotiate chunking, redirects,
     // proxies or compression. Connection: close is a request, not a delimiter
     // when the response already declares its length.
     let headers = format!(
-        "POST /api/tools/call HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-        request.len()
+        "{method} {path} HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
     );
     stream
         .write_all(headers.as_bytes())
-        .and_then(|()| stream.write_all(request.as_bytes()))
+        .and_then(|()| stream.write_all(body.as_bytes()))
         .map_err(|e| format!("write HTTP request: {e}"))?;
     read_response(stream)
 }
@@ -163,128 +213,24 @@ impl Write for DeadlineStream {
     }
 }
 
-#[derive(Deserialize)]
-struct Envelope {
-    success: bool,
-    data: Option<Value>,
+fn response_data(tool: Tool, mut envelope: Value) -> Result<Value, String> {
+    let ok = match tool {
+        Tool::WebLibrary | Tool::WebCard | Tool::WebUpdate => envelope["status"] == "success",
+        Tool::AppInfo | Tool::Get | Tool::Add => envelope["success"] == true,
+    };
+    if !ok {
+        return Err("Eagle rejected request or returned an invalid envelope".into());
+    }
+    envelope
+        .get_mut("data")
+        .filter(|d| !d.is_null())
+        .map(Value::take)
+        .ok_or_else(|| "missing response data".into())
 }
 
 #[cfg(test)]
-fn decode(response: &[u8]) -> Result<Value, String> {
-    read_response(response)
-}
-
-fn read_response(reader: impl Read) -> Result<Value, String> {
-    let mut reader = BufReader::new(reader);
-    let header = read_header(&mut reader)?;
-    let length = declared_length(&header)?;
-    let body = read_body(&mut reader, length)?;
-    let parsed: Envelope = serde_json::from_slice(&body).map_err(|_| "invalid tool response")?;
-    if !parsed.success {
-        return Err("Eagle rejected tool call".into());
-    }
-    parsed.data.ok_or_else(|| "missing tool data".into())
-}
-
-fn read_header(reader: &mut impl BufRead) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    loop {
-        let start = bytes.len();
-        reader
-            .take((MAX_HEADER - start) as u64)
-            .read_until(b'\n', &mut bytes)
-            .map_err(|e| format!("read HTTP headers: {e}"))?;
-        let line = &bytes[start..];
-        if !line.ends_with(b"\r\n") {
-            return Err("invalid or oversized HTTP headers".into());
-        }
-        if line == b"\r\n" && start > 0 {
-            bytes.truncate(start);
-            return Ok(bytes);
-        }
-    }
-}
-
-fn declared_length(header: &[u8]) -> Result<Option<usize>, String> {
-    let head = std::str::from_utf8(header).map_err(|_| "invalid HTTP headers")?;
-    let mut lines = head
-        .strip_suffix("\r\n")
-        .ok_or("invalid HTTP headers")?
-        .split("\r\n");
-    check_status(lines.next().ok_or("missing HTTP status")?)?;
-    content_length(lines)
-}
-
-fn read_body(reader: &mut BufReader<impl Read>, length: Option<usize>) -> Result<Vec<u8>, String> {
-    let limit = length.unwrap_or(MAX_RESPONSE + 1);
-    let mut bytes = Vec::new();
-    reader
-        .take(limit as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("read HTTP body: {e}"))?;
-    if let Some(expected) = length {
-        if bytes.len() != expected {
-            return Err("incomplete HTTP body".into());
-        }
-        if !reader.buffer().is_empty() {
-            return Err("unexpected bytes after HTTP body".into());
-        }
-    } else if bytes.len() > MAX_RESPONSE {
-        return Err("response exceeds size limit".into());
-    }
-    Ok(bytes)
-}
-
-fn check_status(line: &str) -> Result<(), String> {
-    let mut status = line.split_ascii_whitespace();
-    if !matches!(status.next(), Some("HTTP/1.0" | "HTTP/1.1")) {
-        return Err("invalid HTTP version".into());
-    }
-    let status = status
-        .next()
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or("invalid HTTP status")?;
-    if status != 200 {
-        return Err(format!("HTTP {status}; check Eagle and enabled MCP tools"));
-    }
-    Ok(())
-}
-
-fn content_length<'a>(lines: impl Iterator<Item = &'a str>) -> Result<Option<usize>, String> {
-    let mut length = None;
-    for line in lines {
-        let (name, value) = line.split_once(':').ok_or("invalid HTTP header")?;
-        if name.is_empty() || !name.bytes().all(is_header_token) {
-            return Err("invalid HTTP header name".into());
-        }
-        if name.eq_ignore_ascii_case("transfer-encoding") {
-            return Err("unexpected HTTP transfer encoding".into());
-        }
-        if name.eq_ignore_ascii_case("content-length")
-            && length.replace(parse_length(value)?).is_some()
-        {
-            return Err("duplicate content length".into());
-        }
-    }
-    Ok(length)
-}
-
-fn is_header_token(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
-}
-
-fn parse_length(value: &str) -> Result<usize, String> {
-    let digits = value.trim_matches([' ', '\t']);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("invalid content length".into());
-    }
-    let length = digits
-        .parse::<usize>()
-        .map_err(|_| "invalid content length")?;
-    if length > MAX_RESPONSE {
-        return Err("response exceeds size limit".into());
-    }
-    Ok(length)
+fn decode(response: impl Read) -> Result<Value, String> {
+    response_data(Tool::Add, read_response(response)?)
 }
 
 impl Eagle {
@@ -299,35 +245,21 @@ impl Eagle {
             .ok_or("Eagle INVALID_SOURCE: import path is not Unicode")?;
         let item =
             json!({"source":{"type":"path","path":path},"tags":tags,"annotation":annotation});
-        self.write_item(Tool::Add, item, "itemId")
-    }
-
-    #[cfg(test)]
-    pub(super) fn update_item(&self, item: Value) -> Result<(), String> {
-        let expected = item["id"].clone();
-        let actual = self.write_item(Tool::Update, item, "id")?;
-        if actual != expected {
-            return Err("Eagle WRITE_OUTCOME_UNKNOWN: unexpected item_update receipt ID".into());
-        }
-        Ok(())
-    }
-
-    fn write_item(&self, tool: Tool, item: Value, receipt_id: &str) -> Result<String, String> {
         self.check_path()?;
         let response = self
             .transport
-            .call(tool, json!({"items":[item]}))
-            .map_err(|e| format!("Eagle WRITE_OUTCOME_UNKNOWN: {}; {e}", tool.name()))?;
-        receipt(&response, receipt_id).map(str::to_owned)
+            .call(Tool::Add, json!({"items":[item]}))
+            .map_err(|e| format!("Eagle WRITE_OUTCOME_UNKNOWN: item_add; {e}"))?;
+        import_receipt(&response).map(str::to_owned)
     }
 }
 
-fn receipt<'a>(value: &'a Value, field: &str) -> Result<&'a str, String> {
+fn import_receipt(value: &Value) -> Result<&str, String> {
     let rows = value
         .as_array()
         .filter(|rows| rows.len() == 1)
         .ok_or("Eagle WRITE_OUTCOME_UNKNOWN: invalid write receipt")?;
-    rows[0][field]
+    rows[0]["itemId"]
         .as_str()
         .filter(|id| rows[0]["success"] == true && valid_item_id(id))
         .ok_or_else(|| {
@@ -336,8 +268,12 @@ fn receipt<'a>(value: &'a Value, field: &str) -> Result<&'a str, String> {
 }
 
 #[cfg(test)]
+#[path = "tests/web_wire.rs"]
+mod web_wire;
+
+#[cfg(test)]
 mod tests {
-    use super::{ascii_json, decode, read_response};
+    use super::{ascii_json, decode};
     use std::io::{self, Read};
 
     const RECEIPT: &str = r#"{"success":true,"data":[{"success":true,"itemId":"A"}]}"#;
@@ -374,7 +310,7 @@ mod tests {
         // The peer has sent every declared byte but is not closing. Any attempt
         // to read again would block; no wall-clock timing or real plugin needed.
         let reader = response.as_bytes().chain(OpenAfterFrame);
-        assert_eq!(read_response(reader).unwrap()[0]["itemId"], "A");
+        assert_eq!(decode(reader).unwrap()[0]["itemId"], "A");
     }
 
     #[test]

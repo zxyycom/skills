@@ -6,8 +6,6 @@ mod fixed;
 pub(super) use bridge::FixedTrial;
 pub(super) use fixed::valid_trial_seed;
 mod initialize;
-#[cfg(test)]
-mod legacy_fixture;
 mod local;
 mod publication;
 mod state;
@@ -17,7 +15,6 @@ pub(super) use state::{decimal_id, version_current};
 pub(super) const MAX_INDEX: u64 = 128 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[cfg_attr(test, derive(serde::Serialize))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Pointer {
     format: String,
@@ -195,12 +192,6 @@ impl Eagle {
                     .into(),
             );
         }
-        #[cfg(test)]
-        if self.transport.can_publish_legacy_fixture() {
-            self.check_path()?;
-            let anchor = self.anchor()?.ok_or(INDEX_REQUIRED)?;
-            return self.load_from_anchor(&anchor);
-        }
         Err(INDEX_REQUIRED.into())
     }
 
@@ -217,22 +208,7 @@ impl Eagle {
         if let Some(id) = &self.fixed_index_id {
             return self.check_fixed_revision(id, revision);
         }
-        #[cfg(test)]
-        if self.transport.can_publish_legacy_fixture() {
-            return self.checked_anchor(revision).map(|_| ());
-        }
         Err(INDEX_REQUIRED.into())
-    }
-
-    #[cfg(test)]
-    fn checked_anchor(&self, revision: &str) -> Result<Anchor, String> {
-        self.check_path()?;
-        let anchor = self.anchor()?.ok_or(INDEX_REQUIRED)?;
-        if anchor.pointer.revision != revision {
-            return Err("Eagle STALE_INDEX: published revision changed".into());
-        }
-        self.check_path()?;
-        Ok(anchor)
     }
 }
 

@@ -1,13 +1,15 @@
-### Case RESOURCE-SUCCESSOR-SDK-READBACK-001: 展示 SDK 回执丢失后按卡实况恢复
+### Case RESOURCE-SUCCESSOR-SDK-READBACK-001: 内置 API 的展示更新须由独立同 ID 读取确认
 
 Tests:
-- `test:411cac9222f9ae239750f569dd4383abf2098f7139b68ae04ac177fde12a43a4`
+- `test:757b3a8d062eaf85fd101235074bbb1239d99a696def45ead3fd3e706ef44fb8`
+- `test:b985b666315a34388fc4ca3cce6a25442ac42f63951d4e723c1ac5bd4564f26a`
 
 Tags:
 - `resource-records`
 
 Contract:
-- 展示修复只改受管卡标题和备注；SDK 保存后报告错误时根据持久卡片判断，不再重复保存。
+- 以更新后的同 ID 卡片实况判定成功，而非信任更新响应或重复 POST。仅可改原卡名称和受管备注。
 
 Proves:
-- 离线伴随进程保存后报错，Rust 回读并重试；比较整卡、原件和索引，确认目标快照可见，展示保存一次且无固定索引替换。
+- 隔离传输先保存再报错：写后 GET 确认目标，再核验、重放均不增加更新；比较整卡、索引和原件，只改批准的两个字段。
+- 反例让更新成功回显目标，但独立 GET 仍返回旧卡；同步失败，实际卡不变，且仅一次更新、零导入、零索引替换。
