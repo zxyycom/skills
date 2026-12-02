@@ -23,7 +23,7 @@ impl Fixture {
         }
     }
 
-    pub(super) fn apply(&self, request: &str, adapter: &mut dyn WriteAdapter) -> Report {
+    pub(super) fn apply<A: WriteAdapter>(&self, request: &str, adapter: &mut A) -> Report {
         apply(
             &Request::parse(request).unwrap(),
             &self.request_file,
@@ -42,6 +42,7 @@ pub(super) struct Adapter {
     pub(super) observed: Vec<String>,
     pub(super) reject: Option<&'static str>,
     pub(super) fail_prepare: Option<&'static str>,
+    pub(super) unknown_prepare: bool,
     pub(super) lose_receipt: Option<&'static str>,
     pub(super) fail_readback: Option<&'static str>,
     pub(super) observed_partial_object: Option<&'static str>,
@@ -59,6 +60,7 @@ fn id(op: &Operation) -> &str {
 }
 
 impl WriteAdapter for Adapter {
+    type Plan = Value;
     fn library_id(&self) -> &str {
         "demo"
     }
@@ -70,7 +72,11 @@ impl WriteAdapter for Adapter {
             Ok(())
         }
     }
-    fn prepare(&mut self, operation: &Operation, source: Option<&Source>) -> Result<Value, String> {
+    fn prepare(
+        &mut self,
+        operation: &Operation,
+        source: Option<&Source>,
+    ) -> Result<Value, PrepareError> {
         let id = id(operation);
         self.prepared.push(id.into());
         if let Some(source) = source {
@@ -81,12 +87,16 @@ impl WriteAdapter for Adapter {
             fs::write(path, b"replacement after staging").unwrap();
         }
         if self.fail_prepare == Some(id) {
-            Err("precondition mismatch".into())
+            if self.unknown_prepare {
+                Err(PrepareError::Unknown("precondition mismatch".into()))
+            } else {
+                Err(PrepareError::Rejected("precondition mismatch".into()))
+            }
         } else {
             Ok(json!({ "id": id }))
         }
     }
-    fn commit(&mut self, operation: &Operation, plan: &Value) -> Result<(), String> {
+    fn commit(&mut self, operation: &Operation, plan: &Value) -> Result<(), CommitError> {
         let id = id(operation);
         assert_eq!(plan["id"], id);
         self.committed.push(id.into());

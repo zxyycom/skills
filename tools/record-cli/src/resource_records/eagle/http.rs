@@ -67,17 +67,51 @@ pub(super) trait Transport {
         Replacement::Unconfirmed
     }
 
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String>;
+    fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError>;
+}
+
+#[derive(Debug)]
+pub(super) enum CallError {
+    NotSent(String),
+    Rejected(String),
+    Unconfirmed(String),
+}
+
+impl CallError {
+    fn with_tool(self, tool: Tool) -> Self {
+        let context = |detail| format!("Eagle {}: {detail}", tool.name());
+        match self {
+            Self::NotSent(detail) => Self::NotSent(context(detail)),
+            Self::Rejected(detail) => Self::Rejected(context(detail)),
+            Self::Unconfirmed(detail) => Self::Unconfirmed(context(detail)),
+        }
+    }
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotSent(detail) | Self::Rejected(detail) | Self::Unconfirmed(detail) => {
+                f.write_str(detail)
+            }
+        }
+    }
+}
+
+impl From<CallError> for String {
+    fn from(error: CallError) -> Self {
+        error.to_string()
+    }
 }
 
 pub(super) struct Loopback;
 
 impl Transport for Loopback {
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
-        let request = wire_request(tool, params)?;
-        exchange(&request, TIMEOUT)
-            .and_then(|envelope| response_data(tool, envelope))
-            .map_err(|err| format!("Eagle {}: {err}", tool.name()))
+    fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError> {
+        let request = wire_request(tool, params).map_err(CallError::NotSent)?;
+        exchange(&request, TIMEOUT, tool)
+            .and_then(|(status, envelope)| response_data(tool, status, envelope))
+            .map_err(|err| err.with_tool(tool))
     }
 }
 
@@ -153,7 +187,11 @@ fn ascii_json(json: &str) -> String {
     wire
 }
 
-fn exchange(request: &WireRequest, timeout: Duration) -> Result<Value, String> {
+fn exchange(
+    request: &WireRequest,
+    timeout: Duration,
+    tool: Tool,
+) -> Result<(u16, Value), CallError> {
     let WireRequest {
         address,
         method,
@@ -161,8 +199,8 @@ fn exchange(request: &WireRequest, timeout: Duration) -> Result<Value, String> {
         body,
     } = request;
     let deadline = Instant::now() + timeout;
-    let stream =
-        TcpStream::connect_timeout(address, timeout).map_err(|e| format!("connect: {e}"))?;
+    let stream = TcpStream::connect_timeout(address, timeout)
+        .map_err(|e| CallError::NotSent(format!("connect: {e}")))?;
     let mut stream = DeadlineStream { stream, deadline };
     // The plugin accepts HTTP/1.0. Do not negotiate chunking, redirects,
     // proxies or compression. Connection: close is a request, not a delimiter
@@ -174,8 +212,8 @@ fn exchange(request: &WireRequest, timeout: Duration) -> Result<Value, String> {
     stream
         .write_all(headers.as_bytes())
         .and_then(|()| stream.write_all(body.as_bytes()))
-        .map_err(|e| format!("write HTTP request: {e}"))?;
-    read_response(stream)
+        .map_err(|e| CallError::Unconfirmed(format!("write HTTP request: {e}")))?;
+    read_response(stream, matches!(tool, Tool::WebUpdate)).map_err(CallError::Unconfirmed)
 }
 
 struct DeadlineStream {
@@ -214,30 +252,46 @@ impl Write for DeadlineStream {
     }
 }
 
-fn response_data(tool: Tool, mut envelope: Value) -> Result<Value, String> {
+fn response_data(tool: Tool, status: u16, mut envelope: Value) -> Result<Value, CallError> {
+    if matches!(tool, Tool::WebUpdate) {
+        if envelope["status"] == "error"
+            && let Some(message) = envelope["message"]
+                .as_str()
+                .filter(|m| !m.trim().is_empty())
+        {
+            return Err(CallError::Rejected(message.to_owned()));
+        }
+        if status == 200 && envelope["status"] == "success" {
+            return Ok(envelope
+                .get_mut("data")
+                .map(Value::take)
+                .unwrap_or(Value::Null));
+        }
+        return Err(CallError::Unconfirmed(format!(
+            "HTTP {status}: no valid Web API update receipt"
+        )));
+    }
     let ok = match tool {
-        Tool::WebLibrary | Tool::WebCard | Tool::WebUpdate => envelope["status"] == "success",
+        Tool::WebLibrary | Tool::WebCard => envelope["status"] == "success",
         Tool::AppInfo | Tool::Get | Tool::Add => envelope["success"] == true,
+        Tool::WebUpdate => unreachable!("update response is handled above"),
     };
     if !ok {
-        return Err("Eagle rejected request or returned an invalid envelope".into());
-    }
-    if matches!(tool, Tool::WebUpdate) {
-        return Ok(envelope
-            .get_mut("data")
-            .map(Value::take)
-            .unwrap_or(Value::Null));
+        return Err(CallError::Unconfirmed(
+            "Eagle rejected request or returned an invalid envelope".into(),
+        ));
     }
     envelope
         .get_mut("data")
         .filter(|d| !d.is_null())
         .map(Value::take)
-        .ok_or_else(|| "missing response data".into())
+        .ok_or_else(|| CallError::Unconfirmed("missing response data".into()))
 }
 
 #[cfg(test)]
 fn decode(response: impl Read) -> Result<Value, String> {
-    response_data(Tool::Add, read_response(response)?)
+    let (status, envelope) = read_response(response, false)?;
+    response_data(Tool::Add, status, envelope).map_err(String::from)
 }
 
 impl Eagle {

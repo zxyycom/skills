@@ -17,6 +17,74 @@ fn registration_tag(reg: &Registration) -> String {
 }
 
 impl Eagle {
+    pub(super) fn bind_registration(
+        &self,
+        manifest: &Value,
+        operation: &Operation,
+        reg: &mut Registration,
+        pending: bool,
+    ) -> Result<(), PrepareError> {
+        if !reg.fresh {
+            return self
+                .verify_registered(manifest, operation, reg)
+                .map(|_| ())
+                .map_err(Into::into);
+        }
+        let reuse = self.reusable_object(reg, registered_tags(operation), pending)?;
+        let locator = reuse.as_deref().unwrap_or(PENDING_OBJECT);
+        if resources(manifest)?
+            .iter()
+            .flat_map(files)
+            .any(|file| file["objectId"] == locator)
+        {
+            return Err(PrepareError::Rejected(
+                "Eagle OBJECT_CONFLICT: registration locator is already indexed".into(),
+            ));
+        }
+        reg.reuse = reuse;
+        Ok(())
+    }
+
+    pub(super) fn verify_version_bindings(
+        &self,
+        manifest: &Value,
+        focus: &str,
+    ) -> Result<(), String> {
+        let v = edit::version(manifest, &ExactRef::parse(focus)?)?;
+        if v.get("pack").is_some() {
+            self.verify_pack_targets(manifest, focus)?;
+        }
+        for file in v
+            .get("file")
+            .into_iter()
+            .chain(projection::array(v, "members"))
+        {
+            if file["objectId"] != PENDING_OBJECT {
+                self.verify_file_binding(file)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn verify_pack(&self, manifest: &Value, op: &Operation) -> Result<(), String> {
+        let Operation::PackCreate { reference, .. } = op else {
+            return Ok(());
+        };
+        self.verify_pack_targets(manifest, reference)
+    }
+
+    fn verify_file_binding(&self, file: &Value) -> Result<(), String> {
+        self.verified_object(required(file, "objectId")?, required(file, "sha256")?)
+            .map(|_| ())
+    }
+
+    fn verify_pack_targets(&self, manifest: &Value, reference: &str) -> Result<(), String> {
+        for file in pack_targets(manifest, reference)? {
+            self.verify_file_binding(file)?;
+        }
+        Ok(())
+    }
+
     // The marker is set atomically by the import itself. Index publication may
     // fail afterwards; only query this key, not every managed annotation.
     pub(super) fn registration_objects(&self, reg: &Registration) -> Result<Vec<Item>, String> {
@@ -30,21 +98,38 @@ impl Eagle {
         &self,
         reg: &Registration,
         tags: &[String],
-    ) -> Result<Option<String>, String> {
-        let candidates = self.registration_objects(reg)?;
+        pending: bool,
+    ) -> Result<Option<String>, PrepareError> {
+        let unresolved = |reason: String| {
+            if pending {
+                PrepareError::Unknown(format!(
+                    "Eagle IMPORT_UNCONFIRMED: {reason}; do not reimport"
+                ))
+            } else {
+                PrepareError::Rejected(reason)
+            }
+        };
+        let candidates = self.registration_objects(reg).map_err(&unresolved)?;
         let item = match candidates.as_slice() {
             [] => return Ok(None),
             [item] => item,
             _ => {
-                return Err(
+                return Err(unresolved(
                     "Eagle OBJECT_CONFLICT: multiple items own the registration key".into(),
-                );
+                ));
             }
         };
         // Query the identified item again by ID, using the same proof as a
         // fresh import. A tagged hit never authorizes a fallback import.
-        self.confirm_object(&item.id, reg, tags)?
-            .ok_or("Eagle OBJECT_UNVERIFIED: prior import is not discoverable")?;
+        if self
+            .confirm_object(&item.id, reg, tags)
+            .map_err(&unresolved)?
+            .is_none()
+        {
+            return Err(unresolved(
+                "Eagle OBJECT_UNVERIFIED: prior import is not discoverable".into(),
+            ));
+        }
         Ok(Some(item.id.clone()))
     }
 

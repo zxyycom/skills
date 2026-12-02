@@ -27,23 +27,26 @@ impl Request {
 
 // Only these public fields leave the process. A commit plan may contain
 // adapter-private state including a staged source path.
-fn public_fields(plan: &Value) -> Result<(&str, bool, &Value), String> {
-    let digest = plan["planDigest"]
-        .as_str()
-        .filter(|v| valid_sha256(v))
-        .ok_or("adapter returned no valid planDigest")?;
-    let replayed = plan["replayed"]
-        .as_bool()
-        .ok_or("adapter returned no replay state")?;
-    let summary = plan
-        .get("summary")
-        .filter(|v| v.is_object())
-        .ok_or("adapter returned no plan summary")?;
+fn public_fields<'a, A: WriteAdapter>(
+    adapter: &A,
+    plan: &'a A::Plan,
+) -> Result<(&'a str, bool, Value), String> {
+    let (digest, replayed, summary) = adapter.preview_fields(plan)?;
+    if !valid_sha256(digest) {
+        return Err("adapter returned no valid planDigest".into());
+    }
+    if !summary.is_object() {
+        return Err("adapter returned no plan summary".into());
+    }
     Ok((digest, replayed, summary))
 }
 
-pub(super) fn check_plan(plan: &Value, expected: &str) -> Result<(), String> {
-    let (digest, _, _) = public_fields(plan)?;
+pub(super) fn check_plan<A: WriteAdapter>(
+    adapter: &A,
+    plan: &A::Plan,
+    expected: &str,
+) -> Result<(), String> {
+    let (digest, _, _) = public_fields(adapter, plan)?;
     // For an authenticated replay the adapter returns the *original* receipt's
     // digest, not a new plan based on the current revision. An unrelated
     // digest must never authorize even display-only recovery.
@@ -54,11 +57,11 @@ pub(super) fn check_plan(plan: &Value, expected: &str) -> Result<(), String> {
     }
 }
 
-pub(in crate::resource_records) fn preview(
+pub(in crate::resource_records) fn preview<A: WriteAdapter>(
     request: &Request,
     file: &Path,
     target: &Target,
-    adapter: &mut dyn WriteAdapter,
+    adapter: &mut A,
 ) -> Result<Value, String> {
     check_identity(request, target, adapter)?;
     one(request)?;
@@ -70,11 +73,13 @@ pub(in crate::resource_records) fn preview(
         .collect();
     let operations = request.execution_operations(&hashes)?;
     let op = &operations[0];
-    let plan = adapter.preview(op, source.map(|s| s.description()))?;
+    let plan = adapter
+        .preview(op, source.map(|s| s.description()))
+        .map_err(|e| e.to_string())?;
     if let Some(source) = source {
         source.recheck()?;
     }
-    let (digest, replayed, summary) = public_fields(&plan)?;
+    let (digest, replayed, summary) = public_fields(adapter, &plan)?;
     Ok(
         json!({"status":"previewed","libraryId":request.library_id(),
         "planDigest":digest,"replayed":replayed,"summary":summary}),

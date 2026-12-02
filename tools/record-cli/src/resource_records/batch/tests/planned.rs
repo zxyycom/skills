@@ -70,17 +70,18 @@ impl Plans {
 }
 
 impl WriteAdapter for Plans {
+    type Plan = Value;
     fn library_id(&self) -> &str {
         "demo"
     }
     fn capability(&self, _: &Operation) -> Result<(), String> {
         Ok(())
     }
-    fn preview(&mut self, _: &Operation, source: Option<&Source>) -> Result<Value, String> {
+    fn preview(&mut self, _: &Operation, source: Option<&Source>) -> Result<Value, PrepareError> {
         self.calls.push("preview");
         Ok(self.plan(source))
     }
-    fn prepare(&mut self, _: &Operation, source: Option<&Source>) -> Result<Value, String> {
+    fn prepare(&mut self, _: &Operation, source: Option<&Source>) -> Result<Value, PrepareError> {
         self.calls.push("prepare");
         if let Some(source) = source {
             assert_eq!(source.path.file_name().unwrap(), "input.dat");
@@ -95,7 +96,14 @@ impl WriteAdapter for Plans {
         }
         Ok(self.plan(source))
     }
-    fn commit(&mut self, _: &Operation, _: &Value) -> Result<(), String> {
+    fn preview_fields<'a>(&self, plan: &'a Value) -> Result<(&'a str, bool, Value), String> {
+        Ok((
+            plan["planDigest"].as_str().ok_or("missing digest")?,
+            plan["replayed"].as_bool().ok_or("missing replay status")?,
+            plan["summary"].clone(),
+        ))
+    }
+    fn commit(&mut self, _: &Operation, _: &Value) -> Result<(), CommitError> {
         self.calls.push("commit");
         Ok(())
     }
@@ -197,18 +205,17 @@ fn unkeyed_correction_cannot_bypass_a_stale_digest_and_batches_cannot_write_a_pr
             .unwrap()
             .is_applied()
     );
-    for op in [
-        exact,
-        "action: register, request_id: k, successor_of: '42@v1'",
+    for (op, reason) in [
+        (exact, "exact metadata-update requires a single operation"),
+        (
+            "action: register, request_id: k, successor_of: '42@v1'",
+            "batch request_id",
+        ),
     ] {
         let yaml = format!(
             "library_id: demo\noperations:\n- {{action: relation-remove, id: old}}\n- {{{op}}}"
         );
-        assert!(
-            Request::parse(&yaml)
-                .unwrap_err()
-                .contains("batch request_id")
-        );
+        assert!(Request::parse(&yaml).unwrap_err().contains(reason));
     }
     let old = Request::parse(THREE).unwrap();
     assert!(apply_checked(&old, &f.request_file, &f.target, &mut adapter, Some(&stale)).is_err());

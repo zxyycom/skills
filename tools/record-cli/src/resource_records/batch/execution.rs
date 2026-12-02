@@ -1,8 +1,8 @@
 use super::{
-    Item, ItemStatus, Observation, Operation, Report, ReportStatus, Request, WriteAdapter,
+    Item, ItemStatus, Observation, Operation, PrepareError, Report, ReportStatus, Request,
+    WriteAdapter,
     registration::{ApprovedSource, StagedSource},
 };
-use serde_json::Value;
 
 pub(super) fn stage_all(
     approved: Vec<Option<ApprovedSource>>,
@@ -22,7 +22,6 @@ pub(super) fn stage_all(
 pub(super) struct ReadySource {
     approved: ApprovedSource,
     staged: StagedSource,
-    _directory: tempfile::TempDir,
 }
 
 impl ReadySource {
@@ -32,21 +31,15 @@ impl ReadySource {
 }
 
 fn prepare_source(approved: ApprovedSource) -> Result<ReadySource, String> {
-    let directory =
-        tempfile::tempdir().map_err(|e| format!("create registration staging directory: {e}"))?;
-    let staged = approved.stage(directory.path())?;
-    Ok(ReadySource {
-        approved,
-        staged,
-        _directory: directory,
-    })
+    let staged = approved.stage(&std::env::temp_dir())?;
+    Ok(ReadySource { approved, staged })
 }
 
-fn prepare_operation(
-    adapter: &mut dyn WriteAdapter,
+fn prepare_operation<A: WriteAdapter>(
+    adapter: &mut A,
     op: &Operation,
     source: Option<&ReadySource>,
-) -> Result<Value, String> {
+) -> Result<A::Plan, PrepareError> {
     if let Some(source) = source {
         source.approved.recheck()?;
     }
@@ -57,10 +50,10 @@ fn prepare_operation(
     Ok(plan)
 }
 
-pub(super) fn run(
+pub(super) fn run<A: WriteAdapter>(
     request: &Request,
     sources: &[Option<ReadySource>],
-    adapter: &mut dyn WriteAdapter,
+    adapter: &mut A,
     report: &mut Report,
     expected: Option<&str>,
 ) {
@@ -84,29 +77,34 @@ pub(super) fn run(
     report.status = ReportStatus::Applied;
 }
 
-fn execute_one(
+fn execute_one<A: WriteAdapter>(
     op: &Operation,
     source: Option<&ReadySource>,
-    adapter: &mut dyn WriteAdapter,
+    adapter: &mut A,
     item: &mut Item,
     expected: Option<&str>,
 ) -> Result<(), String> {
     let plan = prepare_operation(adapter, op, source)
         .and_then(|plan| {
             if let Some(expected) = expected {
-                super::planned::check_plan(&plan, expected)?;
+                super::planned::check_plan(adapter, &plan, expected)
+                    .map_err(PrepareError::Rejected)?;
             }
             Ok(plan)
         })
         .map_err(|reason| {
             // This attempt did not call commit, but a previous attempt with
             // this durable request ID may already have issued Add.
-            if reason.starts_with("Eagle IMPORT_UNCONFIRMED:") {
-                item.observation = Observation::reason(ItemStatus::Unknown, reason);
-                return "prior import was not confirmed; reconcile before retry".to_owned();
+            match reason {
+                PrepareError::Unknown(reason) => {
+                    item.observation = Observation::reason(ItemStatus::Unknown, reason);
+                    "prior import was not confirmed; reconcile before retry".to_owned()
+                }
+                PrepareError::Rejected(reason) => {
+                    item.observation = Observation::reason(ItemStatus::NotApplied, reason);
+                    "operation failed before commit; later operations were not executed".to_owned()
+                }
             }
-            item.observation = Observation::reason(ItemStatus::NotApplied, reason);
-            "operation failed before commit; later operations were not executed".to_owned()
         })?;
     let receipt = adapter.commit(op, &plan);
     item.observation = adapter.observe_commit(op, &plan, &receipt).checked();

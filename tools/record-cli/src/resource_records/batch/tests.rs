@@ -168,4 +168,22 @@ fn precondition_failure_preserves_verified_earlier_result_and_stops_later_items(
     assert_eq!(adapter.prepared, ["one", "two"]);
     assert_eq!(adapter.committed, ["one"]);
     assert_eq!(adapter.observed, ["one"]);
+
+    // The same diagnostic text can describe an earlier uncertain attempt;
+    // the outcome class, not the wording, determines the current status.
+    let mut unknown = Adapter {
+        fail_prepare: Some("two"),
+        unknown_prepare: true,
+        ..Default::default()
+    };
+    let result = fixture.apply(THREE, &mut unknown);
+    assert_eq!(
+        statuses(&result),
+        [
+            ItemStatus::Applied,
+            ItemStatus::Unknown,
+            ItemStatus::NotExecuted
+        ]
+    );
+    assert_eq!(unknown.committed, ["one"]);
 }

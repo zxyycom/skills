@@ -61,7 +61,7 @@ impl FixedTrial {
 }
 
 impl Transport for FixedTrial {
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
+    fn call(&self, tool: Tool, params: Value) -> Result<Value, super::super::http::CallError> {
         Loopback.call(tool, params)
     }
 

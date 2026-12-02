@@ -5,18 +5,17 @@ impl Eagle {
     pub(super) fn observe(
         &self,
         operation: &Operation,
-        value: &Value,
+        plan: &Plan,
     ) -> Result<Observation, String> {
-        let plan = self.decode_plan(operation, value)?;
         let loaded = self.load()?;
         if let Some(receipt) = planning::receipt(&loaded.manifest, operation, &plan.request_hash)? {
-            return self.observe_receipt(&loaded, operation, &plan, receipt);
+            return self.observe_receipt(&loaded, operation, plan, receipt);
         }
         let mut evidence = self.base_evidence(&loaded);
         if let Some(reg) = &plan.registration {
             self.observe_registration(&loaded.manifest, operation, reg, &mut evidence)?;
         }
-        self.settle_observation(operation, &plan, &loaded, evidence)
+        self.settle_observation(operation, plan, &loaded, evidence)
     }
 
     fn observe_receipt(
@@ -123,7 +122,7 @@ impl Eagle {
             };
             cards.push(display::stored(&loaded.manifest, bound)?);
         }
-        evidence["result"] = plan.summary.clone();
+        evidence["result"] = plan.summary.output.clone();
         self.display_observation(loaded, evidence, cards.into_iter())
     }
 

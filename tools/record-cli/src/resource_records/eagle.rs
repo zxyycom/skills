@@ -4,7 +4,7 @@ mod http;
 mod index;
 mod projection;
 mod service;
-mod write;
+pub(super) mod write;
 
 #[cfg(test)]
 #[path = "eagle/write/edit/publication_tests.rs"]

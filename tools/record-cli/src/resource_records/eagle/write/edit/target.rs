@@ -1,5 +1,5 @@
 //! Resolve one operation target on the normalized baseline and plan its verified candidate.
-use super::super::{Eagle, Loaded, Plan, digest_value, project_manifest};
+use super::super::{Eagle, Loaded, Plan, PrepareError, digest_value, project_manifest, sha};
 use super::*;
 use crate::resource_records::eagle::index::decimal_id as number;
 
@@ -23,7 +23,9 @@ impl<'a> Target<'a> {
             .map(|reg| (reg.source.as_path(), reg.sha256.as_str()));
         eagle.project(loaded)?;
         let target = Self::from_manifest(&loaded.manifest, operation)?;
-        let (draft, observed) = target.plan(eagle, loaded, source)?;
+        let (draft, observed) = target
+            .plan(eagle, loaded, source, false)
+            .map_err(|e| e.to_string())?;
         if draft.registration != plan.registration
             || digest_value(&draft.manifest)? != plan.after
             || observed != plan.cards
@@ -61,20 +63,56 @@ impl<'a> Target<'a> {
         eagle: &Eagle,
         loaded: &Loaded,
         source: Option<(&Path, &str)>,
-    ) -> Result<(Draft, display::Plans), String> {
-        let operation = self.operation;
+        pending: bool,
+    ) -> Result<(Draft, display::Plans), PrepareError> {
         let mut edit = self.edit(source)?;
-        if let Some(reg) = &mut edit.registration {
-            eagle.prepare_registration(loaded, operation, reg, &mut edit.manifest)?;
-        }
-        project_manifest(&edit.manifest, &eagle.library_id, &loaded.revision)?;
-        eagle.verify_pack(&edit.manifest, operation)?;
-        if matches!(operation, Operation::Successor { .. }) {
-            let focus = self.focus.as_deref().ok_or("Eagle INVALID_REFERENCE")?;
-            eagle.verify_version_bindings(&edit.manifest, focus)?;
-        }
+        self.prepare_registration(eagle, loaded, &mut edit, pending)?;
+        self.verify_candidate(eagle, loaded, &edit.manifest)?;
         let cards = display::plan(eagle, &self.base, &edit.manifest, self.focus.as_deref())?;
         Ok((edit, cards))
+    }
+
+    fn prepare_registration(
+        &self,
+        eagle: &Eagle,
+        loaded: &Loaded,
+        draft: &mut Draft,
+        pending: bool,
+    ) -> Result<(), PrepareError> {
+        let Some(reg) = &mut draft.registration else {
+            return Ok(());
+        };
+        if let Some(id) = receipt_key(self.operation) {
+            reg.key = format!(
+                "resource-next:request:v2:{}",
+                sha(json!([eagle.library_id, id]).to_string().as_bytes())
+            );
+            reg.request_hash = Some(planning::request_hash(self.operation, Some(&reg.sha256))?);
+            set_key(&mut draft.manifest, &reg.reference, &reg.key)?;
+        }
+        eagle.bind_registration(&loaded.manifest, self.operation, reg, pending)?;
+        if let Some(id) = &reg.reuse {
+            set_object_id(&mut draft.manifest, &reg.reference, id)?;
+        }
+        Ok(())
+    }
+
+    fn verify_candidate(
+        &self,
+        eagle: &Eagle,
+        loaded: &Loaded,
+        manifest: &Value,
+    ) -> Result<(), String> {
+        project_manifest(manifest, &eagle.library_id, &loaded.revision)?;
+        eagle.verify_pack(manifest, self.operation)?;
+        if matches!(self.operation, Operation::Successor { .. }) {
+            let focus = self
+                .focus
+                .as_deref()
+                .ok_or_else(|| "Eagle INVALID_REFERENCE".to_owned())?;
+            eagle.verify_version_bindings(manifest, focus)?;
+        }
+        Ok(())
     }
 }
 

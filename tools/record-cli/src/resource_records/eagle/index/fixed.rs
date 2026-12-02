@@ -151,12 +151,14 @@ impl Eagle {
         expected: &str,
         manifest: &Value,
         offered_revision: &mut Option<String>,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::resource_records::batch::CommitError> {
         self.ensure_replacement_enabled()?;
         self.hold_fixed_writer()?;
         let current = self.read_expected(id, expected)?;
         if current.manifest["schemaVersion"] == 2 && manifest["schemaVersion"] != 2 {
-            return Err("Eagle INVALID_INDEX: fixed manifest downgrade refused".into());
+            return Err("Eagle INVALID_INDEX: fixed manifest downgrade refused"
+                .to_owned()
+                .into());
         }
         let seed = current.seed_tag.as_deref();
         let next = self.decode_fixed(id, encode_fixed(Some(id), Some(expected), seed, manifest))?;
@@ -220,23 +222,24 @@ impl Eagle {
         expected: &str,
         next: &str,
         submission: Replacement,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::resource_records::batch::CommitError> {
+        use crate::resource_records::batch::CommitError;
         match self.observe_fixed_replacement(id, expected, &submission) {
             Ok(observed) if observed.revision == next => Ok(()),
             Ok(observed) if observed.revision == expected && matches!(submission, Replacement::Rejected) => {
-                Err("Eagle WRITE_NOT_APPLIED: replacement rejected; verified prior index".into())
+                Err(CommitError::NotApplied("Eagle WRITE_NOT_APPLIED: replacement rejected; verified prior index".into()))
             }
             Ok(observed) if observed.revision == expected && matches!(submission, Replacement::NotInvoked) => {
-                Err("Eagle WRITE_NOT_APPLIED: companion did not invoke replaceFile; verified prior index".into())
+                Err(CommitError::NotApplied("Eagle WRITE_NOT_APPLIED: companion did not invoke replaceFile; verified prior index".into()))
             }
-            observation => Err(format!(
+            observation => Err(CommitError::Unknown(format!(
                 "Eagle WRITE_OUTCOME_UNKNOWN: fixed item {id}; reconcile before retry; expected {}; observed {}",
                 next,
                 match observation {
                     Ok(loaded) => loaded.revision,
                     Err(reason) => reason,
                 }
-            )),
+            ))),
         }
     }
 }

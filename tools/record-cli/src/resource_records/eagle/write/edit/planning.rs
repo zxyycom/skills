@@ -2,6 +2,43 @@
 use super::{super::*, display::Plans};
 use std::collections::BTreeMap;
 
+/// The public JSON is retained verbatim for old receipts and digest stability.
+/// Business logic uses the separately validated, named fields.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::resource_records::eagle::write) struct Summary {
+    pub(in crate::resource_records::eagle::write) output: Value,
+    reference: Option<String>,
+    cards: Vec<DisplayTitle>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DisplayTitle {
+    item_id: String,
+    expected_title: Value,
+    target_title: Value,
+}
+
+impl Summary {
+    fn new(output: Value, reference: Option<String>, cards: Vec<DisplayTitle>) -> Self {
+        Self {
+            output,
+            reference,
+            cards,
+        }
+    }
+
+    pub(in crate::resource_records::eagle::write) fn reference(&self) -> Option<&str> {
+        self.reference.as_deref()
+    }
+
+    fn with_cards(&self, cards: &[DisplayTitle]) -> Result<Value, String> {
+        let mut output = self.output.clone();
+        output["cards"] = serde_json::to_value(cards).map_err(|e| e.to_string())?;
+        Ok(output)
+    }
+}
+
 pub(in crate::resource_records::eagle::write) fn request_hash(
     op: &Operation,
     source: Option<&str>,
@@ -29,20 +66,11 @@ pub(in crate::resource_records::eagle::write) fn summary(
     op: &Operation,
     focus: Option<&str>,
     cards: &Plans,
-) -> Result<Value, String> {
+) -> Result<Summary, String> {
     if focus.is_none()
         && let Operation::MetadataUpdate { id, .. } = op
     {
-        let fields = |m: &Value| {
-            resources(m)
-                .ok()?
-                .iter()
-                .find(|r| r["id"] == *id)
-                .map(super::successor::snapshot)
-        };
-        return Ok(
-            json!({"metadataScope":"record","recordId":id,"ref":null,"before":fields(base),"snapshot":fields(next),"cards":[]}),
-        );
+        return Ok(record_summary(base, next, id));
     }
     let parent = match op {
         Operation::Successor { successor_of, .. } => Some(successor_of.as_str()),
@@ -61,11 +89,25 @@ pub(in crate::resource_records::eagle::write) fn summary(
         })
         .unwrap_or_default();
     let displays = display_titles(cards);
-    Ok(
-        json!({"ref":focus,"parent":after.map(|v|&v["parent"]),"before":before.map(|v|&v["snapshot"]),
+    let output = json!({"ref":focus,"parent":after.map(|v|&v["parent"]),"before":before.map(|v|&v["snapshot"]),
         "snapshot":after.map(|v|&v["snapshot"]),"members":after.map(members).transpose()?,
         "previousCurrent":base["currentByLineage"][lineage],"currentRef":next["currentByLineage"][lineage],
-        "isCurrent":focus.zip(after).and_then(|(r,v)|index::version_current(next["currentByLineage"].get(lineage), v, r)),"cards":displays}),
+        "isCurrent":focus.zip(after).and_then(|(r,v)|index::version_current(next["currentByLineage"].get(lineage), v, r)),"cards":displays});
+    Ok(Summary::new(output, focus.map(str::to_owned), displays))
+}
+
+fn record_summary(base: &Value, next: &Value, id: &str) -> Summary {
+    let fields = |m: &Value| {
+        resources(m)
+            .ok()?
+            .iter()
+            .find(|r| r["id"] == id)
+            .map(super::successor::snapshot)
+    };
+    Summary::new(
+        json!({"metadataScope":"record","recordId":id,"ref":null,"before":fields(base),"snapshot":fields(next),"cards":[]}),
+        None,
+        vec![],
     )
 }
 
@@ -74,13 +116,13 @@ pub(in crate::resource_records::eagle::write) fn make_plan(
     op: &Operation,
     source: Option<&Source>,
     applying: bool,
-) -> Result<Value, String> {
+) -> Result<Plan, PrepareError> {
     let planner = Planner::load(eagle, op, source, applying)?;
     let plan = match receipt(&planner.loaded.manifest, op, &planner.hash)? {
         Some(receipt) => planner.replay(receipt)?,
         None => planner.propose(applying)?,
     };
-    serde_json::to_value(plan).map_err(|e| e.to_string())
+    Ok(plan)
 }
 
 struct Planner<'a> {
@@ -124,21 +166,19 @@ impl<'a> Planner<'a> {
             request_hash: self.hash.clone(),
             plan_digest: required(receipt, "planDigest")?.into(),
             replayed: true,
-            summary: receipt["summary"].clone(),
+            summary: Summary::new(receipt["summary"].clone(), None, vec![]),
             // An unavailable display plan must not erase a proven business
             // receipt; commit/observation will retain the display uncertainty.
             cards: receipt_plans(&self.loaded.manifest, receipt).unwrap_or_default(),
         })
     }
 
-    fn propose(&self, applying: bool) -> Result<Plan, String> {
+    fn propose(&self, applying: bool) -> Result<Plan, PrepareError> {
         let target = super::Target::from_manifest(&self.loaded.manifest, self.op)?;
         let focus = target.focus.as_deref();
         let pending = super::intent::check(&target.base, self.op, &self.hash, focus)?;
         let source = self.source.map(|s| (s.path.as_path(), s.sha256.as_str()));
-        let (draft, cards) = target
-            .plan(self.eagle, &self.loaded, source)
-            .map_err(|reason| pending_readback_error(pending.is_some(), reason))?;
+        let (draft, cards) = target.plan(self.eagle, &self.loaded, source, pending.is_some())?;
         check_candidate(
             &draft,
             &cards,
@@ -148,13 +188,14 @@ impl<'a> Planner<'a> {
         let summary = summary(&target.base, &draft.manifest, self.op, focus, &cards)?;
         let prior = super::intent::digest_prior(&target.base, &self.loaded.revision, pending)?;
         self.authorize(draft, cards, summary, prior)
+            .map_err(Into::into)
     }
 
     fn authorize(
         &self,
         draft: Draft,
         cards: Plans,
-        summary: Value,
+        summary: Summary,
         prior: &str,
     ) -> Result<Plan, String> {
         let plan_digest =
@@ -181,12 +222,12 @@ impl<'a> Planner<'a> {
 
     fn authorization_digest(
         &self,
-        summary: &Value,
+        summary: &Summary,
         cards: &Plans,
         registration: Option<&Registration>,
         prior: &str,
     ) -> Result<String, String> {
-        let mut authorized = summary.clone();
+        let mut authorized_cards = summary.cards.clone();
         let mut display_cas = serde_json::Map::new();
         for (id, p) in cards {
             display_cas.insert(id.clone(), json!(digest_value(p)?));
@@ -196,27 +237,15 @@ impl<'a> Planner<'a> {
         if let Some(reg) = registration.filter(|r| r.fresh) {
             let added = reg.reuse.as_deref().unwrap_or(PENDING_OBJECT);
             display_cas.shift_remove(added);
-            if let Some(rows) = authorized["cards"].as_array_mut() {
-                rows.retain(|v| v["itemId"] != added);
-            }
+            authorized_cards.retain(|row| row.item_id != added);
         }
         digest_value(&json!([
             &self.eagle.library_id,
             prior,
             &self.hash,
-            authorized,
+            summary.with_cards(&authorized_cards)?,
             display_cas
         ]))
-    }
-}
-
-fn pending_readback_error(own_pending: bool, reason: String) -> String {
-    // A tag hit is not proof of ownership, and missing ID readback is not
-    // proof that this request's previously attempted Add failed.
-    if own_pending && reason.starts_with("Eagle OBJECT_UNVERIFIED:") {
-        format!("Eagle IMPORT_UNCONFIRMED: {reason}; do not reimport")
-    } else {
-        reason
     }
 }
 
@@ -225,11 +254,11 @@ fn check_candidate(
     cards: &Plans,
     applying_trial: bool,
     pending: bool,
-) -> Result<(), String> {
+) -> Result<(), PrepareError> {
     if applying_trial && !cards.is_empty() {
-        return Err(
+        return Err(PrepareError::Rejected(
             "Eagle UNSUPPORTED: the fixed-index trial does not enable media card updates".into(),
-        );
+        ));
     }
     if pending
         && draft
@@ -237,10 +266,10 @@ fn check_candidate(
             .as_ref()
             .is_none_or(|reg| reg.reuse.is_none())
     {
-        return Err(
+        return Err(PrepareError::Unknown(
             "Eagle IMPORT_UNCONFIRMED: no verified object for the recorded Add; do not reimport"
                 .into(),
-        );
+        ));
     }
     Ok(())
 }
@@ -338,19 +367,25 @@ pub(in crate::resource_records::eagle::write) fn install(
     } else if matches!(
         op,
         Operation::MetadataUpdateRef { .. } | Operation::MetadataUpdate { .. }
-    ) && let Some(text) = plan.summary["ref"].as_str()
+    ) && let Some(text) = plan.summary.reference()
     {
         &mut m["corrections"][text]
     } else {
         return Ok(());
     };
-    let mut summary = plan.summary.clone();
-    summary["cards"] = display_titles(cards);
+    let summary = plan.summary.with_cards(&display_titles(cards))?;
     *slot = json!({"requestHash":plan.request_hash,"planDigest":plan.plan_digest,
         "summary":summary,"cardIds":cards.keys().collect::<Vec<_>>(),"cardPlanDigest":digest_value(cards)?});
     Ok(())
 }
 
-fn display_titles(cards: &Plans) -> Value {
-    cards.iter().map(|(id, p)| json!({"itemId":id,"expectedTitle":p["expected"]["title"],"targetTitle":p["target"]["title"]})).collect::<Vec<_>>().into()
+fn display_titles(cards: &Plans) -> Vec<DisplayTitle> {
+    cards
+        .iter()
+        .map(|(id, p)| DisplayTitle {
+            item_id: id.clone(),
+            expected_title: p["expected"]["title"].clone(),
+            target_title: p["target"]["title"].clone(),
+        })
+        .collect()
 }

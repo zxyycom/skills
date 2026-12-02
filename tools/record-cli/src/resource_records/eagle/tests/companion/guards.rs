@@ -16,7 +16,7 @@ fn fixed_index_accepts_v2_upgrade_and_refuses_downgrade_before_sdk() {
     let err = writer
         .publish(&upgraded.revision, &old.manifest, &mut declined)
         .unwrap_err();
-    assert!(err.contains("downgrade"), "{err}");
+    assert!(err.to_string().contains("downgrade"), "{err}");
     assert!(declined.is_none());
     assert_eq!(f.probe.borrow().replacements, 1);
     assert_eq!(f.reopen_fixed().load().unwrap().revision, upgraded.revision);

@@ -157,27 +157,32 @@ fn bind_batch_target(a: &Args) -> Result<batch::Target, String> {
 
 fn bound_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Output, String> {
     let target = bind_batch_target(a)?;
-    let mut adapter: Box<dyn batch::WriteAdapter> = if a.eagle {
-        Box::new(open_eagle(a, &target.library_path, IndexAccess::Current)?)
+    if a.eagle {
+        let mut adapter = open_eagle(a, &target.library_path, IndexAccess::Current)?;
+        execute_bound(a, file, request, &target, &mut adapter)
     } else {
-        Box::new(MarkdownWrite::new(
+        let mut adapter = MarkdownWrite::new(
             target.library_path.clone(),
             resources_dir(a).into(),
             target.library_id.clone(),
-        ))
-    };
+        );
+        execute_bound(a, file, request, &target, &mut adapter)
+    }
+}
+
+fn execute_bound<A: batch::WriteAdapter>(
+    a: &Args,
+    file: &Path,
+    request: &batch::Request,
+    target: &batch::Target,
+    adapter: &mut A,
+) -> Result<Output, String> {
     if a.preview {
-        let mut value = batch::preview(request, file, &target, &mut *adapter)?;
+        let mut value = batch::preview(request, file, target, adapter)?;
         add_adapter(&mut value, a);
         return Ok(Output::Json(value));
     }
-    let report = batch::apply_checked(
-        request,
-        file,
-        &target,
-        &mut *adapter,
-        a.expect_plan.as_deref(),
-    )?;
+    let report = batch::apply_checked(request, file, target, adapter, a.expect_plan.as_deref())?;
     let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
     add_adapter(&mut value, a);
     Ok(if report.is_applied() {

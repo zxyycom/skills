@@ -19,8 +19,61 @@ pub(super) struct Target {
     pub library_path: PathBuf,
 }
 
+#[derive(Debug)]
+pub(super) enum PrepareError {
+    Rejected(String),
+    Unknown(String),
+}
+
+impl From<String> for PrepareError {
+    fn from(reason: String) -> Self {
+        Self::Rejected(reason)
+    }
+}
+
+impl From<&str> for PrepareError {
+    fn from(reason: &str) -> Self {
+        Self::Rejected(reason.into())
+    }
+}
+
+impl std::fmt::Display for PrepareError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rejected(reason) | Self::Unknown(reason) => f.write_str(reason),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum CommitError {
+    NotApplied(String),
+    Unknown(String),
+}
+
+impl From<String> for CommitError {
+    fn from(reason: String) -> Self {
+        Self::Unknown(reason)
+    }
+}
+
+impl From<&str> for CommitError {
+    fn from(reason: &str) -> Self {
+        Self::Unknown(reason.into())
+    }
+}
+
+impl std::fmt::Display for CommitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotApplied(reason) | Self::Unknown(reason) => f.write_str(reason),
+        }
+    }
+}
+
 /// Plans are in-memory inputs to commit and authoritative readback.
 pub(super) trait WriteAdapter {
+    type Plan;
     fn library_id(&self) -> &str;
     /// Bound, read-only planning. Never substitute write preflight: it may
     /// acquire a writer lock or probe a companion mailbox.
@@ -28,26 +81,33 @@ pub(super) trait WriteAdapter {
         &mut self,
         _operation: &Operation,
         _source: Option<&Source>,
-    ) -> Result<Value, String> {
+    ) -> Result<Self::Plan, PrepareError> {
+        Err("adapter does not support read-only batch plans".into())
+    }
+    fn preview_fields<'a>(&self, _plan: &'a Self::Plan) -> Result<(&'a str, bool, Value), String> {
         Err("adapter does not support read-only batch plans".into())
     }
     /// Reject known-unsupported actions, fields and combinations without writing.
     fn capability(&self, operation: &Operation) -> Result<(), String>;
     /// Read current authoritative state and check operation preconditions.
-    fn prepare(&mut self, operation: &Operation, source: Option<&Source>) -> Result<Value, String>;
+    fn prepare(
+        &mut self,
+        operation: &Operation,
+        source: Option<&Source>,
+    ) -> Result<Self::Plan, PrepareError>;
     /// The sole library mutation boundary. Ok means a trustworthy commit receipt.
-    fn commit(&mut self, operation: &Operation, plan: &Value) -> Result<(), String>;
+    fn commit(&mut self, operation: &Operation, plan: &Self::Plan) -> Result<(), CommitError>;
     /// Observe authoritative state without mutation; old-looking state alone is
     /// not proof of non-application if an unobserved side effect was possible.
     /// Applied is an independent proof of the exact *current* plan state, not
     /// historical proof of a successful commit call or receipt.
-    fn read_back(&mut self, operation: &Operation, plan: &Value) -> Observation;
+    fn read_back(&mut self, operation: &Operation, plan: &Self::Plan) -> Observation;
     /// An adapter may use a proven rejection in addition to current readback.
     fn observe_commit(
         &mut self,
         operation: &Operation,
-        plan: &Value,
-        _commit: &Result<(), String>,
+        plan: &Self::Plan,
+        _commit: &Result<(), CommitError>,
     ) -> Observation {
         self.read_back(operation, plan)
     }
@@ -156,22 +216,22 @@ fn untouched(request: &Request) -> Vec<Item> {
 }
 
 #[cfg(test)]
-pub(super) fn apply(
+pub(super) fn apply<A: WriteAdapter>(
     request: &Request,
     request_file: &Path,
     target: &Target,
-    adapter: &mut dyn WriteAdapter,
+    adapter: &mut A,
 ) -> Result<Report, String> {
     apply_checked(request, request_file, target, adapter, None)
 }
 
 pub(super) use planned::preview;
 
-pub(super) fn apply_checked(
+pub(super) fn apply_checked<A: WriteAdapter>(
     request: &Request,
     request_file: &Path,
     target: &Target,
-    adapter: &mut dyn WriteAdapter,
+    adapter: &mut A,
     expected: Option<&str>,
 ) -> Result<Report, String> {
     request.check_apply_mode(expected)?;
@@ -185,10 +245,10 @@ pub(super) fn apply_checked(
     Ok(report)
 }
 
-fn check_identity(
+fn check_identity<A: WriteAdapter>(
     request: &Request,
     target: &Target,
-    adapter: &dyn WriteAdapter,
+    adapter: &A,
 ) -> Result<(), String> {
     if target.library_id != request.library_id() || adapter.library_id() != target.library_id {
         return Err("binding library identity mismatch".into());
@@ -196,7 +256,7 @@ fn check_identity(
     Ok(())
 }
 
-fn supports_all(request: &Request, adapter: &dyn WriteAdapter, report: &mut Report) -> bool {
+fn supports_all<A: WriteAdapter>(request: &Request, adapter: &A, report: &mut Report) -> bool {
     let mut supported = true;
     for (i, op) in request.operations().iter().enumerate() {
         if let Err(reason) = adapter.capability(op) {

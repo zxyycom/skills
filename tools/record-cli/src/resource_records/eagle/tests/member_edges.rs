@@ -49,7 +49,7 @@ fn relation_edits_cannot_diverge_from_the_exact_frozen_member_target() {
         serde_json::from_value(json!({"action":"relation-update","id":"kept","to":"R@v2"}))
             .unwrap(),
     ] {
-        let error = writer.prepare(&rejected, None).unwrap_err();
+        let error = writer.prepare(&rejected, None).err().unwrap().to_string();
         assert!(
             error.contains("P@v4/borrowed requires target R@v2/main"),
             "{error}"

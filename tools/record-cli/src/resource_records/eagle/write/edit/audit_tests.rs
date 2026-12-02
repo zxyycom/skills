@@ -98,6 +98,48 @@ fn retry_of_invisible_pending_add_is_unknown_but_competing_request_is_not_applie
         (f.probe.borrow().adds, f.probe.borrow().replacements),
         (1, 1)
     );
+
+    // Preserve legacy missing/null forms, but never accept malformed durable
+    // reservations that could change allocation or recovery decisions.
+    let index = f.probe.borrow().path.join("index.json");
+    let original: Value = serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
+    for (field, value, accepted) in [
+        ("autoNumber", None, true),
+        ("autoNumber", Some(json!(false)), true),
+        ("autoNumber", Some(Value::Null), false),
+        ("autoNumber", Some(json!("true")), false),
+        ("versionLineage", None, true),
+        ("versionLineage", Some(Value::Null), true),
+        ("versionLineage", Some(json!("42")), true),
+        ("versionLineage", Some(json!(1)), false),
+        ("versionLineage", Some(json!({})), false),
+        ("versionLineage", Some(json!("")), false),
+        ("versionLineage", Some(json!("42@v1")), false),
+    ] {
+        let mut envelope = original.clone();
+        let pending = envelope["payload"]["manifest"]["pendingImports"]["seed-one"]
+            .as_object_mut()
+            .unwrap();
+        if let Some(value) = value {
+            pending.insert(field.into(), value);
+        } else {
+            pending.shift_remove(field);
+        }
+        envelope["sha256"] = json!(sha(envelope["payload"].to_string().as_bytes()));
+        let bytes = envelope.to_string();
+        fs::write(&index, &bytes).unwrap();
+        let loaded = f.reopen_fixed().load();
+        if accepted {
+            assert!(loaded.is_ok(), "{field}: {}", loaded.err().unwrap());
+        } else {
+            assert!(loaded.err().unwrap().contains("INVALID_INDEX"), "{field}");
+        }
+        assert_eq!(fs::read(&index).unwrap(), bytes.as_bytes());
+        assert_eq!(
+            (f.probe.borrow().adds, f.probe.borrow().replacements),
+            (1, 1)
+        );
+    }
 }
 
 // Control: the same tag hit in a library that has never attempted Add.
@@ -150,6 +192,25 @@ fn tag_hit_without_id_readback_is_unknown_only_for_its_confirmed_intent() {
             .starts_with("Eagle IMPORT_UNCONFIRMED:")
     );
     assert_eq!(f.reopen_fixed().load().unwrap().revision, pending.revision);
+    assert_eq!(
+        (f.probe.borrow().adds, f.probe.borrow().replacements),
+        (1, 1)
+    );
+
+    let f = Fixture::new();
+    let digest = run(&f, AUTO, None).unwrap()["planDigest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    f.probe.borrow_mut().fail_add_receipt = true;
+    assert_eq!(
+        run(&f, AUTO, Some(&digest)).unwrap()["operations"][0]["status"],
+        "unknown"
+    );
+    f.probe.borrow_mut().fail_add_receipt = false;
+    f.probe.borrow_mut().fail_tag_query = true;
+    let retry = run(&f, AUTO, Some(&digest)).unwrap();
+    assert_eq!(retry["operations"][0]["status"], "unknown", "{retry}");
     assert_eq!(
         (f.probe.borrow().adds, f.probe.borrow().replacements),
         (1, 1)

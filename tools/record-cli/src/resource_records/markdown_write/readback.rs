@@ -3,12 +3,12 @@ use crate::resource_records::batch::ItemStatus;
 use serde_json::json;
 
 impl MarkdownWrite {
-    pub(super) fn readback(&self, operation: &Operation, value: &Value) -> Observation {
+    pub(super) fn readback(&self, operation: &Operation, value: &Plan) -> Observation {
         self.observe_bound(operation, value)
             .unwrap_or_else(|reason| unknown(reason, None))
     }
 
-    fn observe_bound(&self, operation: &Operation, value: &Value) -> Result<Observation, String> {
+    fn observe_bound(&self, operation: &Operation, value: &Plan) -> Result<Observation, String> {
         let edit = Edit::from_op(operation)?;
         let plan = checked_plan(&edit, value)?;
         let files = self.files(&plan.source_path)?;
@@ -33,12 +33,12 @@ impl MarkdownWrite {
             "indexMatchesAfter": observed.index_sha256 == plan.after.index_sha256,
         });
         let outcome = if observed == plan.after {
-            match verify_publication(&card, &index, &self.resources_dir, &edit, &plan) {
+            match verify_publication(&card, &index, &self.resources_dir, &edit, plan) {
                 Ok(()) => Outcome::Applied,
                 Err(reason) => Outcome::Unknown(reason),
             }
         } else {
-            mismatch(&plan, &observed)
+            mismatch(plan, &observed)
         };
         Ok(outcome.with_evidence(evidence))
     }

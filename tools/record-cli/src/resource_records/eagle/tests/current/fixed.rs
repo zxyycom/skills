@@ -29,8 +29,9 @@ fn fixed_index_commit_reads_same_id_and_ignores_legacy_candidate() {
         fresh.records[0].versions.is_empty(),
         "the V1 record-level edit must not create a synthetic version"
     );
-    assert_eq!(plan["summary"]["metadataScope"], "record");
-    assert!(plan["summary"]["ref"].is_null());
+    let summary = plan.preview_fields().unwrap().2;
+    assert_eq!(summary["metadataScope"], "record");
+    assert!(summary["ref"].is_null());
     assert_eq!(fresh.revision, sha(&fs::read(original).unwrap()));
     assert_eq!(
         query.detail(&old, "R").unwrap()["resource"]["tags"],
@@ -40,6 +41,7 @@ fn fixed_index_commit_reads_same_id_and_ignores_legacy_candidate() {
         writer
             .commit(&op, &plan)
             .unwrap_err()
+            .to_string()
             .contains("STALE_INDEX")
     );
     let p = f.probe.borrow();
@@ -94,7 +96,9 @@ fn legacy_versionless_collection_keeps_record_cas_but_cannot_supply_a_version() 
     let mut e = f.reopen_fixed();
     assert!(
         e.prepare(&metadata("wrong", "after"), None)
-            .unwrap_err()
+            .err()
+            .unwrap()
+            .to_string()
             .contains("PRECONDITION_FAILED")
     );
     let op = metadata("before", "after");
@@ -107,7 +111,9 @@ fn legacy_versionless_collection_keeps_record_cas_but_cannot_supply_a_version() 
     };
     assert!(
         e.preview(&exact, None)
-            .unwrap_err()
+            .err()
+            .unwrap()
+            .to_string()
             .contains("INVALID_REFERENCE")
     );
     let m = f.reopen_fixed().load().unwrap().manifest;
@@ -176,7 +182,9 @@ fn fixed_index_without_replacement_capability_refuses_before_mutation() {
     assert!(
         eagle
             .prepare(&op, None)
-            .unwrap_err()
+            .err()
+            .unwrap()
+            .to_string()
             .contains("replacement is disabled")
     );
     let p = f.probe.borrow();
@@ -230,7 +238,9 @@ fn unbound_candidate_can_inspect_legacy_but_cannot_use_it_as_current() {
     assert!(
         eagle
             .prepare(&registration(), Some(&f.source()))
-            .unwrap_err()
+            .err()
+            .unwrap()
+            .to_string()
             .contains("INDEX_REQUIRED")
     );
     assert!(f.probe.borrow().gets.is_empty());
@@ -255,7 +265,9 @@ fn fixed_writer_lock_is_shared_across_adapters_and_released_on_exit() {
     assert!(
         second
             .prepare(&op, None)
-            .unwrap_err()
+            .err()
+            .unwrap()
+            .to_string()
             .contains("fixed writer lock")
     );
     assert_eq!(f.probe.borrow().replacements, 0);
@@ -302,7 +314,9 @@ fn fixed_trial_wrong_id_cannot_publish_another_trials_seed() {
     f.probe.borrow_mut().replacement = Some(ReplaceFixture::SaveWithoutReceipt);
     let error = mistaken
         .prepare(&registration(), Some(&f.source()))
-        .unwrap_err();
+        .err()
+        .unwrap()
+        .to_string();
     assert!(
         error.contains("does not match the trial seed binding"),
         "{error}"

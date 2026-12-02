@@ -47,6 +47,7 @@ fn import_receipt_loss_observes_unpublished_object_without_reimport() {
         eagle
             .commit(&op, &plan)
             .unwrap_err()
+            .to_string()
             .contains("WRITE_OUTCOME_UNKNOWN")
     );
     let mut next = f.reopen_fixed();

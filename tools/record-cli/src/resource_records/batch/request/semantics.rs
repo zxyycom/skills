@@ -43,9 +43,11 @@ fn check_batch_shape(request: &Request) -> Result<(), String> {
         batch
             if batch
                 .iter()
-                .any(|op| op.needs_plan() || matches!(op, Operation::MetadataUpdateRef { .. }))
-                && request.request_id.is_none() =>
+                .any(|op| matches!(op, Operation::MetadataUpdateRef { .. })) =>
         {
+            Err("exact metadata-update requires a single operation".into())
+        }
+        batch if batch.iter().any(Operation::needs_plan) && request.request_id.is_none() => {
             Err("multi-operation registration requires a batch request_id".into())
         }
         _ => Ok(()),

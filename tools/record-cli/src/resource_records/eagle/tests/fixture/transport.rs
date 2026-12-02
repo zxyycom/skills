@@ -62,7 +62,7 @@ impl Transport for Fake {
         }
     }
 
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
+    fn call(&self, tool: Tool, params: Value) -> Result<Value, http::CallError> {
         let mut p = self.0.borrow_mut();
         match tool {
             Tool::AppInfo => {
@@ -104,7 +104,9 @@ impl Transport for Fake {
                     "filePath":copied,"thumbnailPath":copied,"noThumbnail":true});
                 p.items.push(item);
                 if p.fail_add_receipt {
-                    return Err("receipt lost after save".into());
+                    return Err(http::CallError::Unconfirmed(
+                        "receipt lost after save".into(),
+                    ));
                 }
                 Ok(json!([{"type":"path","success":true,"itemId":id}]))
             }
@@ -126,7 +128,7 @@ impl Transport for Fake {
                     .iter()
                     .find(|i| i["id"] == params["id"])
                     .cloned()
-                    .ok_or("unknown card")?;
+                    .ok_or_else(|| http::CallError::Rejected("unknown card".into()))?;
                 if p.omit_web_deleted {
                     card.as_object_mut().unwrap().remove("isDeleted");
                 }
@@ -137,7 +139,7 @@ impl Transport for Fake {
     }
 }
 
-fn update_card(p: &mut Plugin, params: Value) -> Result<Value, String> {
+fn update_card(p: &mut Plugin, params: Value) -> Result<Value, http::CallError> {
     // v2 is an update by ID, not a server-side compare-and-swap.
     assert!(
         params
@@ -146,13 +148,19 @@ fn update_card(p: &mut Plugin, params: Value) -> Result<Value, String> {
             .keys()
             .all(|k| ["id", "name", "annotation"].contains(&k.as_str()))
     );
-    p.web_updates.push(params.clone());
     let result = p.update_result;
+    if matches!(result, UpdateResult::NotSent) {
+        return Err(http::CallError::NotSent("fixture connect failed".into()));
+    }
+    p.web_updates.push(params.clone());
+    if matches!(result, UpdateResult::Rejected) {
+        return Err(http::CallError::Rejected("fixture update rejected".into()));
+    }
     let item = p
         .items
         .iter_mut()
         .find(|i| i["id"] == params["id"])
-        .ok_or("unknown card")?;
+        .ok_or_else(|| http::CallError::Rejected("unknown card".into()))?;
     let mut reply = item.clone();
     reply["name"] = params["name"].clone();
     if let Some(annotation) = params.get("annotation") {
@@ -162,7 +170,7 @@ fn update_card(p: &mut Plugin, params: Value) -> Result<Value, String> {
         *item = reply.clone();
     }
     if matches!(result, UpdateResult::ErrorAfterSave) {
-        Err("lost update response".into())
+        Err(http::CallError::Unconfirmed("lost update response".into()))
     } else {
         Ok(reply)
     }

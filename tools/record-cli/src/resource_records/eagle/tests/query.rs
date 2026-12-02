@@ -130,7 +130,11 @@ fn existing_version_without_a_member_declaration_cannot_be_extended() {
         (p.adds, p.replacements)
     };
 
-    let error = adapter.prepare(&existing, Some(&source)).unwrap_err();
+    let error = adapter
+        .prepare(&existing, Some(&source))
+        .err()
+        .unwrap()
+        .to_string();
     assert!(error.contains("PRECONDITION_FAILED"), "{error}");
     assert!(error.contains("member"), "{error}");
     {
@@ -269,7 +273,9 @@ fn frozen_pack_preserves_member_order_and_verifies_target_originals() {
     drop(p);
     assert!(
         next.prepare(&pack("P@v2"), None)
-            .unwrap_err()
+            .err()
+            .unwrap()
+            .to_string()
             .contains("FINGERPRINT_MISMATCH")
     );
     let p = f.probe.borrow();
@@ -325,7 +331,7 @@ fn replaying_a_frozen_pack_accepts_separator_aliases_but_not_changed_targets_or_
             // interchangeable with the explicitly requested primary member.
             members[1].target = "R@v1".into();
         }
-        let error = next.prepare(&changed, None).unwrap_err();
+        let error = next.prepare(&changed, None).err().unwrap().to_string();
         assert!(
             error.contains("existing pack or version cannot be changed"),
             "{error}"

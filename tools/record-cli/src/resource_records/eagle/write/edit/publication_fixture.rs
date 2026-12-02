@@ -10,6 +10,7 @@ pub(super) struct Probe {
     pub(super) fail_add_receipt: bool,
     pub(super) fail_before_add: bool,
     pub(super) hidden_by_id: Option<String>,
+    pub(super) fail_tag_query: bool,
     pub(super) fail_display: bool,
     pub(super) web_updates: usize,
     pub(super) items: Vec<Value>,
@@ -69,6 +70,14 @@ impl Probe {
         i["annotation"] = params["annotation"].clone();
         save_native(&self.path, i);
         Ok(i.clone())
+    }
+
+    fn web_card(&self, params: &Value) -> Result<Value, http::CallError> {
+        self.items
+            .iter()
+            .find(|i| i["id"] == params["id"] && self.hidden_by_id.as_deref() != i["id"].as_str())
+            .cloned()
+            .ok_or_else(|| http::CallError::Rejected("card unavailable".into()))
     }
 }
 
@@ -191,20 +200,22 @@ impl Transport for Wire {
         p.replacements += 1;
         http::Replacement::Unconfirmed
     }
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
+    fn call(&self, tool: Tool, params: Value) -> Result<Value, http::CallError> {
         let mut p = self.0.borrow_mut();
         match tool {
             Tool::AppInfo => Ok(json!({"libraryPath":p.path})),
+            Tool::Get if p.fail_tag_query && params["tags"].is_array() => {
+                Err(http::CallError::Unconfirmed("tag query unavailable".into()))
+            }
             Tool::Get => Ok(p.get_items(&params)),
-            Tool::Add => p.import(&params["items"][0]),
+            Tool::Add => p
+                .import(&params["items"][0])
+                .map_err(http::CallError::Unconfirmed),
             Tool::WebLibrary => Ok(json!({"path":p.path})),
-            Tool::WebCard => p
-                .items
-                .iter()
-                .find(|i| i["id"] == params["id"] && p.hidden_by_id.as_deref() != i["id"].as_str())
-                .cloned()
-                .ok_or_else(|| "card unavailable".into()),
-            Tool::WebUpdate => p.update_display(&params),
+            Tool::WebCard => p.web_card(&params),
+            Tool::WebUpdate => p
+                .update_display(&params)
+                .map_err(http::CallError::Unconfirmed),
         }
     }
 }

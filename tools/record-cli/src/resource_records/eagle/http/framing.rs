@@ -6,12 +6,16 @@ use std::io::{BufRead, BufReader, Read};
 const MAX_HEADER: usize = 16 * 1024;
 const MAX_RESPONSE: usize = 32 * 1024 * 1024;
 
-pub(super) fn read_response(reader: impl Read) -> Result<Value, String> {
+pub(super) fn read_response(
+    reader: impl Read,
+    read_error_envelope: bool,
+) -> Result<(u16, Value), String> {
     let mut reader = BufReader::new(reader);
     let header = read_header(&mut reader)?;
-    let length = declared_length(&header)?;
+    let (status, length) = response_head(&header, read_error_envelope)?;
     let body = read_body(&mut reader, length)?;
-    serde_json::from_slice(&body).map_err(|_| "invalid HTTP response JSON".into())
+    let envelope = serde_json::from_slice(&body).map_err(|_| "invalid HTTP response JSON")?;
+    Ok((status, envelope))
 }
 
 fn read_header(reader: &mut impl BufRead) -> Result<Vec<u8>, String> {
@@ -33,14 +37,17 @@ fn read_header(reader: &mut impl BufRead) -> Result<Vec<u8>, String> {
     }
 }
 
-fn declared_length(header: &[u8]) -> Result<Option<usize>, String> {
+fn response_head(header: &[u8], read_error_envelope: bool) -> Result<(u16, Option<usize>), String> {
     let head = std::str::from_utf8(header).map_err(|_| "invalid HTTP headers")?;
     let mut lines = head
         .strip_suffix("\r\n")
         .ok_or("invalid HTTP headers")?
         .split("\r\n");
-    check_status(lines.next().ok_or("missing HTTP status")?)?;
-    content_length(lines)
+    let status = parse_status(lines.next().ok_or("missing HTTP status")?)?;
+    if status != 200 && !(read_error_envelope && (400..=599).contains(&status)) {
+        return Err(format!("HTTP {status}; check Eagle and enabled MCP tools"));
+    }
+    Ok((status, content_length(lines)?))
 }
 
 fn read_body(reader: &mut BufReader<impl Read>, length: Option<usize>) -> Result<Vec<u8>, String> {
@@ -63,19 +70,15 @@ fn read_body(reader: &mut BufReader<impl Read>, length: Option<usize>) -> Result
     Ok(bytes)
 }
 
-fn check_status(line: &str) -> Result<(), String> {
+fn parse_status(line: &str) -> Result<u16, String> {
     let mut status = line.split_ascii_whitespace();
     if !matches!(status.next(), Some("HTTP/1.0" | "HTTP/1.1")) {
         return Err("invalid HTTP version".into());
     }
-    let status = status
+    status
         .next()
         .and_then(|s| s.parse::<u16>().ok())
-        .ok_or("invalid HTTP status")?;
-    if status != 200 {
-        return Err(format!("HTTP {status}; check Eagle and enabled MCP tools"));
-    }
-    Ok(())
+        .ok_or_else(|| "invalid HTTP status".into())
 }
 
 fn content_length<'a>(lines: impl Iterator<Item = &'a str>) -> Result<Option<usize>, String> {

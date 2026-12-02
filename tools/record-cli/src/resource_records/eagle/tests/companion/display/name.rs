@@ -71,7 +71,7 @@ fn sync_name_uses_current_shared_title_without_changing_index_or_annotation() {
     let index = fs::read(&card.index).unwrap();
     // Original bytes need not be available to a name-only repair.
     fs::write(&card.original, b"different bytes").unwrap();
-    let result = card.writer().sync_name("42@v1").unwrap();
+    let result = card.writer().sync_name("42@v1/main").unwrap();
     assert_eq!(result["name"], "新名");
     let mut expected = before;
     expected["name"] = json!("新名");
@@ -95,9 +95,36 @@ fn sync_name_does_not_retry_failed_response_or_write_for_wrong_library() {
     assert!(card.f.probe.borrow().web_updates.is_empty());
     card.f.probe.borrow_mut().web_library = None;
     card.f.probe.borrow_mut().update_result = fixture::UpdateResult::ErrorAfterSave;
-    assert!(card.writer().sync_name("42@v1").is_err());
+    assert!(
+        card.writer()
+            .sync_name("42@v1")
+            .unwrap_err()
+            .contains("WRITE_OUTCOME_UNKNOWN")
+    );
     assert_eq!(card.f.probe.borrow().web_updates.len(), 1);
     assert_eq!(card.f.probe.borrow().reads_after_update, 0);
+    assert_eq!(card.item()["name"], "新名");
+
+    for (outcome, expected, writes) in [
+        (fixture::UpdateResult::NotSent, "WRITE_NOT_APPLIED", 0),
+        (fixture::UpdateResult::Rejected, "WRITE_REJECTED", 1),
+    ] {
+        let card = name_fixture();
+        let before = card.item();
+        let index = fs::read(&card.index).unwrap();
+        card.f.probe.borrow_mut().update_result = outcome;
+        card.f.probe.borrow_mut().web_card_reads = 0;
+        let error = card.writer().sync_name("42@v1").unwrap_err();
+        assert!(error.contains(expected), "{error}");
+        assert_eq!(card.item(), before);
+        assert_eq!(fs::read(&card.index).unwrap(), index);
+        let p = card.f.probe.borrow();
+        assert_eq!(p.web_updates.len(), writes);
+        assert_eq!(p.web_card_reads, 0);
+        if writes == 1 {
+            assert_eq!(p.web_updates[0], json!({"id":"CARD","name":"新名"}));
+        }
+    }
 }
 
 #[test]
@@ -115,6 +142,22 @@ fn sync_name_rejects_ambiguous_shared_history_without_current_title() {
             .contains("AMBIGUOUS_REFERENCE")
     );
     assert!(card.f.probe.borrow().web_updates.is_empty());
+
+    // Equal titles would otherwise let an invalid current pointer fall back
+    // to the shared historical title and update the card.
+    let card = name_fixture();
+    let before = card.item();
+    let mut envelope: Value = serde_json::from_slice(&fs::read(&card.index).unwrap()).unwrap();
+    envelope["payload"]["manifest"]["resources"][0]["versions"][0]["snapshot"]["title"] =
+        json!("新名");
+    envelope["payload"]["manifest"]["currentByLineage"]["42"] = json!("42@v999");
+    let payload = envelope["payload"].to_string();
+    envelope["sha256"] = json!(sha(payload.as_bytes()));
+    fs::write(&card.index, envelope.to_string()).unwrap();
+    let error = card.writer().sync_name("42@v1").unwrap_err();
+    assert!(error.contains("currentByLineage"), "{error}");
+    assert!(card.f.probe.borrow().web_updates.is_empty());
+    assert_eq!(card.item(), before);
 }
 
 #[test]

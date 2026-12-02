@@ -326,7 +326,7 @@ fn registration_commit_does_not_rebind_to_a_different_item_after_prepare() {
         item["id"] = json!("OTHER-ID");
     }
     let receipt = writer.commit(&op, &plan);
-    assert!(receipt.unwrap_err().contains("STALE_PLAN"));
+    assert!(receipt.unwrap_err().to_string().contains("STALE_PLAN"));
     let p = f.probe.borrow();
     assert_eq!((p.adds, p.replacements), (1, 1));
     assert_eq!(fs::read(index).unwrap(), before);

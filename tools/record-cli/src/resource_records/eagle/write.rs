@@ -9,15 +9,16 @@ use super::{
     projection::{canonical_ref, files, project_manifest, required, resources},
     *,
 };
-use crate::resource_records::batch::{ItemStatus, Observation, Operation, Source, WriteAdapter};
+use crate::resource_records::batch::{
+    CommitError, ItemStatus, Observation, Operation, PrepareError, Source, WriteAdapter,
+};
 use crate::resource_records::projection::ExactRef;
 use serde::Serialize;
 
 pub(super) const PENDING_OBJECT: &str = "RR-PENDING-OBJECT";
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Plan {
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::resource_records) struct Plan {
     library_id: String,
     revision: String,
     after: String,
@@ -27,7 +28,7 @@ struct Plan {
     request_hash: String,
     plan_digest: String,
     replayed: bool,
-    summary: Value,
+    summary: planning::Summary,
     cards: std::collections::BTreeMap<String, Value>,
 }
 
@@ -36,8 +37,7 @@ pub(super) struct FixedAttempt {
     next: String,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 struct Registration {
     reference: String,
     key: String,
@@ -46,7 +46,6 @@ struct Registration {
     filename: String,
     fresh: bool,
     reuse: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     request_hash: Option<String>,
 }
 
@@ -62,6 +61,8 @@ struct Draft {
 }
 
 impl WriteAdapter for Eagle {
+    type Plan = Plan;
+
     fn library_id(&self) -> &str {
         &self.library_id
     }
@@ -80,34 +81,57 @@ impl WriteAdapter for Eagle {
         Ok(())
     }
 
-    fn prepare(&mut self, operation: &Operation, source: Option<&Source>) -> Result<Value, String> {
+    fn prepare(
+        &mut self,
+        operation: &Operation,
+        source: Option<&Source>,
+    ) -> Result<Plan, PrepareError> {
         planning::make_plan(self, operation, source, true)
     }
 
-    fn preview(&mut self, operation: &Operation, source: Option<&Source>) -> Result<Value, String> {
+    fn preview(
+        &mut self,
+        operation: &Operation,
+        source: Option<&Source>,
+    ) -> Result<Plan, PrepareError> {
         planning::make_plan(self, operation, source, false)
     }
 
-    fn commit(&mut self, operation: &Operation, value: &Value) -> Result<(), String> {
+    fn preview_fields<'a>(&self, plan: &'a Plan) -> Result<(&'a str, bool, Value), String> {
+        plan.preview_fields()
+    }
+
+    fn commit(&mut self, operation: &Operation, plan: &Plan) -> Result<(), CommitError> {
         self.fixed_attempt = None;
-        let plan = self.decode_plan(operation, value)?;
+        plan.validate(self, operation)?;
+        let plan = plan.clone();
         self.capability(operation)?;
         let loaded = self.load()?;
         let receipt = plan.current_receipt(&loaded, operation)?;
         if let Some(receipt) = receipt {
-            return self.replay_commit(&loaded, receipt, &plan);
+            return self
+                .replay_commit(&loaded, receipt, &plan)
+                .map_err(Into::into);
         }
         plan.require_unpublished(&loaded.revision)?;
         self.preflight_publication(&plan.revision)?;
         let draft = edit::Target::restore(self, &loaded, operation, &plan)?;
         if plan.unchanged {
-            return display::sync(self, &loaded.manifest, plan.cards.keys(), &loaded.revision);
+            return display::sync(self, &loaded.manifest, plan.cards.keys(), &loaded.revision)
+                .map_err(Into::into);
         }
         self.commit_draft(operation, plan, draft, &loaded)
     }
 
-    fn read_back(&mut self, operation: &Operation, value: &Value) -> Observation {
-        match self.observe(operation, value) {
+    fn read_back(&mut self, operation: &Operation, plan: &Plan) -> Observation {
+        if let Err(reason) = plan.validate(self, operation) {
+            return Observation {
+                status: ItemStatus::Unknown,
+                reason: Some(reason),
+                evidence: None,
+            };
+        }
+        match self.observe(operation, plan) {
             Ok(observation) => observation,
             Err(reason) => Observation {
                 status: ItemStatus::Unknown,
@@ -119,15 +143,13 @@ impl WriteAdapter for Eagle {
     fn observe_commit(
         &mut self,
         operation: &Operation,
-        value: &Value,
-        commit: &Result<(), String>,
+        plan: &Plan,
+        commit: &Result<(), CommitError>,
     ) -> Observation {
-        let mut observed = self.read_back(operation, value);
+        let mut observed = self.read_back(operation, plan);
         self.fixed_attempt = None;
         if observed.status == ItemStatus::Unknown
-            && let Err(reason) = commit
-            && reason.starts_with("Eagle WRITE_NOT_APPLIED:")
-            && let Ok(plan) = self.decode_plan(operation, value)
+            && let Err(CommitError::NotApplied(reason)) = commit
             && !plan
                 .registration
                 .as_ref()
@@ -175,7 +197,7 @@ impl Eagle {
         plan: Plan,
         mut draft: Draft,
         loaded: &Loaded,
-    ) -> Result<(), String> {
+    ) -> Result<(), CommitError> {
         let (prior, cards) = self.stage_original(loaded, operation, &plan, &mut draft)?;
         planning::install(&mut draft.manifest, operation, &plan, &cards)?;
         let mut offered = None;
@@ -184,7 +206,7 @@ impl Eagle {
         result?;
         let revision =
             offered.ok_or("Eagle WRITE_OUTCOME_UNKNOWN: no offered fixed index revision")?;
-        display::sync(self, &draft.manifest, cards.keys(), &revision)
+        display::sync(self, &draft.manifest, cards.keys(), &revision).map_err(Into::into)
     }
 
     fn stage_original(
@@ -229,7 +251,7 @@ impl Eagle {
         }
         edit::set_object_id(manifest, reference, id)?;
         let base = edit::baseline(&loaded.manifest)?;
-        let cards = display::plan(self, &base, manifest, plan.summary["ref"].as_str())?;
+        let cards = display::plan(self, &base, manifest, plan.summary.reference())?;
         if plan
             .cards
             .iter()
@@ -241,110 +263,6 @@ impl Eagle {
         }
 
         Ok(cards)
-    }
-
-    fn prepare_registration(
-        &self,
-        loaded: &Loaded,
-        operation: &Operation,
-        reg: &mut Registration,
-        manifest: &mut Value,
-    ) -> Result<(), String> {
-        if let Some(id) = edit::receipt_key(operation) {
-            reg.key = format!(
-                "resource-next:request:v2:{}",
-                sha(json!([self.library_id, id]).to_string().as_bytes())
-            );
-            reg.request_hash = Some(planning::request_hash(operation, Some(&reg.sha256))?);
-            edit::set_key(manifest, &reg.reference, &reg.key)?;
-        }
-        self.bind_registration(&loaded.manifest, operation, reg)?;
-        if let Some(id) = &reg.reuse {
-            edit::set_object_id(manifest, &reg.reference, id)?;
-        }
-        Ok(())
-    }
-
-    fn verify_version_bindings(&self, manifest: &Value, focus: &str) -> Result<(), String> {
-        let v = edit::version(manifest, &ExactRef::parse(focus)?)?;
-        if v.get("pack").is_some() {
-            self.verify_pack_targets(manifest, focus)?;
-        }
-        for file in v
-            .get("file")
-            .into_iter()
-            .chain(projection::array(v, "members"))
-        {
-            if file["objectId"] != PENDING_OBJECT {
-                self.verify_file_binding(file)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn bind_registration(
-        &self,
-        manifest: &Value,
-        operation: &Operation,
-        reg: &mut Registration,
-    ) -> Result<(), String> {
-        if !reg.fresh {
-            return self.verify_registered(manifest, operation, reg).map(|_| ());
-        }
-        let reuse = self.reusable_object(reg, registered_tags(operation))?;
-        let locator = reuse.as_deref().unwrap_or(PENDING_OBJECT);
-        if resources(manifest)?
-            .iter()
-            .flat_map(files)
-            .any(|file| file["objectId"] == locator)
-        {
-            return Err("Eagle OBJECT_CONFLICT: registration locator is already indexed".into());
-        }
-        reg.reuse = reuse;
-        Ok(())
-    }
-
-    fn decode_plan(&self, operation: &Operation, value: &Value) -> Result<Plan, String> {
-        let plan = Plan::deserialize(value).map_err(|_| "Eagle INVALID_PLAN: malformed plan")?;
-        if plan.library_id != self.library_id
-            || ![
-                &plan.revision,
-                &plan.after,
-                &plan.plan_digest,
-                &plan.request_hash,
-            ]
-            .into_iter()
-            .chain(plan.source_sha256.as_ref())
-            .all(|digest| valid_hash(digest))
-            || plan.request_hash
-                != planning::request_hash(operation, plan.source_sha256.as_deref())?
-            || plan
-                .registration
-                .as_ref()
-                .is_some_and(|reg| Some(&reg.sha256) != plan.source_sha256.as_ref())
-        {
-            return Err("Eagle INVALID_PLAN: mismatched binding or operation".into());
-        }
-        Ok(plan)
-    }
-
-    fn verify_pack(&self, manifest: &Value, op: &Operation) -> Result<(), String> {
-        let Operation::PackCreate { reference, .. } = op else {
-            return Ok(());
-        };
-        self.verify_pack_targets(manifest, reference)
-    }
-
-    fn verify_file_binding(&self, file: &Value) -> Result<(), String> {
-        self.verified_object(required(file, "objectId")?, required(file, "sha256")?)
-            .map(|_| ())
-    }
-
-    fn verify_pack_targets(&self, manifest: &Value, reference: &str) -> Result<(), String> {
-        for file in pack_targets(manifest, reference)? {
-            self.verify_file_binding(file)?;
-        }
-        Ok(())
     }
 }
 
@@ -364,6 +282,39 @@ fn digest_value(value: &impl Serialize) -> Result<String, String> {
 }
 
 impl Plan {
+    fn validate(&self, eagle: &Eagle, operation: &Operation) -> Result<(), String> {
+        if self.library_id != eagle.library_id
+            || ![
+                &self.revision,
+                &self.after,
+                &self.plan_digest,
+                &self.request_hash,
+            ]
+            .into_iter()
+            .chain(self.source_sha256.as_ref())
+            .all(|digest| valid_hash(digest))
+            || self.request_hash
+                != planning::request_hash(operation, self.source_sha256.as_deref())?
+            || self
+                .registration
+                .as_ref()
+                .is_some_and(|reg| Some(&reg.sha256) != self.source_sha256.as_ref())
+        {
+            return Err("Eagle INVALID_PLAN: mismatched binding or operation".into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::resource_records) fn preview_fields(
+        &self,
+    ) -> Result<(&str, bool, Value), String> {
+        Ok((
+            &self.plan_digest,
+            self.replayed,
+            self.summary.output.clone(),
+        ))
+    }
+
     fn current_receipt<'a>(
         &self,
         loaded: &'a Loaded,

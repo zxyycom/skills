@@ -81,10 +81,10 @@ fn successor_cli_distinguishes_static_preview_binding_and_apply_authority() {
     fs::create_dir(&target).unwrap();
     let no_digest = invoke(&["--apply", "--library-id", "fixture"], 1);
     assert!(
-        !no_digest["error"]["message"]
+        no_digest["result"]["operations"][0]["reason"]
             .as_str()
             .unwrap()
-            .contains("--expect-plan"),
+            .contains("Markdown cannot represent register losslessly"),
         "{no_digest}"
     );
     let unsupported = invoke(&["--preview", "--library-id", "fixture"], 1);

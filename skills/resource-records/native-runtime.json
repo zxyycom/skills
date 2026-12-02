@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "role": "resource-records",
   "runtimeVersion": "0.2.22",
-  "sourceHash": "144ab7a6d705860060bc55ff13ba266e29e5e838a2fc90ff82c7557574abb23f",
+  "sourceHash": "22b48dea4ad91ecdec8164e41ad08d6554658f38f59133e288ae0a2772a646a7",
   "targets": [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc"

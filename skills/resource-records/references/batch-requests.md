@@ -17,7 +17,7 @@ resource-records batch --request-file edit.yaml --json
 | Markdown | 只对已有资源卡做 `metadata-update`，且 `expected`、`set` 均只含 `tags`。可无损更新时保留无关字段、正文与用途选择，并更新派生索引。现有索引及源卡必须通过前置核对；其他操作或字段（包括 `title`）整批在首项写入前拒绝，不自动转换成手编卡。 |
 | Eagle | 固定 ID 写入默认关闭。登记、元数据（含备注）、关系编辑与冻结图包须满足[写入门槛](eagle-write.md#eagle-写入启用门槛)，并显式[绑定固定索引插件](eagle-write.md#绑定-windows-后台伴随插件)后才能应用；静态预检不需要插件。 |
 
-能力检查在首项写入前拒绝已知不支持的操作；需要实际库状态的前提随后逐项检查。Eagle 的登记、订正、选当前版和复用由 CLI 处理。CLI 从固定索引回读发布结果；对直接绑定的原卡，按条目 ID 更新并独立核对名称和受管备注，不替换原件字节、标签或文件夹。两者分别确认，见[写入与验收](eagle-write.md)。
+能力检查在首项写入前拒绝已知不支持的操作；需要实际库状态的前提随后逐项检查。Eagle 的登记、订正、选当前版和复用由 CLI 处理。CLI 从固定索引回读发布结果；对直接绑定的 Eagle 条目，按条目 ID 更新并独立核对名称和受管备注，不替换原件字节、标签或文件夹。两者分别确认，见[写入与验收](eagle-write.md)。
 
 ## Eagle 版本登记与订正
 
@@ -27,7 +27,7 @@ resource-records batch --request-file edit.yaml --json
 | --- | --- |
 | 首次登记，系统领号 | `action: register`，必填 `target_id: auto`、`request_id`、`source` 和 `title`（与 `source` 同属操作项）。可带操作级元数据及 `expected_sha256`。不带 `ref`；成功发布后得到新 ID 的当前 `v1`。已知首次登记引用仍可用旧式 `ref`。 |
 | 旧资料当时成立，现在要发新版 | `action: register`，必填 `successor_of`（同库确切**整版**）及库内稳定的 `request_id`。不要填结果 `ref`。省略 `target_id` 保留 ID；`auto` 领库内下一号；核准映射可给未占用的正十进制**字符串**，如 `"73"`，不带前导零。沿革内续发 `vN`，换号也不从 v1 重计。 |
-| 旧值录错，只改那一版 | `action: metadata-update`，用整版 `ref`、`expected` 与 `set`，不填 `request_id`，不发号或新增版本。新旧值写同一组非空字段。Eagle 有多版时，旧式裸 `id` 报歧义，不会默认命中当前版。索引标题正确、仅Eagle 条目名称错误时，使用[名称同步入口](cli-operations.md#显式维护恢复与旧归档)，不登记资料变更。 |
+| 旧值录错，只改那一版 | `action: metadata-update`，独立单项请求用整版 `ref`、`expected` 与 `set`，不填 `request_id`，不发号或新增版本。新旧值写同一组非空字段。Eagle 有多版时，旧式裸 `id` 报歧义，不会默认命中当前版。索引标题正确、仅 Eagle 条目名称错误时，使用[名称同步入口](cli-operations.md#显式维护恢复与旧归档)，不登记资料变更。 |
 
 后继从基版复制 `title/tags/collections/uses/body`，再以可选 `set` 整字段替换；列表不合并，`[]` 清空，备注可用空串，未知键和 `null` 拒绝。`uses` 是检索字段，不是项目选用。默认不切换当前版；`make_current: true` 切换同一沿革的当前版，旧引用、项目已选版本和文件名不改。
 
@@ -63,10 +63,10 @@ operations:
 
 ### 可选预览实际库并按摘要应用
 
-1. 先运行无 `--preview`、无 `--apply` 的静态预检。它不会分配引用、查看原卡或返回计划摘要。
-2. 获准读取目标库及使用库外缓存后，带上[库绑定](cli-operations.md#eagle-当前索引)运行 `batch --request-file <请求> --preview --json`。预览不预留编号。确认 `result.status` 为 `previewed`、`result.libraryId` 正确；在 `result.summary` 核对结果引用和前序、自有字段前后值、成员、当前版变化，以及已有卡的旧名和目标名。新导入的卡尚无真实 ID。保留请求和 `result.planDigest`。
+1. 先运行无 `--preview`、无 `--apply` 的静态预检。它不会分配引用、查看 Eagle 条目或返回计划摘要。
+2. 获准读取目标库及使用库外缓存后，带上[库绑定](cli-operations.md#eagle-当前索引)运行 `batch --request-file <请求> --preview --json`。预览不预留编号。确认 `result.status` 为 `previewed`、`result.libraryId` 正确；在 `result.summary` 核对结果引用和前序、自有字段前后值、成员、当前版变化，以及已有条目的旧名称和目标名称。新导入的条目尚无真实 ID。保留请求和 `result.planDigest`。
 3. 获得写授权并绑定固定索引插件后，可直接用相同库、请求和原件执行 `batch --request-file <请求> --apply --json`。若审过单项计划并要求与其一致，可加 `--expect-plan <原摘要>`；绑定预览和显式摘要只支持单项，`--preview` 与 `--apply` 互斥。计划不再匹配时重新预览并确认，不直接换新摘要重试。摘要不会锁住 Eagle；从预览到回读须保持同库、单一写方。
-4. 核对退出码及 `result.operations[]` 每项状态。各项的 `evidence.result` 是操作摘要，`evidence.indexPublished` 只证明索引发布。用新进程 `show` 查新旧快照、`trace` 查前序、`fetch` 核对各自原件；另在 Eagle 核对原卡标题与备注中的版本列表。失败或中断按[恢复与对账](#恢复与对账)处理。
+4. 核对退出码及 `result.operations[]` 每项状态。各项的 `evidence.result` 是操作摘要，`evidence.indexPublished` 只证明索引发布。用新进程 `show` 查新旧快照、`trace` 查前序、`fetch` 核对各自原件；另在 Eagle 核对条目名称与注释中的版本列表。失败或中断按[恢复与对账](#恢复与对账)处理。
 
 ### Eagle 资源标题
 
@@ -86,8 +86,8 @@ operations:
 
 | `action` | 字段及语义 |
 | --- | --- |
-| `register` | `ref`（确切原件身份）、`source`（本地原件相对路径）；另可填 `expected_sha256`（见[锁定登记字节](#锁定登记字节)）、`title`（见[标题规则](#eagle-资源标题)）、`tags`、`collections`、`uses`、`body`，均与 `ref`、`source` 同层。内容变化应另用版本。 |
-| `metadata-update` | `id`（资源 ID，不带版本）、`expected`（要比对的旧值）、`set`（新值）。两者须显式填写同一组非空字段集，可选字段为 `title`、`tags`、`collections`、`uses`、`body`；`title` 的新旧值都必须非空。列表为无重复字符串，替换整个所填字段。备注用 `body` 字符串，不是 `annotation`。明确清空列表或备注时可用空列表或空字符串，不用 `null`。 |
+| `register` | 除上述自动领号与后继登记外，旧式显式 `ref`（确切原件身份）、`source`（本地原件相对路径）；另可填 `expected_sha256`（见[锁定登记字节](#锁定登记字节)）、`title`（见[标题规则](#eagle-资源标题)）、`tags`、`collections`、`uses`、`body`，均与 `ref`、`source` 同层。内容变化应另用版本。 |
+| `metadata-update` | Eagle 可用整版 `ref`；旧式 `id` 为不带版本的资源 ID，多版时拒绝。Markdown 使用 `id`。另填 `expected`（要比对的旧值）、`set`（新值）。两者须显式填写同一组非空字段集，可选字段为 `title`、`tags`、`collections`、`uses`、`body`；`title` 的新旧值都必须非空。列表为无重复字符串，替换整个所填字段。备注用 `body` 字符串，不是 `annotation`。明确清空列表或备注时可用空列表或空字符串，不用 `null`。 |
 | `relation-add` | `id`（关系 ID）、`from`、`to`、`type`，可选 `role`、`order`、`terminal`、`evidence`。一般端点须是确切引用；带 `terminal: true` 时，`to` 是终点描述而非进一步可展开的引用，仅静态接受于 `input`、`reference`、`evidence`。实际输入必须给 `role` 和正整数 `order`；其他类型不填 `order`。证据填可回查的实际记录定位，不从图像相似推定输入。 |
 | `relation-update` | `id`、至少一个 `to` 或 `role`；这不是重命名、改类型、改顺序或覆盖整条关系的接口。 |
 | `relation-remove` | `id`。解除关系，不删除原件；先回读确认关系身份和影响。 |
@@ -103,15 +103,15 @@ operations:
 
 **后继或首次领号：** 保留原请求的 `request_id`、声明的 `path_root`、源文件名和字节，先对照库内回执；单项可重新 `--preview`，多项不支持绑定预览。再判断是否获准恢复：
 
-- 已发布：索引回执说明业务登记已发布，不代表原卡已同步。若应用项为 `unknown` 且 `evidence.indexPublished: true`，按回执核对展示；若仍无法确认，保持停写。核实索引回执、卡的当前状态并取得恢复授权后，才以原请求续做。展示交由同批后项处理时，`displayDelegatedToLaterBatchItem` 不证明后项已完成；继续检查后项回执。不重新导入、发号或发布旧索引。
+- 已发布：索引回执说明业务登记已发布，不代表条目展示已同步。若应用项为 `unknown` 且 `evidence.indexPublished: true`，按回执核对展示；若仍无法确认，保持停写。核实索引回执、条目的当前状态并取得恢复授权后，才以原请求续做。展示交由同批后项处理时，`displayDelegatedToLaterBatchItem` 不证明后项已完成；继续检查后项回执。不重新导入、发号或发布旧索引。
 - 未确认发布：无回执不是“未导入”。在导入意图尚未结清时，只有找到唯一、可验真的同请求原件，才能获准续发布；原件未出现、归属不明或多命中时停止（例如 `IMPORT_UNCONFIRMED`），不能换请求键或因超时再次导入。摘要已经改变时不能拿旧授权续做。
 - `REQUEST_CONFLICT` 表示同键已对应不同参数或原件；`ID_CONFLICT` 表示映射目标已被占用。前者应找回原请求，后者应核实映射，不换键或碰运气换号。
 
 **确切订正：** 不填 `request_id`。中断后用 `show <确切版>` 核对新旧值并重看同一请求的预览；只在仍对应原订正和获准摘要时续做。订正不产生永久可重放的登记键。发现意外的人工改名、备注变化或原件冲突时停写，交维护方核实，不把人工值抄成新的预期值强行覆盖。
 
-**旧式显式 `ref` 登记**：只有对账确认确切引用未发布并取得授权，才以相同项和同名原件续登记（建议填 `expected_sha256`）。保留回执中的 `unpublishedObjectIds`（如有）用于逐卡对账。CLI 按登记键查找：无命中且已排除先前导入时，可按获准项正常登记；多命中或无法验真时停止。唯一命中时须核对库、引用、登记键、所需标签、实际摘要和文件名，且该对象未被索引占用，才能复用。不能排除先前导入仍在进行时停止，不用“暂未查到”授权再导入。
+**旧式显式 `ref` 登记**：只有对账确认确切引用未发布并取得授权，才以相同项和同名原件续登记（建议填 `expected_sha256`）。保留回执中的 `unpublishedObjectIds`（如有）用于逐条目对账。CLI 按登记键查找：无命中且已排除先前导入时，可按获准项正常登记；多命中或无法验真时停止。唯一命中时须核对库、引用、登记键、所需标签、实际摘要和文件名，且该对象未被索引占用，才能复用。不能排除先前导入仍在进行时停止，不用“暂未查到”授权再导入。
 
-新导入会在受管备注保存原文件名；旧备注缺原名时，用已验真原件的实际文件名核对，不以 Eagle 显示标题替代。即使文件名、摘要匹配，若展示预检仍报 `DISPLAY_CONFLICT`，也应保留旧卡和回执、停止续做，交维护方核实；不要手改备注或再导入来消除报错。
+新导入会在受管备注保存原文件名；旧备注缺原名时，用已验真原件的实际文件名核对，不以 Eagle 条目名称替代。即使文件名、摘要匹配，若展示预检仍报 `DISPLAY_CONFLICT`，也应保留旧条目和回执、停止续做，交维护方核实；不要手改备注或再导入来消除报错。
 
 其他普通批次只将经对账确认仍需执行的项放进新请求，重新核对旧值和授权；不要重复已生效的前项。
 

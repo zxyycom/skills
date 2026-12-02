@@ -117,12 +117,26 @@ fn single_batch_identity_preview_digest_authorizes_apply_and_replay() {
     };
     let first = apply();
     assert_eq!(first["status"], "applied", "{first}");
+    let index: Value =
+        serde_json::from_slice(&fs::read(f.probe.borrow().path.join("index.json")).unwrap())
+            .unwrap();
+    let receipts = index["payload"]["manifest"]["receipts"]
+        .as_object()
+        .unwrap();
+    assert_eq!(receipts.len(), 1);
+    let saved = receipts.values().next().unwrap();
+    assert_eq!(saved["planDigest"], digest);
     let replay_preview =
         crate::resource_records::batch::preview(&request, &path, &target, &mut f.reopen_fixed())
             .unwrap();
     assert_eq!(replay_preview["planDigest"], digest);
     assert_eq!(replay_preview["replayed"], true);
-    assert_eq!(apply()["status"], "applied");
+    let replay = apply();
+    assert_eq!(replay["status"], "applied");
+    assert_eq!(
+        replay["operations"][0]["evidence"]["result"],
+        saved["summary"]
+    );
     assert_eq!(f.probe.borrow().adds, 1);
 }
 

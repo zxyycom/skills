@@ -107,7 +107,7 @@ impl Companion {
 }
 
 impl Transport for Companion {
-    fn call(&self, tool: Tool, params: Value) -> Result<Value, String> {
+    fn call(&self, tool: Tool, params: Value) -> Result<Value, super::http::CallError> {
         self.official.call(tool, params)
     }
 

@@ -6,12 +6,12 @@ mod tags;
 mod tests;
 
 use super::{
-    batch::{Metadata, Observation, Operation, Source, WriteAdapter},
+    batch::{CommitError, Metadata, Observation, Operation, PrepareError, Source, WriteAdapter},
     byte_copy::valid_sha256,
     cli::storage,
     model::{self, Record},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -22,9 +22,8 @@ pub(super) struct MarkdownWrite {
     library_id: String,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Plan {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Plan {
     version: u32,
     id: String,
     source_path: String,
@@ -32,8 +31,8 @@ struct Plan {
     after: Fingerprints,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Fingerprints {
     card_sha256: String,
     index_sha256: String,
@@ -136,6 +135,7 @@ impl MarkdownWrite {
 }
 
 impl WriteAdapter for MarkdownWrite {
+    type Plan = Plan;
     fn library_id(&self) -> &str {
         &self.library_id
     }
@@ -148,18 +148,17 @@ impl WriteAdapter for MarkdownWrite {
         &mut self,
         operation: &Operation,
         _source: Option<&Source>,
-    ) -> Result<Value, String> {
-        serde_json::to_value(self.patch(&Edit::from_op(operation)?)?.plan)
-            .map_err(|e| e.to_string())
+    ) -> Result<Plan, PrepareError> {
+        Ok(self.patch(&Edit::from_op(operation)?)?.plan)
     }
 
-    fn commit(&mut self, operation: &Operation, plan: &Value) -> Result<(), String> {
+    fn commit(&mut self, operation: &Operation, plan: &Plan) -> Result<(), CommitError> {
         let edit = Edit::from_op(operation)?;
         let plan = checked_plan(&edit, plan)?;
-        self.commit_patch(&edit, &plan)
+        self.commit_patch(&edit, plan).map_err(Into::into)
     }
 
-    fn read_back(&mut self, operation: &Operation, plan: &Value) -> Observation {
+    fn read_back(&mut self, operation: &Operation, plan: &Plan) -> Observation {
         self.readback(operation, plan)
     }
 }
@@ -176,8 +175,7 @@ fn check_card_layout(current: &str, edit: &Edit<'_>) -> Result<(), String> {
     verify_only_tags_changed(&record, &after, edit.set)
 }
 
-fn checked_plan(edit: &Edit<'_>, value: &Value) -> Result<Plan, String> {
-    let plan = Plan::deserialize(value).map_err(|_| "invalid Markdown plan")?;
+fn checked_plan<'a>(edit: &Edit<'_>, plan: &'a Plan) -> Result<&'a Plan, String> {
     if plan.version != 1 || plan.id != edit.id {
         return Err("Markdown plan binding mismatch".into());
     }

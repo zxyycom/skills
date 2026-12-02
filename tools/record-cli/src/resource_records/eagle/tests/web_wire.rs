@@ -39,10 +39,38 @@ fn card_display_uses_builtin_web_routes_and_only_two_mutable_fields() {
     );
     let item = json!({"id":"CARD-1","name":"新标题"});
     assert_eq!(
-        response_data(Tool::WebCard, json!({"status":"success","data":item})).unwrap(),
+        response_data(Tool::WebCard, 200, json!({"status":"success","data":item})).unwrap(),
         item
     );
-    assert!(response_data(Tool::WebCard, json!({"success":true,"data":item})).is_err());
-    assert!(response_data(Tool::WebUpdate, json!({"status":"success"})).is_ok());
-    assert!(response_data(Tool::WebUpdate, json!({"status":"error"})).is_err());
+    assert!(response_data(Tool::WebCard, 200, json!({"success":true,"data":item})).is_err());
+    assert!(response_data(Tool::WebUpdate, 200, json!({"status":"success"})).is_ok());
+    let body = r#"{"status":"error","message":"not found"}"#;
+    let reply = format!(
+        "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let (status, envelope) = read_response(reply.as_bytes(), true).unwrap();
+    assert!(matches!(
+        response_data(Tool::WebUpdate, status, envelope),
+        Err(CallError::Rejected(_))
+    ));
+    assert!(read_response(&reply.as_bytes()[..reply.len() - 1], true).is_err());
+    assert!(matches!(
+        response_data(
+            Tool::WebUpdate,
+            200,
+            json!({"status":"error","message":"not found"})
+        ),
+        Err(CallError::Rejected(_))
+    ));
+    for envelope in [json!({"status":"error"}), json!({"status":"other"})] {
+        assert!(matches!(
+            response_data(Tool::WebUpdate, 200, envelope),
+            Err(CallError::Unconfirmed(_))
+        ));
+    }
+    assert!(matches!(
+        response_data(Tool::WebUpdate, 500, json!({"status":"success"})),
+        Err(CallError::Unconfirmed(_))
+    ));
 }

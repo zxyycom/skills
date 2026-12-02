@@ -177,7 +177,12 @@ fn alias_only_pack_create_cannot_replay_over_a_migrated_mixed_version() {
         "members":[{"id":"borrowed","target":"R@v2#main"},{"id":"own-copy","target":"P@v4#owned"}]
     }))
     .unwrap();
-    let error = f.reopen_fixed().prepare(&op, None).unwrap_err();
+    let error = f
+        .reopen_fixed()
+        .prepare(&op, None)
+        .err()
+        .unwrap()
+        .to_string();
     assert!(
         error.contains("existing pack or version cannot be changed"),
         "{error}"

@@ -21,9 +21,9 @@ Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--appl
 
 日常加载要求索引内每条资源及集合都有[有效的正式 `title`](batch-requests.md#eagle-资源标题)。缺失或无效时报 `MIGRATION_REQUIRED` 并指出记录 ID，保留本机好副本；不以 ID、文件名或 Eagle 显示名补标题。索引准备和历史诊断交[库维护方](#显式维护恢复与旧归档)。
 
-查询可读的旧索引不会迁移数据。新版写端发布 v2 后，旧资料标记 `snapshotBasis: legacy-record`，只说明来自可核实的旧记录，不证明各历史版本当时的值。当前版未知时不猜测，不用旧写端覆盖 v2。维护方核对索引结构用 [v2 业务清单 schema](eagle-version-index.schema.json)。
+查询可读的旧索引不会迁移数据。新版写端发布 v2 后，旧资料标记 `snapshotBasis: legacy-record`，只说明来自可核实的旧记录，不证明各历史版本当时的值。当前版未知时不猜测，不用旧写端覆盖 v2。维护方核对现行写端发布形状可用 [v2 业务清单 schema](eagle-version-index.schema.json)；历史 v2 可读兼容范围由 CLI 负责，该 schema 不是历史索引能否读取的判据。
 
-批次应用前，由库维护方完成[隔离验收和 Windows 插件绑定](eagle-write.md)。涉及Eagle 条目展示时，CLI 还需 Eagle 内置 HTTP v2（Build 21+）；资料变更的展示与固定索引分别核对。仅修名称的维护操作及其不同的回执边界见[显式维护](#显式维护恢复与旧归档)。
+批次应用前，由库维护方完成[隔离验收和 Windows 插件绑定](eagle-write.md)。涉及 Eagle 条目展示时，CLI 还需 Eagle 内置 HTTP v2（Build 21+）；资料变更的展示与固定索引分别核对。仅修名称的维护操作及其不同的回执边界见[显式维护](#显式维护恢复与旧归档)。
 
 ## show：列表、筛选、搜索、详情
 
@@ -41,7 +41,7 @@ Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--appl
 - 取确切引用：从 `result.hits[].ref` 读取命中的引用；需要选定文件时，用 ID 查详情，从 `result.references[]` 的 `ref`（版本）和 `members[]`（成员引用字符串）选取。Markdown 仅在源卡与索引一致时提供 `references`；`freshness: unchecked` 的候选需先回读源卡。Eagle 单文件版本也可返回 `/main` 成员；照用返回值。
 - 查询 JSON 附 `adapter`、`libraryId` 和 `revision`。Markdown 详情用 `record`、`body`、`sourcePath`、`sourceRevision`、`indexedSourceRevision` 与 `freshness` 核对源卡；Eagle 详情用 `resource`、`relations` 核对库内记录。指定确切引用的详情另含 `selected`。项目正式选用另见[组织与选择](organization.md)。
 
-查询 v2 的确切版本或成员时，`result.selected` 给出 `ref`、该版自有 `snapshot`、`parent`、`current`（未知时为 null）；单个原件或冻结别名还可回读其摘要。以所查版快照而非裸 ID 的摘要标题为准。共享原生媒体条目不合并不同版本；要验证客户端展示，另核对卡的原生名称、受管备注中 `versions[]` 的确切引用、快照和当前标记。
+查询 v2 的确切版本或成员时，`result.selected` 给出 `ref`、该版自有 `snapshot`、`parent`、`current`（未知时为 null）；单个原件或冻结别名还可回读其摘要。以所查版快照而非裸 ID 的摘要标题为准。共享媒体条目不合并不同版本；要验证客户端展示，另核对条目名称、受管注释中 `versions[]` 的确切引用、快照和当前标记。
 
 ### Eagle 图包成员与选用
 
@@ -79,7 +79,7 @@ Eagle 的 `version-parent` 表示直接沿革，不代表制作输入。对复�
 
 - **Markdown 索引**： `maintenance check-index --root <工作区>` 对照源卡和派生索引，只读。经针对该索引的维护授权，执行 `maintenance rebuild-index --root <工作区> --apply`，只是从有效源卡重建派生索引；再运行检查和详情回读。不要手改索引，也不要在普通查询失败时顺便重建。找不到可用程序或索引时，可在获准范围内直接读 Markdown；明确实际读到哪些源卡，不能等同于全索引查询或媒体验真。
 - **Eagle 索引**： 库维护方以已核对的活动库和逻辑库 ID 运行 `maintenance initialize-index`。指定固定 ID 就检查该条目，否则检查历史指针或快照。索引结构可读但标题缺失或非法时，回执给出 `untitledRecordIds`。这是只读诊断，不刷新日用副本；普通路径不能用 `--apply` 创建或升级索引。由维护方用可信源恢复标题、另行验证固定索引后，再交给日常入口。
-- **仅同步 Eagle 条目名称**：索引标题已正确、需要修正直接绑定的Eagle 条目名称时，确认活动库、固定索引绑定、确切引用和本次写授权，执行 `resource-records --adapter eagle --library <库路径> --library-id <库ID> maintenance sync-name 'ID@VERSION[/MEMBER]'`。需要 Eagle 内置 HTTP v2，不需要固定索引替换插件；不接受 `--apply`。只定位直接绑定的条目；同一条目有唯一当前版时使用其标题，无当前版且历史标题不一致时拒绝。操作不读取或比较旧名称、条目注释和标签，也不以展示计划或回执作为写前条件；**可能覆盖此前手工修改的条目名称**。一次提交 `id` 和 `name`，不修改条目注释、索引或原件，也不重新验真原件；成功不证明待处理的条目注释或展示回执已恢复。请求在写前被拒绝与 POST 后响应丢失不同：后者名称可能已变更，先核对实际条目，不自动重发；API 成功也不代替客户端实看。真实资料变更仍使用登记或订正流程。
+- **仅同步 Eagle 条目名称**：索引标题已正确、需要修正直接绑定的 Eagle 条目名称时，确认活动库、固定索引绑定、确切引用和本次写授权，执行 `resource-records --adapter eagle --library <库路径> --library-id <库ID> maintenance sync-name 'ID@VERSION[/MEMBER]'`。需要 Eagle 内置 HTTP v2，不需要固定索引替换插件；不接受 `--apply`。只定位直接绑定的条目；同一条目有唯一当前版时使用其标题，无当前版且历史标题不一致时拒绝。操作不读取或比较旧名称、条目注释和标签，也不以展示计划或回执作为写前条件；**可能覆盖此前手工修改的条目名称**。一次提交 `id` 和 `name`，不修改条目注释、索引或原件，也不重新验真原件；成功不证明待处理的条目注释或展示回执已恢复。失败信息区分 `WRITE_NOT_APPLIED`（请求构造或连接失败、尚未发送）、`WRITE_REJECTED`（服务明确拒绝，不据此推断回滚）和 `WRITE_OUTCOME_UNKNOWN`（发送后失联或结果不可核实）；这些标记位于错误信息，不是新的 JSON `error.code`。结果未知时名称可能已变更，先核对实际条目，不自动重发；API 成功也不代替客户端实看。真实资料变更仍使用登记或订正流程。
 - **旧 Markdown 归档**：只有项目明确固定了旧程序的归档才沿用其命令。旧版的顶层 `sync-index` 不适用于 Eagle。
 
 ## 机器输出

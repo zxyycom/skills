@@ -77,6 +77,13 @@ fn validate_pending(m: &Value) -> Result<(), String> {
                 .as_str()
                 .is_some_and(|s| crate::resource_records::projection::ExactRef::parse(s).is_ok())
             || !p["reservesId"].is_boolean()
+            || p.get("autoNumber").is_some_and(|value| !value.is_boolean())
+            || p.get("versionLineage").is_some_and(|value| {
+                !value.is_null()
+                    && !value
+                        .as_str()
+                        .is_some_and(crate::resource_records::projection::component)
+            })
             || m["receipts"].get(key).is_some()
         {
             return Err(

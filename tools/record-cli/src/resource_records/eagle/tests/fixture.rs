@@ -27,6 +27,8 @@ pub(super) struct Plugin {
 pub(super) enum UpdateResult {
     #[default]
     Save,
+    NotSent,
+    Rejected,
     ErrorAfterSave,
     EchoWithoutSave,
 }

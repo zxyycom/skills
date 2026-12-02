@@ -21,11 +21,11 @@ impl Eagle {
         expected: &str,
         manifest: &Value,
         offered_revision: &mut Option<String>,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::resource_records::batch::CommitError> {
         if let Some(id) = &self.fixed_index_id {
             return self.publish_fixed(id, expected, manifest, offered_revision);
         }
-        Err(LEGACY_WRITE_DISABLED.into())
+        Err(LEGACY_WRITE_DISABLED.to_owned().into())
     }
 }
 

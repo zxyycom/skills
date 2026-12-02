@@ -14,7 +14,7 @@ pub(in crate::resource_records::eagle::write) fn check<'a>(
     op: &Operation,
     hash: &str,
     focus: Option<&str>,
-) -> Result<Option<&'a Value>, String> {
+) -> Result<Option<&'a Value>, PrepareError> {
     let map = match base.get("pendingImports") {
         None => return Ok(None),
         Some(value) => value
@@ -27,9 +27,9 @@ pub(in crate::resource_records::eagle::write) fn check<'a>(
         if Some(key.as_str()) == own {
             check_own_reservation(p, hash, focus, r)?;
         } else if clashes(base, op, focus, p, r)? {
-            return Err(format!(
+            return Err(PrepareError::Rejected(format!(
                 "Eagle PRECONDITION_FAILED: version reserved by a different IMPORT_UNCONFIRMED request at {r}"
-            ));
+            )));
         }
     }
     Ok(own.and_then(|k| map.get(k)))
@@ -40,17 +40,17 @@ fn check_own_reservation(
     hash: &str,
     focus: Option<&str>,
     r: ExactRef<'_>,
-) -> Result<(), String> {
+) -> Result<(), PrepareError> {
     if p["requestHash"] != hash {
-        return Err(
+        return Err(PrepareError::Rejected(
             "Eagle REQUEST_CONFLICT: an unconfirmed import used different parameters".into(),
-        );
+        ));
     }
     if focus != Some(&r.version_ref()) {
-        return Err(
+        return Err(PrepareError::Unknown(
             "Eagle IMPORT_UNCONFIRMED: planned version changed; reconcile the registered original"
                 .into(),
-        );
+        ));
     }
     Ok(())
 }
@@ -142,7 +142,9 @@ pub(in crate::resource_records::eagle::write) fn before_add(
     }
     m["pendingImports"][id] = reservation(&m, op, reg, plan, &loaded.revision)?;
     let mut offered = None;
-    eagle.publish(&loaded.revision, &m, &mut offered)?;
+    eagle
+        .publish(&loaded.revision, &m, &mut offered)
+        .map_err(|e| e.to_string())?;
     offered.ok_or_else(|| "Eagle INDEX_REQUIRED: durable import requires a fixed index".into())
 }
 
