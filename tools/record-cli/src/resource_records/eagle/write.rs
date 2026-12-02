@@ -251,8 +251,7 @@ impl Eagle {
             return Err("Eagle OBJECT_CONFLICT: Add returned a reserved item ID".into());
         }
         edit::set_object_id(manifest, reference, id)?;
-        let base = edit::baseline(&loaded.manifest)?;
-        let cards = display::plan(self, &base, manifest, plan.summary.reference())?;
+        let cards = display::plan(self, &loaded.manifest, manifest, plan.summary.reference())?;
         if plan
             .cards
             .iter()

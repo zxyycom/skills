@@ -1,9 +1,9 @@
-//! Resolve one operation target on the normalized baseline and plan its verified candidate.
+//! Resolve one operation target on the loaded manifest and plan its verified candidate.
 use super::super::{Eagle, Loaded, Plan, PrepareError, digest_value, project_manifest, sha};
 use super::*;
 use crate::resource_records::eagle::index::decimal_id as number;
 
-/// The normalized pre-edit manifest and the single version allocated in it.
+/// The pre-edit manifest and the operation's resolved version, when applicable.
 pub(in crate::resource_records::eagle::write) struct Target<'a> {
     operation: &'a Operation,
     pub(in crate::resource_records::eagle::write) base: Value,

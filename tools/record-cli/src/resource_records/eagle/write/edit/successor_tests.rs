@@ -1,10 +1,11 @@
 //! Manifest invariants independent of the adapter transport.
 use super::*;
 
-fn legacy() -> Value {
+fn migrated_legacy_fixture() -> Value {
     let file = |member: &str, id: &str, hash: &str| json!({"id":member,"ref":format!("42@v1#{member}"),"objectId":id,"itemId":id,"registrationKey":id,"filename":format!("{id}.png"),"sha256":hash.repeat(64)});
-    json!({"schemaVersion":1,"libraryId":"demo","resources":[{"id":"42","title":"Old","tags":["old"],"collections":["archive"],"uses":["input"],"body":"explanation","versions":[{"id":"v1","members":[file("front","F","a"),file("back","B","c")]}]}],
-        "relations":[{"id":"input","from":"42@v1#front","to":"film","type":"input","terminal":true,"role":"frame","order":1}]})
+    let legacy = json!({"schemaVersion":1,"libraryId":"demo","resources":[{"id":"42","title":"Old","tags":["old"],"collections":["archive"],"uses":["input"],"body":"explanation","versions":[{"id":"v1","members":[file("front","F","a"),file("back","B","c")]}]}],
+        "relations":[{"id":"input","from":"42@v1#front","to":"film","type":"input","terminal":true,"role":"frame","order":1}]});
+    baseline(&legacy).unwrap()
 }
 fn next(target: Option<&str>, replacement: bool) -> Operation {
     Operation::Successor {
@@ -28,7 +29,7 @@ fn next(target: Option<&str>, replacement: bool) -> Operation {
 
 #[test]
 fn successor_matrix_preserves_old_reference_member_order_and_actual_input() {
-    let original = legacy();
+    let original = migrated_legacy_fixture();
     for target in [None, Some("73")] {
         for change in [false, true] {
             let path = std::env::temp_dir().join("front.png");
@@ -95,7 +96,9 @@ fn pack_successor_keeps_frozen_targets_order_and_default_current() {
             })
             .into(),
     };
-    let packed = draft(&legacy(), &pack, None).unwrap().manifest;
+    let packed = draft(&migrated_legacy_fixture(), &pack, None)
+        .unwrap()
+        .manifest;
     let packed = draft(&packed, &next(Some("auto"), false), None)
         .unwrap()
         .manifest;
@@ -124,7 +127,9 @@ fn pack_successor_keeps_frozen_targets_order_and_default_current() {
 
 #[test]
 fn correcting_old_version_uses_its_own_precondition_and_leaves_current_unchanged() {
-    let base = draft(&legacy(), &next(None, false), None).unwrap().manifest;
+    let base = draft(&migrated_legacy_fixture(), &next(None, false), None)
+        .unwrap()
+        .manifest;
     let correction = Operation::MetadataUpdateRef {
         reference: "42@v1".into(),
         expected: serde_json::from_value(json!({"title":"Old"})).unwrap(),
@@ -150,7 +155,7 @@ fn correcting_old_version_uses_its_own_precondition_and_leaves_current_unchanged
 
 #[test]
 fn legacy_register_cannot_extend_a_successor_or_reuse_its_lineage_number() {
-    let m = draft(&legacy(), &next(Some("43"), false), None)
+    let m = draft(&migrated_legacy_fixture(), &next(Some("43"), false), None)
         .unwrap()
         .manifest;
     let extra: Operation = serde_json::from_value(
@@ -183,7 +188,14 @@ fn id_correction_never_invents_or_guesses_a_version() {
         expected: serde_json::from_value(json!({"title":"Old"})).unwrap(),
         set: serde_json::from_value(json!({"title":"Corrected"})).unwrap(),
     };
-    assert!(draft(&legacy(), &op, None).err().unwrap().contains("exact"));
-    let multiple = draft(&legacy(), &next(None, false), None).unwrap().manifest;
+    assert!(
+        draft(&migrated_legacy_fixture(), &op, None)
+            .err()
+            .unwrap()
+            .contains("exact")
+    );
+    let multiple = draft(&migrated_legacy_fixture(), &next(None, false), None)
+        .unwrap()
+        .manifest;
     assert!(draft(&multiple, &op, None).err().unwrap().contains("exact"));
 }

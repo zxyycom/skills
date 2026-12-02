@@ -32,6 +32,29 @@ fn current_requires_titles_for_both_kinds_without_guessing_or_mirroring() {
             assert!(!f.tmp.path().join("stable-cache").exists());
             let inspection = eagle.initialize_current_index(false).unwrap();
             assert_eq!(inspection["untitledRecordIds"], json!(["untitled"]));
+            // Exercise title validation after the daily v2 schema gate, not only
+            // the earlier v1 migration rejection.
+            let v2 = Fixture::new();
+            let mut daily_record = record.clone();
+            if kind == "resource" {
+                daily_record["lineageId"] = json!("untitled");
+                daily_record["versions"][0]["parent"] = Value::Null;
+                daily_record["versions"][0]["snapshot"] = json!({"title":"Historical", "tags":[], "collections":[], "uses":[], "body":""});
+                daily_record["versions"][0]["file"]["originRef"] = json!("untitled@v1");
+            }
+            v2.fixed(&json!({"schemaVersion":2,"libraryId":"fixture", "idHighWater":0,
+                "currentByLineage":{},"receipts":{},"cardPlans":{},"resources":[daily_record],"relations":[]}));
+            let daily = v2.reopen_fixed();
+            let error = eagle_query_probe(&daily, &["show", "untitled"]).unwrap_err();
+            assert!(
+                error.contains("missing or invalid non-empty title for untitled"),
+                "{error}"
+            );
+            assert_eq!(
+                daily.initialize_current_index(false).unwrap()["untitledRecordIds"],
+                json!(["untitled"])
+            );
+            assert!(!v2.tmp.path().join("stable-cache").exists());
         }
     }
 }

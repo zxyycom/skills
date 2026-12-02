@@ -127,7 +127,7 @@ fn append_parents(
     Ok(())
 }
 
-/// A pre-existing edge can supply evidence for a declared parent, not a second parent.
+/// A pre-existing whole-version edge can confirm a declared parent, not a second parent.
 /// Versions without a declared parent retain their legacy relations unchanged.
 fn checked_stored_parents<'a>(
     index: &VersionIndex,
@@ -142,6 +142,11 @@ fn checked_stored_parents<'a>(
         else {
             continue;
         };
+        if let Some(to) = edge.to.as_deref()
+            && ExactRef::parse(to)?.member.is_some()
+        {
+            continue;
+        }
         if edge.to.as_deref() != Some(parent) {
             return Err(format!(
                 "Eagle INVALID_INDEX: stored version-parent from {} points to {}, not the declared parent {parent}",

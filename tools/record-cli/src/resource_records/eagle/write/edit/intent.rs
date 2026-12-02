@@ -133,7 +133,7 @@ pub(in crate::resource_records::eagle::write) fn before_add(
     let Some(id) = super::receipt_key(op) else {
         return Ok(loaded.revision.clone());
     };
-    let mut m = super::baseline(&loaded.manifest)?;
+    let mut m = loaded.manifest.clone();
     if m["pendingImports"].get(id).is_some() {
         return Err(
             "Eagle IMPORT_UNCONFIRMED: prior Add cannot be ruled out; reconcile without reimport"

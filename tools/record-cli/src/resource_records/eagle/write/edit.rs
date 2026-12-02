@@ -29,8 +29,7 @@ fn draft(
     operation: &Operation,
     source: Option<(&Path, &str)>,
 ) -> Result<Draft, String> {
-    let migrated = baseline(manifest)?;
-    Target::from_manifest(&migrated, operation)?.edit(source)
+    Target::from_manifest(manifest, operation)?.edit(source)
 }
 
 fn apply_existing(

@@ -3,21 +3,28 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn recover_parents(m: &mut Value) -> Result<(), String> {
-    let (parents, id_parents, ambiguous, adjacency) = collect_history(m)?;
-    let ambiguous = expand_ambiguity(ambiguous, &adjacency);
-    let roots = lineage_roots(m, &id_parents, &ambiguous)?;
+    let history = collect_history(m)?;
+    let ambiguous = expand_ambiguity(history.ambiguous_ids, &history.adjacency);
+    let roots = lineage_roots(m, &history.id_parents, &ambiguous)?;
     for resource in mutable_array(m, "resources")? {
         let id = required(resource, "id")?.to_owned();
         if resource.get("lineageId").is_some() {
             resource["lineageId"] = json!(roots[&id]);
         }
     }
-    install_parents(m, parents, &roots)
+    install_parents(m, history.parents, &roots)
 }
 
 type Choices = BTreeMap<String, BTreeSet<String>>;
 
-fn collect_history(m: &Value) -> Result<(Choices, Choices, BTreeSet<String>, Choices), String> {
+struct History {
+    parents: Choices,
+    id_parents: Choices,
+    ambiguous_ids: BTreeSet<String>,
+    adjacency: Choices,
+}
+
+fn collect_history(m: &Value) -> Result<History, String> {
     let mut parents = BTreeMap::new();
     let mut id_parents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut ambiguous = BTreeSet::new();
@@ -46,16 +53,18 @@ fn collect_history(m: &Value) -> Result<(Choices, Choices, BTreeSet<String>, Cho
         let key = child.to_string();
         let choices = parents.entry(key).or_insert_with(BTreeSet::new);
         choices.insert(parent.to_string());
-        if choices.len() > 1 {
-            ambiguous.insert(child.resource.to_owned());
-        }
     }
     for (id, choices) in &id_parents {
         if choices.len() > 1 {
             ambiguous.insert(id.clone());
         }
     }
-    Ok((parents, id_parents, ambiguous, adjacency))
+    Ok(History {
+        parents,
+        id_parents,
+        ambiguous_ids: ambiguous,
+        adjacency,
+    })
 }
 
 fn expand_ambiguity(mut ambiguous: BTreeSet<String>, adjacency: &Choices) -> BTreeSet<String> {
