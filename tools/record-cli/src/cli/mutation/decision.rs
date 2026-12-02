@@ -51,9 +51,9 @@ pub(super) fn author(context: &MutationContext<'_>, operation: DecisionCommand) 
         intent @ (DecisionCommand::Reactivate { .. }
         | DecisionCommand::Archive { .. }
         | DecisionCommand::MarkAligned { .. }) => lifecycle::author(context, intent),
-        _ => Reply::error(
-            context.command,
-            crate::transaction::TxError::new("not-implemented", "unsupported authoring operation"),
-        ),
+        _ => Reply::error(crate::transaction::TxError::new(
+            "not-implemented",
+            "unsupported authoring operation",
+        )),
     }
 }

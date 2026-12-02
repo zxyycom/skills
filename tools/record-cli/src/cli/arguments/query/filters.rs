@@ -11,14 +11,14 @@ pub(super) struct QueryFilters {
 
 pub(super) fn parse_filters(
     domain: Domain,
-    command: &str,
+    mode: &Mode,
     values: &HashMap<String, Vec<String>>,
 ) -> Result<QueryFilters, ArgumentError> {
     let get = |key: &str| values.get(key).and_then(|v| v.first()).cloned();
     let tags = validate_filters(domain, values)?;
     let related_to = get("related-to");
     let direction = get("direction").map(|v| get_direction(&v)).transpose()?;
-    if command != "trace" && direction.is_some() && related_to.is_none() {
+    if !matches!(mode, Mode::Trace(_)) && direction.is_some() && related_to.is_none() {
         return Err(ArgumentError("--direction requires --related-to".into()));
     }
     let relation = RelationFilter {

@@ -1,7 +1,17 @@
 //! Bounded, single-document YAML transport for the three native record CLIs.
+use serde_json::{Map, Number, Value};
 use std::{fmt, fs, io::Read, path::Path};
+use yaml_rust2::{
+    Yaml,
+    parser::{Event, Parser},
+    scanner::TScalarStyle,
+};
+
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const REQUEST_TOO_LARGE: &str = "request exceeds 1 MiB";
+
+const MAX_NODES: usize = 10_000;
+const MAX_DEPTH: usize = 40;
 
 pub(crate) enum ReadError {
     Io(String),
@@ -36,16 +46,6 @@ pub(crate) fn read(file: &Path) -> Result<String, ReadError> {
     String::from_utf8(bytes)
         .map_err(|_| ReadError::Invalid("batch request must be valid UTF-8".into()))
 }
-
-use serde_json::{Map, Number, Value};
-use yaml_rust2::{
-    Yaml,
-    parser::{Event, Parser},
-    scanner::TScalarStyle,
-};
-
-const MAX_NODES: usize = 10_000;
-const MAX_DEPTH: usize = 40;
 
 pub(crate) fn document(text: &str) -> Result<Value, String> {
     if text.len() > MAX_REQUEST_BYTES {
@@ -180,7 +180,7 @@ fn number(value: &str) -> Result<Number, String> {
         .ok()
         .and_then(Number::from_f64)
         .ok_or("invalid or non-finite YAML number")?;
-    // Match the existing request model: e.g. both 1.0 and 1e0 mean order 1.
+    // Request integers may be spelled with a decimal or exponent (e.g. 1.0 or 1e0).
     let float = n.as_f64().ok_or("invalid YAML number")?;
     if float.fract() == 0.0 && float.abs() <= 9_007_199_254_740_991.0 {
         Ok((float as i64).into())

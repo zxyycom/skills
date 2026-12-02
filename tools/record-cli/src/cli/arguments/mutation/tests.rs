@@ -4,7 +4,7 @@ fn args(values: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn batch_modes_and_removed_top_level_actions() {
+fn batch_flags_and_retained_command_arguments_are_strict() {
     for domain in [Domain::Decision, Domain::Investigation] {
         let parsed = parse_mutation(
             domain,
@@ -14,10 +14,10 @@ fn batch_modes_and_removed_top_level_actions() {
         assert!(matches!(
             parsed.command,
             MutationCommand::Batch {
-                preflight: true,
-                apply: false,
+                mode: BatchMode::Preflight,
+                ref request_file,
                 ..
-            }
+            } if request_file == "example.yaml"
         ));
         assert!(
             parse_mutation(
@@ -26,13 +26,7 @@ fn batch_modes_and_removed_top_level_actions() {
             )
             .is_err()
         );
-        for action in ["new", "set-relations", "rename", "discard"] {
-            assert!(parse_mutation(domain, &args(&[action])).is_err());
-        }
         assert!(parse_mutation(domain, &args(&["sync-index", "--preflight=true"])).is_err());
-    }
-    for action in ["evolve", "reactivate"] {
-        assert!(parse_mutation(Domain::Decision, &args(&[action])).is_err());
     }
     assert!(
         parse_mutation(
@@ -54,19 +48,24 @@ fn grouped_replacements_keep_edge_summaries_and_explicit_empty() {
         panic!("wrong command")
     };
     assert!(!preflight);
+    assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].source, "one");
+    assert_eq!(groups[0].relations.len(), 1);
+    assert_eq!(
+        groups[0].relations[0].kind,
+        InvestigationRelationKind::Supplement
+    );
     assert_eq!(groups[0].relations[0].target, "two");
     assert_eq!(
         groups[0].relations[0].summary.as_deref(),
         Some("first=second")
     );
-    assert_eq!(groups[0].relations[0].summary_selector, None);
     assert_eq!(groups[1].source, "three");
     assert!(groups[1].relations.is_empty());
 }
 
 #[test]
-fn request_rejects_invalid_groups_and_complete_request_before_execution() {
+fn request_decoder_rejects_invalid_relation_groups() {
     for sources in [
         "[]",
         "[{selector: one, relations: []}, {selector: one, relations: []}]",
@@ -82,8 +81,13 @@ fn request_rejects_invalid_groups_and_complete_request_before_execution() {
             "{sources}"
         );
     }
+}
+
+#[test]
+fn request_decoder_rejects_invalid_document_shape() {
     for input in [
         "operations: [{action: mark-aligned, selector: one, selector: two}]",
+        "operations: [{action: rename, selector: one, to: 42}]",
         "operations: [{action: rename, selector: one, to: two, rename_recorded_decision: null}]",
         "operations: [{action: mark-aligned, selector: one}]\n---\noperations: []",
         "operations: [{action: mark-aligned, selector: one, unknown: true}]",

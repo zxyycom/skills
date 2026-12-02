@@ -322,6 +322,8 @@ fn cli_owner_move_preserves_resources() {
         deleted["result"]["operations"][0]["result"]["requiresRecordedDeletionConfirmation"],
         false
     );
+    assert!(!c.join("_candidate.new").exists());
+    assert!(!moved.join("nested/file.txt").exists());
 }
 
 #[cfg(unix)]

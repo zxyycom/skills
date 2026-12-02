@@ -7,7 +7,7 @@ Tags:
 - `investigation-report`
 
 Contract:
-- list/search 的关系筛选单值参数不可重复。
+- show 列表和内容搜索的关系筛选单值参数不可重复。
 
 Proves:
-- 真实 IR CLI 的 list 重复 related-to 或 relation-type、search 重复 direction 均返回 invalid-arguments 且未创建集合。
+- 真实 IR CLI 的 show 列表重复 related-to 或 relation-type、带 --query 的 show 重复 direction 均返回 invalid-arguments 且未创建集合。

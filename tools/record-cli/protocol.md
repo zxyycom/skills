@@ -22,7 +22,7 @@
 
 | `result.status` | `operations` 项与解释 |
 | --- | --- |
-| `static-passed` | 只含 `index` 与 `action`；外层结果另有 `unchecked`，指出尚未检查的目标、集合状态和授权。 |
+| `static-passed` | 只含 `index` 与 `action`；`result.unchecked`，指出尚未检查的目标、集合状态和授权。 |
 | `preflight` | 单项的 `status` 为 `preflight`，其领域 `result` 只表示预计影响。 |
 | `applied` | 各项的 `status` 为 `applied`，分别含领域 `result`。 |
 | `stopped` | 已处理成功的项保留各自状态和结果；停止项为 `failed`，按可证明事实附带 `error`、`diagnostics`、`result`；后项为 `not-executed`。 |
@@ -55,8 +55,8 @@ IR 按来源 key 执行只读操作时，结果对象为 `{key, sources}`：`key
 | 两域 `show <selector>` | DR 的完整 `body`、`record`、warning；IR 的 `id`、`markdown`、`state`、`indexPath` 和诊断。见 [DR DTO](src/queries/decision/show.rs)、[IR DTO](src/queries/investigation/show.rs)。 |
 | 两域 `show --query <text>` | DR `records`、IR `entries`；各结果保留筛选关系、metadata 命中字段/关系或 content `previews`（含位置、范围），以及 `searchInfo` 的 query、source、counts、coverage 和适用截断信息。见各域 [DR content](src/queries/decision/content.rs)、[DR metadata](src/queries/decision/metadata.rs)、[IR content](src/queries/investigation/content.rs)、[IR metadata](src/queries/investigation/metadata.rs) 与[共享搜索信息](src/queries/search_info.rs)。 |
 | 两域 `trace` | `anchorId`、`direction`、`limits`、`coverage`、`traceIds`、`contextIds`、`frontier`、可选 `blockedEvent` 和各域 `entries`；域差异见上节和 [DR DTO](src/queries/decision/trace.rs)、[IR DTO](src/queries/investigation/trace.rs)。frontier 不是 cursor。 |
-| 两域 `new` action | 创建身份、路径、readiness、warning 及事务事实；DR 还提供 `decisionId`、可选 alignment preview。提交后失败仍可能已创建，不把 `ok: false` 当作零写入。见 [身份输出](src/cli/output/identity.rs)。 |
-| 两域 `publish`（短命令或 action）、`set-relations` action；DR `evolve` action | 按操作保留选中或建立/归档身份、`preflight`、`relationReview` 及有依据的事务结果；计划 review 与实际结果分别判断，不伪造 postverify review，source 的 before/after 和 action 按可证明事实提供。见 [DR mutation 映射](src/cli/mutation/decision/services.rs)、[IR mutation 映射](src/cli/mutation/investigation/services.rs)、[evolve 映射](src/cli/output/identity.rs)。 |
+| 两域 `new` action | 创建身份、路径、readiness、warning 及事务事实；DR 还提供 `decisionId`、可选 alignment preview。提交后失败仍可能已创建，不把 `ok: false` 当作零写入。见 [创建输出](src/cli/mutation/authoring/new.rs)。 |
+| 两域 `publish`（短命令或 action）、`set-relations` action；DR `evolve` action | 按操作保留选中或建立/归档身份、`preflight`、`relationReview` 及有依据的事务结果；计划 review 与实际结果分别判断，`relationReview` 的 source 包含有依据的 `before`、`after` 和 `action`。见 [DR mutation 映射](src/cli/mutation/decision/services.rs)、[IR mutation 映射](src/cli/mutation/investigation/services.rs)、[DR 生命周期映射](src/cli/mutation/decision/lifecycle.rs)。 |
 | 两域 `discard`、`rename` action | 分别保留选择身份、实际影响、确认或恢复事实，以及 rename 的旧新身份、路径、影响与候选/资源归属信息。预检只表达计划。见 [DR 身份映射](src/cli/decision_identity.rs)、[IR 身份映射](src/cli/investigation_identity.rs) 和[共同事务输出](src/cli/output/transaction.rs)。 |
 | 两域 `sync-index` | 区分 full / selected、preflight / 实际执行、`changedIds`、所选 ID、索引位置、状态、warning 和适用的 `coverage`；事务分支的字段可能不同于预检 DTO。见 [DR selected](src/mutations/sync/decision_selected_sync.rs)、[IR selected](src/mutations/sync/investigation_selected_sync.rs)、[IR full](src/mutations/sync/investigation_sync.rs) 和各域 mutation 映射。 |
 | 两域 `stage` | 适用范围、选择、实际 `writtenPaths`、`preservedPendingPaths`、`callerOwnedPaths`；DR 另有 `indexRelativePath`、`pendingFileCount`，IR 有 `indexPath`、`namespace`、`changed`、`state`。失败可含 `pending`、未知的 `changed: null` 和恢复提示。见 [stage 输出](src/cli/output/transaction.rs)。 |

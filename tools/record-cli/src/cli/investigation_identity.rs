@@ -78,20 +78,18 @@ fn project_planned_identity(
 }
 
 pub(super) fn investigation_identity_reply(
-    command: &str,
     root: &crate::source::Root,
     operation: crate::mutations::identity::investigation::InvestigationIdentityOperation,
     preflight: bool,
 ) -> Reply {
     if preflight {
-        investigation_identity_preflight(command, root, operation)
+        investigation_identity_preflight(root, operation)
     } else {
-        investigation_identity_commit(command, root, operation)
+        investigation_identity_commit(root, operation)
     }
 }
 
 fn investigation_identity_preflight(
-    command: &str,
     root: &crate::source::Root,
     mut operation: crate::mutations::identity::investigation::InvestigationIdentityOperation,
 ) -> Reply {
@@ -128,12 +126,11 @@ fn investigation_identity_preflight(
             body["plannedIndexChange"] = index_change.into();
             Reply::Done(body, vec![])
         }
-        Err(error) => Reply::error(command, error),
+        Err(error) => Reply::error(error),
     }
 }
 
 fn investigation_identity_commit(
-    command: &str,
     root: &crate::source::Root,
     mut operation: crate::mutations::identity::investigation::InvestigationIdentityOperation,
 ) -> Reply {
@@ -160,7 +157,7 @@ fn investigation_identity_commit(
         if let Some(plan) = result.planned_value.take() {
             body["plannedIdentity"] = project_planned_identity(plan);
         }
-        Reply::Failed(transaction_failure_envelope(command, &result, body))
+        Reply::transaction_failure(&result, body)
     }
 }
 

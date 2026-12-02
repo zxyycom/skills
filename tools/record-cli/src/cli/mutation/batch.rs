@@ -1,20 +1,20 @@
 use super::*;
 use crate::{
     cli::arguments::mutation::{
-        MutationCommand, MutationInvocation,
+        BatchMode, MutationCommand, MutationInvocation,
         request::{self, Item},
     },
-    protocol::CommandError,
+    protocol::{CommandError, Diagnostic},
     request_yaml::{self, ReadError},
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
 pub(super) fn dispatch(
     domain: Domain,
     file: &str,
-    apply: bool,
-    preflight: bool,
+    mode: BatchMode,
     invocation: &MutationInvocation,
 ) -> i32 {
     let mut items = match request_yaml::read(Path::new(file))
@@ -23,7 +23,7 @@ pub(super) fn dispatch(
         Ok(items) => items,
         Err(error) => return request_error(invocation.json, error),
     };
-    if preflight && !prepare_preflight(&mut items) {
+    if matches!(mode, BatchMode::Preflight) && !prepare_preflight(&mut items) {
         return print_error(
             "batch",
             invocation.json,
@@ -39,17 +39,17 @@ pub(super) fn dispatch(
         Ok(bound) => bound,
         Err(exit) => return exit,
     };
-    if !apply && !preflight {
-        return emit_success(
+    match mode {
+        BatchMode::Static => emit_success(
             "batch",
             invocation.json,
             false,
-            &json!({"status":"static-passed","operations":rows(&items, None),"unchecked":["target","collection state","authorization"]}),
+            &json!({"status":"static-passed","operations":rows(&items, false),"unchecked":["target","collection state","authorization"]}),
             &[],
-        );
+        ),
+        BatchMode::Preflight => execute(context, policy.as_ref(), items, Execution::Preflight),
+        BatchMode::Apply => execute(context, policy.as_ref(), items, Execution::Applied),
     }
-    let status = if preflight { "preflight" } else { "applied" };
-    execute(context, policy.as_ref(), items, status)
 }
 
 fn request_error(json_output: bool, error: ReadError) -> i32 {
@@ -80,77 +80,110 @@ fn prepare_preflight(items: &mut [Item]) -> bool {
     true
 }
 
-fn rows(items: &[Item], status: Option<&str>) -> Vec<Value> {
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Execution {
+    Preflight,
+    Applied,
+}
+
+#[derive(Serialize)]
+struct Row {
+    index: usize,
+    action: &'static str,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    outcome: Option<RowOutcome>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "kebab-case")]
+enum RowOutcome {
+    NotExecuted,
+    Preflight {
+        result: Value,
+    },
+    Applied {
+        result: Value,
+    },
+    Failed {
+        error: CommandError,
+        diagnostics: Vec<Diagnostic>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
+    },
+}
+
+fn rows(items: &[Item], will_execute: bool) -> Vec<Row> {
     items
         .iter()
         .enumerate()
-        .map(|(i, item)| {
-            let mut row = json!({"index":i+1,"action":item.action});
-            if let Some(status) = status {
-                row["status"] = status.into();
-            }
-            row
+        .map(|(i, item)| Row {
+            index: i + 1,
+            action: item.action,
+            outcome: will_execute.then_some(RowOutcome::NotExecuted),
         })
         .collect()
 }
 
 fn execute(
-    mut context: MutationContext<'_>,
+    context: MutationContext<'_>,
     policy: Option<&crate::resource_review::policy::Policy>,
     items: Vec<Item>,
-    status: &str,
+    execution: Execution,
 ) -> i32 {
-    let mut rows = rows(&items, Some("not-executed"));
-    for (i, Item { action, command }) in items.into_iter().enumerate() {
-        context.command = action;
-        let reply = match command {
-            MutationCommand::Decision(op) => decision::author(&context, op),
-            MutationCommand::Investigation(op) => {
-                investigation::author(&context, op, policy.expect("investigation write policy"))
-            }
-            MutationCommand::Batch { .. } => {
-                unreachable!("request decoder only accepts authoring actions")
-            }
-        };
-        match reply {
+    let mut rows = rows(&items, true);
+    for (row, Item { command, .. }) in rows.iter_mut().zip(items) {
+        let outcome = match run_action(&context, policy, command) {
             Reply::Done(result, warnings) => {
                 for warning in warnings {
                     eprintln!("{warning}");
                 }
-                rows[i]["status"] = status.into();
-                rows[i]["result"] = result;
+                match execution {
+                    Execution::Preflight => RowOutcome::Preflight { result },
+                    Execution::Applied => RowOutcome::Applied { result },
+                }
             }
-            Reply::Failed(failure) => return stopped(context.json, rows, i, failure),
-        }
+            Reply::Failed(mut error, result) => {
+                let message = format!("operation {} failed: {}", row.index, error.message);
+                let diagnostics = std::mem::take(&mut error.diagnostics);
+                row.outcome = Some(RowOutcome::Failed {
+                    error,
+                    diagnostics,
+                    result,
+                });
+                return stopped(context.json, rows, message);
+            }
+        };
+        row.outcome = Some(outcome);
     }
     emit_success(
         "batch",
         context.json,
         false,
-        &json!({"status":status,"operations":rows}),
+        &json!({"status":execution,"operations":rows}),
         &[],
     )
 }
 
-fn stopped(json_output: bool, mut rows: Vec<Value>, i: usize, failure: Value) -> i32 {
-    let row = &mut rows[i];
-    row["status"] = "failed".into();
-    for key in ["result", "error", "diagnostics"] {
-        if let Some(value) = failure.get(key) {
-            row[key] = value.clone();
+fn run_action(
+    context: &MutationContext<'_>,
+    policy: Option<&crate::resource_review::policy::Policy>,
+    command: MutationCommand,
+) -> Reply {
+    match command {
+        MutationCommand::Decision(op) => decision::author(context, op),
+        MutationCommand::Investigation(op) => {
+            investigation::author(context, op, policy.expect("investigation write policy"))
+        }
+        MutationCommand::Batch { .. } => {
+            unreachable!("request decoder only accepts authoring actions")
         }
     }
-    let error = CommandError::new(
-        "batch-stopped",
-        format!(
-            "operation {} failed: {}",
-            i + 1,
-            failure["error"]["message"]
-                .as_str()
-                .unwrap_or("unknown error")
-        ),
-    )
-    .with_partial(&json!({"status":"stopped","operations":rows}))
-    .expect("JSON values serialize");
+}
+
+fn stopped(json_output: bool, rows: Vec<Row>, message: String) -> i32 {
+    let error = CommandError::new("batch-stopped", message)
+        .with_partial(&json!({"status":"stopped","operations":rows}))
+        .expect("batch rows serialize");
     print_error("batch", json_output, error, 1)
 }

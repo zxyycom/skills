@@ -35,8 +35,6 @@ fn static_validation_rejects_entire_request_without_creating_records() {
         };
         let bad_items = [
             "  - {action: rename, selector: first, to: next, unknown: true}\n",
-            "  - {action: rename, selector: first, to: 42}\n",
-            "  - {action: rename, selector: first, selector: second, to: next}\n",
             "  - {action: set-relations, sources: [{selector: first}]}\n",
             if bin == DECISION {
                 "  - {action: new, name: other, title: Title, question: Question, tags: [test]}\n"
@@ -56,6 +54,13 @@ fn static_validation_rejects_entire_request_without_creating_records() {
             assert_eq!(value["ok"], false);
             assert_eq!(value["error"]["code"], "invalid-request");
             assert!(
+                value["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("operation 2"),
+                "{value}"
+            );
+            assert!(
                 !root.path().join("docs").exists(),
                 "invalid final item wrote earlier item"
             );
@@ -65,6 +70,8 @@ fn static_validation_rejects_entire_request_without_creating_records() {
         } else {
             vec![
                 "  - {action: new, name: other, title: \"first\\nsecond\", question: Question, tags: [test]}\n".to_owned(),
+                "  - {action: new, name: other, title: \"first\\tsecond\", question: Question, tags: [test]}\n".to_owned(),
+                "  - {action: new, name: other, title: Title, question: \"first\\rsecond\", tags: [test]}\n".to_owned(),
                 format!("  - {{action: new, name: other, title: Title, question: Question, tags: [test], relations: [{{type: 补充, target: first, summary: '{}'}}]}}\n", "😀".repeat(41)),
             ]
         };

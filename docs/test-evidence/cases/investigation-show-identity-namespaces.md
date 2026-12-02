@@ -10,4 +10,4 @@ Contract:
 - show 的正式详情和候选详情各自在其身份集合解析 selector。
 
 Proves:
-- 真实调查 CLI 在正式记录与候选使用相同 name 时，按模式返回不同身份，则不把两个集合误判成同一集合的歧义。
+- 真实调查 CLI 按同一个 name 查阅正式记录和候选，分别在 JSON 结果的 id 与 candidate.id 返回对应的不同 ID；两种普通输出也分别与其机器 envelope 的 result 相等。

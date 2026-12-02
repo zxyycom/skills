@@ -58,16 +58,31 @@ pub(in crate::cli) fn transaction_failure_envelope<T>(
     result: &crate::transaction::TransactionOutcome<T>,
     body: serde_json::Value,
 ) -> serde_json::Value {
+    let error = transaction_failure_error(result);
+    serde_json::to_value(crate::protocol::Failure {
+        version: 2,
+        command,
+        ok: false,
+        diagnostics: error.diagnostics.clone(),
+        error,
+        result: Some(body),
+    })
+    .expect("transaction error and JSON facts serialize")
+}
+
+pub(in crate::cli) fn transaction_failure_error<T>(
+    result: &crate::transaction::TransactionOutcome<T>,
+) -> crate::protocol::CommandError {
     let first = result.errors.first();
     let (code, message) = first.map_or(("transaction-failed", "transaction failed"), |d| {
         (d.code.as_str(), d.message.as_str())
     });
-    let diagnostics = result.errors.clone();
-    let mut error = serde_json::json!({"code":code,"message":message});
+    let mut error = crate::protocol::CommandError::new(code, message);
+    error.diagnostics.clone_from(&result.errors);
     if !result.unknown_paths.is_empty() {
-        error["recovery"] = "Inspect reported paths before retrying.".into();
+        error.recovery = Some("Inspect reported paths before retrying.".into());
     }
-    serde_json::json!({"version":2,"command":command,"ok":false,"error":error,"diagnostics":diagnostics,"result":body})
+    error
 }
 
 pub(in crate::cli) fn transaction_body<T>(

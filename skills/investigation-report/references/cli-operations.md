@@ -212,4 +212,4 @@ CLI 同时说明上述覆盖边界。
 
 退出码 0 表示成功，1 表示领域或系统失败，2 表示参数错误；warning 可同时出现在结果和 stderr。`--json` 通常返回 version 2 envelope，直接单源成功 `trace` 例外；具体字段按实际命令结果解释。
 
-预检只表示计划。使用 `batch --json` 时，按 `result.operations` 判读每项；应用停止后保留已完成项、停止项以及 `not-executed` 后项，详见[批次结果](batch-requests.md#校验预演和执行)。失败不表示零写入：按存在的 `changed`、`committed`、`writtenPaths`、`unknownPaths` 和诊断检查现场；未知不等于未变化。新建独占目标但初始化失败可留下部分内容；已有文件替换保护旧内容，但多个文件不保证原子提交、CAS 或自动回滚。先保留现场与可信版本，按[维护恢复](maintenance-recovery.md#中断写入)对账，不直接重做操作。stage 使用 Git 的一次 index 更新保留未选 pending，不是工作区备份或并发隔离。
+用[批次逐项结果](batch-requests.md#校验预演和执行)区分预计影响、成功与停止。发生错误时，先按[中断写入](maintenance-recovery.md#中断写入)对账；失败或结果未知不代表零写入。

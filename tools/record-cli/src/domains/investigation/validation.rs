@@ -1,5 +1,7 @@
 //! Validation of a persisted investigation projection and its relation ordering.
-use super::super::{name_from_id, path_name, single_line, sorted, valid_timestamp};
+use super::super::{
+    name_from_id, path_name, single_line, sorted, valid_relation_summary_text, valid_timestamp,
+};
 use super::{InvestigationState, Relation, is_kebab, valid_resource_id};
 
 const RELATION_TYPES: [&str; 6] = ["补充", "复查", "修正", "推翻", "归并", "拆分"];
@@ -57,7 +59,7 @@ fn valid_relations(relations: &[Relation]) -> bool {
             rank(relation).is_some()
                 && is_kebab(&relation.target)
                 && relation.summary.as_ref().is_none_or(|summary| {
-                    single_line(summary) && !summary.contains('\r') && summary.chars().count() <= 40
+                    single_line(summary) && valid_relation_summary_text(summary)
                 })
         })
 }

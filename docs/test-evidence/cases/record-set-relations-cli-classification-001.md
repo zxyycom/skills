@@ -1,8 +1,8 @@
 ### Case RECORD-SET-RELATIONS-CLI-CLASSIFICATION-001: 关系分组的参数错误分类
 
 Tests:
+- `test:0e7e3c0ff3418a767f63bff95d5fffe0ae68234f8fb53c2a967df758a54a76bf`
 - `test:ed550800195ab513425394ec298940cce32c7887539e8ea418d36af005a3e843`
-- `test:f5d0c31f9eabe176d3bdc3934790a0ebb43c6b2f1987f2a6f5792e9df304af75`
 
 Tags:
 - `decision-records`

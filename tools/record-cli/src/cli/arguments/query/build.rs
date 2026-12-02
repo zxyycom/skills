@@ -3,7 +3,6 @@ use super::*;
 pub(super) struct QueryBuilder<'a> {
     pub domain: Domain,
     pub values: &'a HashMap<String, Vec<String>>,
-    pub positional: &'a [String],
     pub tags: Vec<String>,
     pub relation: RelationFilter,
     pub direction: Option<RequestedDirection>,
@@ -94,46 +93,48 @@ fn search_options(
 }
 
 impl QueryBuilder<'_> {
-    pub(super) fn build(self, command: &str) -> Result<Query, ArgumentError> {
-        Ok(match command {
-            "candidates" => match self.domain {
+    pub(super) fn build(self, mode: Mode) -> Result<Query, ArgumentError> {
+        Ok(match mode {
+            Mode::CandidateList => match self.domain {
                 Domain::Decision => Query::Decision(DecisionQueryCommand::Candidates),
                 Domain::Investigation => {
                     Query::Investigation(InvestigationQueryCommand::Candidates)
                 }
             },
-            "check" => match self.domain {
-                Domain::Decision => Query::Decision(DecisionQueryCommand::Check),
-                Domain::Investigation => Query::Investigation(InvestigationQueryCommand::Check {
-                    ids: self.values.get("id").cloned().unwrap_or_default(),
-                }),
+            Mode::Check => self.check(),
+            Mode::Detail(selector) => match self.domain {
+                Domain::Decision => Query::Decision(DecisionQueryCommand::Show { selector }),
+                Domain::Investigation => {
+                    Query::Investigation(InvestigationQueryCommand::Show { selector })
+                }
             },
-            "show" | "show-candidate" => self.show(command),
-            "trace" => return self.trace(),
-            "list" => return self.list(),
-            "search" => return self.search(),
-            _ => unreachable!(),
+            Mode::CandidateDetail(selector) => match self.domain {
+                Domain::Decision => {
+                    Query::Decision(DecisionQueryCommand::ShowCandidate { selector })
+                }
+                Domain::Investigation => {
+                    Query::Investigation(InvestigationQueryCommand::ShowCandidate { selector })
+                }
+            },
+            Mode::Trace(selector) => return self.trace(selector),
+            Mode::List => return self.list(),
+            Mode::Search(text) => return self.search(&text),
         })
     }
-    fn show(&self, command: &str) -> Query {
-        let selector = self.positional[0].clone();
-        match (self.domain, command) {
-            (Domain::Decision, "show") => Query::Decision(DecisionQueryCommand::Show { selector }),
-            (Domain::Decision, _) => {
-                Query::Decision(DecisionQueryCommand::ShowCandidate { selector })
-            }
-            (Domain::Investigation, "show") => {
-                Query::Investigation(InvestigationQueryCommand::Show { selector })
-            }
-            _ => Query::Investigation(InvestigationQueryCommand::ShowCandidate { selector }),
+
+    fn check(&self) -> Query {
+        match self.domain {
+            Domain::Decision => Query::Decision(DecisionQueryCommand::Check),
+            Domain::Investigation => Query::Investigation(InvestigationQueryCommand::Check {
+                ids: self.values.get("id").cloned().unwrap_or_default(),
+            }),
         }
     }
 
-    fn trace(self) -> Result<Query, ArgumentError> {
+    fn trace(self, selector: String) -> Result<Query, ArgumentError> {
         let QueryBuilder {
             domain,
             values,
-            positional,
             direction,
             ..
         } = self;
@@ -143,7 +144,7 @@ impl QueryBuilder<'_> {
             _ => Some(number(values, "depth", 5, 0, 9_007_199_254_740_991)?),
         };
         let options = TraceOptions {
-            selector: positional[0].clone(),
+            selector,
             direction: direction.unwrap_or(RequestedDirection::Both),
             depth,
             max_records: number(values, "max-records", 50, 1, 9_007_199_254_740_991)?,
@@ -191,11 +192,10 @@ impl QueryBuilder<'_> {
         })
     }
 
-    fn search(self) -> Result<Query, ArgumentError> {
+    fn search(self, text: &str) -> Result<Query, ArgumentError> {
         let QueryBuilder {
             domain,
             values,
-            positional,
             tags,
             relation,
             status,
@@ -203,7 +203,7 @@ impl QueryBuilder<'_> {
             ..
         } = self;
         let get = |key: &str| values.get(key).and_then(|v| v.first()).cloned();
-        let options = search_options(domain, values, &positional[0], tags, relation)?;
+        let options = search_options(domain, values, text, tags, relation)?;
         Ok(match domain {
             Domain::Decision => Query::Decision(DecisionQueryCommand::Search {
                 options,

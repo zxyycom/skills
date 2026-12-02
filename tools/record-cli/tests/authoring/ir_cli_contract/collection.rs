@@ -37,20 +37,6 @@ fn investigation_cli_rejects_invalid_arguments_without_creating_collection() {
         assert_eq!(response["error"]["code"], expected, "{args:?}");
         assert!(!root.path().join("docs").exists(), "{args:?}");
     }
-    let root = tempfile::tempdir().unwrap();
-    let request = tempfile::NamedTempFile::new().unwrap();
-    fs::write(request.path(), "operations: [{action: new, name: one, title: A, title: B, question: Question, tags: [test]}]").unwrap();
-    let output = run(
-        root.path(),
-        &[
-            "batch",
-            "--request-file",
-            request.path().to_str().unwrap(),
-            "--apply",
-        ],
-    );
-    assert_eq!(output.status.code(), Some(2));
-    assert!(!root.path().join("docs").exists());
 }
 
 #[test]

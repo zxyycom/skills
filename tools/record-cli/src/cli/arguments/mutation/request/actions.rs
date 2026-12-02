@@ -106,9 +106,10 @@ fn decision_new(f: &mut Fields) -> Result<DecisionCommand, String> {
 
 fn investigation_new(f: &mut Fields) -> Result<InvestigationCommand, String> {
     let selector = f.identity("name")?;
-    let rule = "must be nonempty, single-line and trimmed";
-    let title = f.validated_text("title", domains::single_line, rule)?;
-    let question = f.validated_text("question", domains::single_line, rule)?;
+    let rule =
+        "must be nonempty, single-line and trimmed, without U+0000–U+001F control characters";
+    let title = f.validated_text("title", domains::investigation::valid_header_text, rule)?;
+    let question = f.validated_text("question", domains::investigation::valid_header_text, rule)?;
     let tags = f.unique_identifiers("tags")?;
     let relations = f.relations(investigation_kind)?;
     let formed_at: Option<String> = f.take("formed_at")?;

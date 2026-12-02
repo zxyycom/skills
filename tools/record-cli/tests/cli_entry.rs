@@ -105,12 +105,27 @@ fn missing_command_is_usage_error_and_explicit_help_needs_no_workspace() {
 fn decision_show_and_batch_help_expose_supported_contract() {
     let binary = env!("CARGO_BIN_EXE_decision-records");
     let top = Command::new(binary).arg("--help").output().unwrap();
+    assert!(top.status.success());
     let top = String::from_utf8(top.stdout).unwrap();
+    let commands: Vec<_> = top
+        .lines()
+        .find_map(|line| line.strip_prefix("Commands: "))
+        .expect("missing command summary")
+        .split(',')
+        .map(str::trim)
+        .collect();
     for command in ["show", "batch"] {
-        assert!(top.contains(command));
+        assert!(commands.contains(&command), "{top}");
     }
-    for command in ["evolve", "new", "show-candidate", "search", "list"] {
-        assert!(!top.contains(command));
+    for command in [
+        "evolve",
+        "new",
+        "show-candidate",
+        "candidates",
+        "search",
+        "list",
+    ] {
+        assert!(!commands.contains(&command), "{top}");
     }
     let show = Command::new(binary)
         .args(["help", "show"])
@@ -126,7 +141,6 @@ fn decision_show_and_batch_help_expose_supported_contract() {
         "--tag",
         "--related-to",
         "--direction",
-        "For lists and searches, supplying --direction requires --related-to SELECTOR.",
         "--relation-type",
         "--created-from",
         "--created-to",
@@ -138,6 +152,11 @@ fn decision_show_and_batch_help_expose_supported_contract() {
     ] {
         assert!(show.contains(term), "missing {term}: {show}");
     }
+    assert!(
+        show.lines()
+            .any(|line| line.contains("--direction") && line.contains("requires --related-to")),
+        "{show}"
+    );
     let batch = Command::new(binary)
         .args(["help", "batch"])
         .output()
@@ -218,14 +237,21 @@ fn mutation_help_matches_each_domain_and_parser() {
 #[test]
 fn decision_batch_evolve_requires_valid_successors() {
     let root = tempfile::tempdir().unwrap();
-    for body in [
-        "operations:\n  - action: evolve\n",
-        "operations:\n  - action: evolve\n    discard: candidate\n",
-        "operations:\n  - action: evolve\n    delete_recorded: true\n    successors: [{selector: one, alignment: aligned}]\n",
-        "operations:\n  - action: evolve\n    successors: [{selector: one, alignment: aligned}, {selector: one, alignment: unaligned}]\n",
+    let request = root.path().join("request.yaml");
+    for (body, reason) in [
+        ("", "successors"),
+        ("    discard: candidate\n", "successors"),
+        ("    successors: []\n", "nonempty"),
+        (
+            "    delete_recorded: true\n    successors: [{selector: one, alignment: aligned}]\n",
+            "delete_recorded requires discard",
+        ),
+        (
+            "    successors: [{selector: one, alignment: aligned}, {selector: one, alignment: unaligned}]\n",
+            "duplicate successor",
+        ),
     ] {
-        let request = root.path().join("request.yaml");
-        std::fs::write(&request, body).unwrap();
+        std::fs::write(&request, format!("operations:\n  - action: evolve\n{body}")).unwrap();
         let result = Command::new(env!("CARGO_BIN_EXE_decision-records"))
             .arg("batch")
             .arg("--request-file")
@@ -238,6 +264,14 @@ fn decision_batch_evolve_requires_valid_successors() {
             Some(2),
             "{}",
             String::from_utf8_lossy(&result.stdout)
+        );
+        let response: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(response["error"]["code"], "invalid-request", "{response}");
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(reason)),
+            "{body}: {response}"
         );
         assert!(!root.path().join("docs").exists());
     }
@@ -253,6 +287,8 @@ fn decision_query_rejects_invalid_tag_and_duplicate_relation_filters() {
             "show",
             "--query",
             "term",
+            "--related-to",
+            "a",
             "--direction",
             "both",
             "--direction",

@@ -41,7 +41,7 @@ pub(in crate::cli::mutation) fn decision(
         selector,
         action,
     };
-    decision_identity_reply(context.command, &context.root, op, preflight)
+    decision_identity_reply(&context.root, op, preflight)
 }
 
 pub(in crate::cli::mutation) fn investigation(
@@ -85,5 +85,5 @@ pub(in crate::cli::mutation) fn investigation(
         selector,
         action,
     };
-    investigation_identity_reply(context.command, &context.root, op, preflight)
+    investigation_identity_reply(&context.root, op, preflight)
 }

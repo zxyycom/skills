@@ -29,12 +29,15 @@ fn identity_failure_reports_prepared_plan_separately_from_actual_writes() {
         .args(["--apply", "--root", root.path().to_str().unwrap(), "--json"])
         .output()
         .unwrap();
-    let unprepared_json: serde_json::Value = serde_json::from_slice(&unprepared.stdout).unwrap();
     assert_eq!(unprepared.status.code(), Some(1));
+    let unprepared: serde_json::Value = serde_json::from_slice(&unprepared.stdout).unwrap();
+    assert_eq!(unprepared["result"]["status"], "stopped", "{unprepared}");
+    let item = &unprepared["result"]["operations"][0];
+    assert_eq!(item["action"], "rename", "{unprepared}");
+    assert_eq!(item["status"], "failed", "{unprepared}");
     assert!(
-        unprepared_json["result"]["operations"][0]["result"]
-            .get("plannedIdentity")
-            .is_none()
+        item["result"].get("plannedIdentity").is_none(),
+        "{unprepared}"
     );
     std::fs::write(
         &request,
@@ -73,44 +76,25 @@ fn identity_failure_reports_prepared_plan_separately_from_actual_writes() {
     );
     let response: serde_json::Value = serde_json::from_slice(&failed.stdout).unwrap();
     assert_eq!(response["ok"], false);
+    assert_eq!(response["result"]["status"], "stopped", "{response}");
+    let item = &response["result"]["operations"][0];
+    assert_eq!(item["action"], "rename", "{response}");
+    assert_eq!(item["status"], "failed", "{response}");
+    let result = &item["result"];
+    let plan = &result["plannedIdentity"];
+    assert_eq!(plan["oldName"], "sample");
+    assert_eq!(plan["newName"], "renamed");
+    assert_eq!(plan["affectedEstablishedRelationCount"], 0);
     assert_eq!(
-        response["result"]["operations"][0]["result"]["plannedIdentity"]["oldName"],
-        "sample"
-    );
-    assert_eq!(
-        response["result"]["operations"][0]["result"]["plannedIdentity"]["newName"],
-        "renamed"
-    );
-    assert_eq!(
-        response["result"]["operations"][0]["result"]["plannedIdentity"]["affectedEstablishedRelationCount"],
-        0
-    );
-    assert_eq!(
-        response["result"]["operations"][0]["result"]["plannedIdentity"]["oldId"]
-            .as_str()
-            .unwrap()
-            .rsplit('-')
-            .next(),
+        plan["oldId"].as_str().unwrap().rsplit('-').next(),
         Some("sample")
     );
     assert_eq!(
-        response["result"]["operations"][0]["result"]["plannedIdentity"]["newId"]
-            .as_str()
-            .unwrap()
-            .rsplit('-')
-            .next(),
+        plan["newId"].as_str().unwrap().rsplit('-').next(),
         Some("renamed")
     );
-    assert!(
-        response["result"]["operations"][0]["result"]
-            .get("oldId")
-            .is_none()
-    );
-    assert!(
-        response["result"]["operations"][0]["result"]
-            .get("verification")
-            .is_none()
-    );
+    assert!(result.get("oldId").is_none(), "{response}");
+    assert!(result.get("verification").is_none(), "{response}");
 }
 
 #[test]

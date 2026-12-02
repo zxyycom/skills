@@ -13,6 +13,10 @@ fn query_accepts_inline_values_but_not_values_for_flags() {
     )
     .unwrap();
     assert_eq!(parsed.root, "/tmp");
+    let Query::Decision(DecisionQueryCommand::List { options, .. }) = parsed.command else {
+        panic!("show without selector or query must parse as a list");
+    };
+    assert_eq!(options.limit, 3);
     assert!(parse_query(Domain::Decision, &args(&["show", "--json=true"])).is_err());
 }
 #[test]

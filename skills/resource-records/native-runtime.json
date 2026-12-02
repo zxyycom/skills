@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "role": "resource-records",
-  "runtimeVersion": "0.2.21",
-  "sourceHash": "96d752250e9b24d42c3a2ad4268950c5975cd6f07937300d1234afaa545b784f",
+  "runtimeVersion": "0.2.22",
+  "sourceHash": "2361c4c61ce75753b16b746020a5d0a98ae05eed40bb5ff8a06f42395f2cf787",
   "targets": [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc"

@@ -74,9 +74,11 @@ fn investigation_cli_new_rejects_missing_relation_target_without_writes() {
         "unbound",
         Some(serde_json::json!([{ "type":"补充", "target":"missing", "summary":"summary" }])),
     );
-    assert!(!rejected.status.success());
-    let result: serde_json::Value = serde_json::from_slice(&rejected.stdout).unwrap();
-    assert_eq!(result["ok"], false);
+    let response: serde_json::Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(rejected.status.code(), Some(1), "{response}");
+    let row = &response["result"]["operations"][0];
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["error"]["code"], "relation-target");
     assert!(
         !root
             .join("docs/investigations/_candidate.261106-unbound")
@@ -118,26 +120,19 @@ fn investigation_cli_edge_summaries_trim_before_validation() {
             assert!(!text.contains("summary:"));
         }
     }
-    for (name, target, summary) in [
-        ("missing", "absent", "reason"),
-        ("multiline", "261106-target", "one\ntwo"),
-    ] {
-        let result = new(
-            root,
-            name,
-            Some(serde_json::json!([{ "type":"补充", "target":target, "summary":summary }])),
-        );
-        assert!(
-            !result.status.success(),
-            "{name}: {}",
-            String::from_utf8_lossy(&result.stdout)
-        );
-        assert!(
-            !root
-                .join(format!("docs/investigations/_candidate.261106-{name}"))
-                .exists()
-        );
-    }
+    let result = new(
+        root,
+        "multiline",
+        Some(
+            serde_json::json!([{ "type":"补充", "target":"261106-target", "summary":"one\ntwo" }]),
+        ),
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        !root
+            .join("docs/investigations/_candidate.261106-multiline")
+            .exists()
+    );
 }
 
 #[test]

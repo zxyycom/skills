@@ -251,9 +251,10 @@ fn git_recorded_candidate_requires_explicit_confirmation() {
             .output()
             .unwrap()
     };
+    let original = std::fs::read(c.join("_candidate.old")).unwrap();
     let discard = invoke("operations: [{action: discard, selector: 261106-old}]");
-    assert!(!discard.status.success());
     let failure: serde_json::Value = serde_json::from_slice(&discard.stdout).unwrap();
+    assert_eq!(discard.status.code(), Some(1), "{failure}");
     assert_eq!(
         failure["result"]["operations"][0]["result"]["requiresRecordedDeletionConfirmation"],
         true
@@ -262,8 +263,7 @@ fn git_recorded_candidate_requires_explicit_confirmation() {
         failure["result"]["operations"][0]["result"]["committed"],
         false
     );
-    assert!(c.join("_candidate.old").exists());
-    let original = std::fs::read(c.join("_candidate.old")).unwrap();
+    assert_eq!(std::fs::read(c.join("_candidate.old")).unwrap(), original);
     let rename = "operations:\n  - action: rename\n    selector: 261106-old\n    to: new\n";
     for confirmation in ["", "    rename_recorded_report: true\n"] {
         let out = invoke(&format!("{rename}{confirmation}"));

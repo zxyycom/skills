@@ -176,34 +176,28 @@ fn show_candidate_and_formal_with_same_name_use_separate_namespaces() {
     source(temp.path(), "docs/investigations", "a");
     let dir = temp.path().join("docs/investigations");
     fs::write(dir.join("_candidate.260102-a"), "---\ntitle: \"Candidate title\"\nid: \"260102-a\"\nformedAt: \"2026-01-02T00:00:00Z\"\nquestion: \"Question\"\ntags:\n  - \"test\"\nrelations: []\n---\n\n## 形成时背景\n背景\n\n## 调查目的\n目的\n\n## 调查范围与依据\n范围\n\n## 调查结果与边界\n结果\n").unwrap();
-    for (args, expected) in [
-        (vec!["show", "a", "--json"], "needle in body"),
-        (
-            vec!["show", "--candidate", "a", "--json"],
-            "Candidate title",
-        ),
+    for (args, expected_id) in [
+        (vec!["show", "a"], "260101-a"),
+        (vec!["show", "--candidate", "a"], "260102-a"),
     ] {
-        let result = invoke(temp.path(), &args);
-        let value = successful(&result);
+        let mut json_args = args.clone();
+        json_args.push("--json");
+        let value = successful(&invoke(temp.path(), &json_args));
         assert_eq!(value["command"], "show");
-        assert!(
+        let result = &value["result"];
+        let record = if args.contains(&"--candidate") {
+            &result["candidate"]
+        } else {
             result
-                .stdout
-                .windows(expected.len())
-                .any(|w| w == expected.as_bytes()),
-            "{value}"
-        );
-    }
-    for (args, expected) in [
-        (vec!["show", "a"], "needle in body"),
-        (vec!["show", "--candidate", "a"], "Candidate title"),
-    ] {
-        let result = invoke(temp.path(), &args);
+        };
+        assert_eq!(record["id"], expected_id, "{value}");
+
+        let ordinary = invoke(temp.path(), &args);
         assert!(
-            result.status.success(),
+            ordinary.status.success(),
             "{}",
-            String::from_utf8_lossy(&result.stderr)
+            String::from_utf8_lossy(&ordinary.stderr)
         );
-        assert!(String::from_utf8_lossy(&result.stdout).contains(expected));
+        assert_eq!(parse(&ordinary), *result, "{args:?}");
     }
 }

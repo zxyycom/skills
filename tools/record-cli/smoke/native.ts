@@ -81,6 +81,19 @@ function cli(name: string, args: string[], expected = 0) {
   assertObject(value.result, `Invalid result from ${name}: ${out}`);
   return value.result;
 }
+function appliedOperationResult(
+  batch: Record<string, unknown>,
+  action: string
+) {
+  assert.equal(batch.status, "applied");
+  assert.ok(Array.isArray(batch.operations));
+  assert.equal(batch.operations.length, 1);
+  const operation: unknown = batch.operations[0];
+  assertObject(operation, `Invalid ${action} operation`);
+  assert.equal(operation.action, action);
+  assertObject(operation.result, `Invalid ${action} result`);
+  return operation.result;
+}
 const git = (...args: string[]) => run("git", args);
 try {
   for (const name of [
@@ -97,6 +110,8 @@ try {
         : /Usage:/
     );
   }
+  // These maintained examples are release inputs, not generated from the parser.
+  // Check every request against the same binaries that will process it for users.
   for (const name of ["decision-records", "investigation-report"]) {
     const examples = path.resolve(
       directory,
@@ -110,10 +125,9 @@ try {
     assert.ok(requests.length > 0, `No shipped request examples for ${name}`);
     for (const { name: requestName } of requests) {
       const request = path.join(examples, requestName);
-      const before = fs.readdirSync(root);
       const result = cli(name, ["batch", "--request-file", request]);
       assert.equal(result.status, "static-passed", request);
-      assert.deepEqual(fs.readdirSync(root), before, request);
+      assert.deepEqual(fs.readdirSync(root), [], request);
     }
   }
   // Exercise the shipped batch entry without a library or write authorization.
@@ -152,10 +166,7 @@ try {
     request,
     "--apply"
   ]);
-  assert.equal(decisionBatch.status, "applied");
-  assert.ok(Array.isArray(decisionBatch.operations));
-  const created = decisionBatch.operations[0].result;
-  assertObject(created, "Invalid decision creation result");
+  const created = appliedOperationResult(decisionBatch, "new");
   assert.ok("created" in created && "sourcePath" in created);
   assert.equal(created.created, true);
   assert.ok(typeof created.sourcePath === "string");
@@ -196,10 +207,7 @@ try {
     request,
     "--apply"
   ]);
-  assert.equal(reportBatch.status, "applied");
-  assert.ok(Array.isArray(reportBatch.operations));
-  const report = reportBatch.operations[0].result;
-  assertObject(report, "Invalid investigation creation result");
+  const report = appliedOperationResult(reportBatch, "new");
   assert.ok("id" in report);
   assert.equal(report.id, "261106-old");
   const resources = path.join(root, "docs/investigations/_resources");
@@ -222,10 +230,7 @@ try {
     request,
     "--apply"
   ]);
-  assert.equal(renameBatch.status, "applied");
-  assert.ok(Array.isArray(renameBatch.operations));
-  const renamed = renameBatch.operations[0].result;
-  assertObject(renamed, "Invalid investigation rename result");
+  const renamed = appliedOperationResult(renameBatch, "rename");
   assert.ok("committed" in renamed && "resourceOwnerMoved" in renamed);
   assert.equal(renamed.committed, true);
   assert.equal(renamed.resourceOwnerMoved, true);

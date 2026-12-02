@@ -87,6 +87,9 @@ fn selected_failure_body(
 fn show_selection_diagnostics(diagnostics: &[crate::protocol::Diagnostic]) {
     for item in diagnostics {
         eprintln!("{}: {}", item.code, item.message);
+        if let Some(path) = &item.path {
+            eprintln!("  path: {path}");
+        }
         if let Some(target) = &item.target {
             eprintln!("  target: {target}");
         }
@@ -280,11 +283,10 @@ pub(super) fn dispatch_mutation(
     if let MutationCommand::Batch {
         domain,
         request_file,
-        apply,
-        preflight,
+        mode,
     } = &invocation.command
     {
-        return batch::dispatch(*domain, request_file, *apply, *preflight, &invocation);
+        return batch::dispatch(*domain, request_file, *mode, &invocation);
     }
     let (context, policy) = match write_context(command, &invocation) {
         Ok(bound) => bound,

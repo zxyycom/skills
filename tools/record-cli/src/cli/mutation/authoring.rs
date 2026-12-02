@@ -3,38 +3,44 @@ use super::*;
 use crate::mutations::contract::{
     DecisionRelationKind, InvestigationRelationKind, RelationGroup, SourceReview,
 };
-use crate::transaction::{TransactionOperation, TxError};
+use crate::{
+    protocol::CommandError,
+    transaction::{TransactionOperation, TransactionOutcome, TxError},
+};
 use serde_json::{Value, json};
 
 pub(in crate::cli) enum Reply {
     Done(Value, Vec<String>),
-    Failed(Value),
+    Failed(CommandError, Option<Value>),
 }
 
 impl Reply {
-    pub(in crate::cli) fn error(command: &str, error: TxError) -> Self {
-        Self::error_with_facts(command, error, None)
+    pub(in crate::cli) fn error(error: TxError) -> Self {
+        Self::Failed(transaction_error(error), None)
     }
 
-    fn error_with_facts(command: &str, error: TxError, facts: Option<Value>) -> Self {
-        let error = transaction_error(error);
-        let mut failure = json!({"version":2,"command":command,"ok":false,"error":error,"diagnostics":error.diagnostics});
-        if let Some(facts) = facts {
-            failure["result"] = facts;
-        }
-        Self::Failed(failure)
+    pub(in crate::cli) fn transaction_failure<T>(
+        result: &TransactionOutcome<T>,
+        facts: Value,
+    ) -> Self {
+        Self::Failed(transaction_failure_error(result), Some(facts))
     }
 
     pub(super) fn emit(self, command: &str, json: bool) -> i32 {
         match self {
             Self::Done(body, warnings) => emit_success(command, json, false, &body, &warnings),
-            Self::Failed(envelope) => {
-                if json {
-                    println!("{envelope}");
-                } else {
-                    eprintln!("{envelope}");
+            Self::Failed(error, facts) => {
+                if !json {
+                    show_selection_diagnostics(&error.diagnostics);
+                    if let Some(recovery) = &error.recovery {
+                        eprintln!("  recovery: {recovery}");
+                    }
                 }
-                1
+                let error = match facts {
+                    Some(facts) => error.with_partial(&facts).expect("JSON values serialize"),
+                    None => error,
+                };
+                print_error(command, json, error, 1)
             }
         }
     }
@@ -53,7 +59,7 @@ pub(super) fn transaction<T>(
                 body["changed"] = false.into();
                 Reply::Done(body, warnings)
             }
-            Err(error) => Reply::error(context.command, error),
+            Err(error) => Reply::error(error),
         };
     }
     let mut result = crate::transaction::run_transaction(&context.root, operation);
@@ -66,7 +72,7 @@ pub(super) fn transaction<T>(
     if ok {
         Reply::Done(body, warnings)
     } else {
-        Reply::Failed(transaction_failure_envelope(context.command, &result, body))
+        Reply::transaction_failure(&result, body)
     }
 }
 

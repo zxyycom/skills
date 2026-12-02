@@ -51,9 +51,9 @@ pub(super) fn author(
         intent @ (InvestigationCommand::Rename { .. } | InvestigationCommand::Discard { .. }) => {
             authoring::investigation_identity(context, intent)
         }
-        _ => Reply::error(
-            context.command,
-            crate::transaction::TxError::new("not-implemented", "unsupported authoring operation"),
-        ),
+        _ => Reply::error(crate::transaction::TxError::new(
+            "not-implemented",
+            "unsupported authoring operation",
+        )),
     }
 }

@@ -10,5 +10,5 @@ Contract:
 - 顶层帮助公开统一读写入口而非已被合并的旧命令；batch 帮助示出三种执行方式的入口。
 
 Proves:
-- 真实原生 CLI 的顶层帮助包含 show、batch，不列出 evolve、new、show-candidate、search 或 list。
+- 真实原生 CLI 的顶层命令表包含 show、batch，不列出 evolve、new、show-candidate、candidates、search 或 list。
 - help batch 展示 operations 根和 --apply、--preflight；此节点不证明具体动作的完整字段。

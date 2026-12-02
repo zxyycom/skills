@@ -1,5 +1,5 @@
 //! Validation of the persisted decision projection before graph construction.
-use super::super::{name_from_id, path_name, sorted, valid_timestamp};
+use super::super::{name_from_id, path_name, sorted, valid_relation_summary_text, valid_timestamp};
 use super::{DecisionState, JsTrim, is_kebab};
 use std::collections::HashSet;
 
@@ -60,9 +60,9 @@ fn valid_relations(state: &DecisionState) -> bool {
             "修订" | "替代" | "判定无效" | "归并" | "拆分" | "重划"
         ) && is_kebab(&relation.target)
             && targets.insert(&relation.target)
-            && relation.summary.as_ref().is_none_or(|summary| {
-                let summary = summary.js_trim();
-                summary.chars().count() <= 40 && !summary.contains(['\r', '\n'])
-            })
+            && relation
+                .summary
+                .as_ref()
+                .is_none_or(|summary| valid_relation_summary_text(summary.js_trim()))
     })
 }

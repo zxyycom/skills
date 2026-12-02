@@ -41,15 +41,12 @@ pub(super) fn author(context: &MutationContext<'_>, intent: DecisionCommand) -> 
             selectors,
             keep_unrecorded_history,
         } => lifecycle_reply(
-            context.command,
             archive(context, selectors, keep_unrecorded_history),
             |prepared| lifecycle_details(prepared.lifecycle),
         ),
-        DecisionCommand::MarkAligned { selector } => lifecycle_reply(
-            context.command,
-            mark_aligned(context, selector),
-            lifecycle_details,
-        ),
+        DecisionCommand::MarkAligned { selector } => {
+            lifecycle_reply(mark_aligned(context, selector), lifecycle_details)
+        }
         _ => unreachable!("only lifecycle actions are routed here"),
     }
 }
@@ -109,7 +106,6 @@ fn lifecycle_scope(errors: &[Diagnostic]) -> Option<&'static str> {
 }
 
 fn lifecycle_reply<T>(
-    command: &str,
     mut result: TransactionOutcome<T>,
     project: impl FnOnce(T) -> serde_json::Value,
 ) -> Reply {
@@ -120,7 +116,7 @@ fn lifecycle_reply<T>(
     if let Some(scope) = lifecycle_scope(&result.errors) {
         body["scope"] = scope.into();
     }
-    Reply::Failed(transaction_failure_envelope(command, &result, body))
+    Reply::transaction_failure(&result, body)
 }
 
 fn output_lifecycle_transaction<T>(

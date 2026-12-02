@@ -23,12 +23,18 @@ pub enum MutationCommand {
     Batch {
         domain: Domain,
         request_file: String,
-        apply: bool,
-        preflight: bool,
+        mode: BatchMode,
     },
     Decision(DecisionCommand),
     Investigation(InvestigationCommand),
 }
+#[derive(Clone, Copy, Debug)]
+pub enum BatchMode {
+    Static,
+    Preflight,
+    Apply,
+}
+
 #[derive(Debug)]
 pub struct MutationInvocation {
     pub config: Option<String>,
@@ -227,16 +233,18 @@ fn parse_action(
 ) -> Result<MutationCommand, ArgumentError> {
     if command == "batch" {
         args.positionals(0, 0)?;
-        let apply = args.has("apply");
-        let preflight = args.has("preflight");
-        if apply && preflight {
-            return Err(ArgumentError("--apply conflicts with --preflight".into()));
-        }
+        let mode = match (args.has("apply"), args.has("preflight")) {
+            (true, true) => {
+                return Err(ArgumentError("--apply conflicts with --preflight".into()));
+            }
+            (true, false) => BatchMode::Apply,
+            (false, true) => BatchMode::Preflight,
+            (false, false) => BatchMode::Static,
+        };
         return Ok(MutationCommand::Batch {
             domain,
             request_file: args.required("request-file")?,
-            apply,
-            preflight,
+            mode,
         });
     }
     match domain {

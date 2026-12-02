@@ -55,7 +55,6 @@ fn decision_content_modes_published_scope_and_current_identity() {
         ("alpha beta", vec!["--match", "phrase"], 1),
         ("alpha missing", vec!["--match", "all"], 0),
         ("alpha gamma", vec!["--match", "phrase"], 0),
-        ("unindexedonly", vec![], 0),
     ] {
         let value = result(&search(root.path(), query, &extra));
         assert_eq!(
@@ -75,6 +74,7 @@ fn decision_content_modes_published_scope_and_current_identity() {
         }
     }
     let empty = result(&search(root.path(), "unindexedonly", &[]));
+    assert!(empty["records"].as_array().unwrap().is_empty());
     assert_eq!(
         empty["searchInfo"]["counts"],
         json!({"matched":{"value":0,"precision":"exact"},"returned":0})

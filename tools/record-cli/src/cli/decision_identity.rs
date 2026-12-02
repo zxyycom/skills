@@ -23,20 +23,18 @@ fn project_decision_identity(
 }
 
 pub(super) fn decision_identity_reply(
-    command: &str,
     root: &crate::source::Root,
     operation: crate::mutations::identity::decision::DecisionIdentityOperation,
     preflight: bool,
 ) -> Reply {
     if preflight {
-        decision_identity_preflight(command, root, operation)
+        decision_identity_preflight(root, operation)
     } else {
-        decision_identity_commit(command, root, operation)
+        decision_identity_commit(root, operation)
     }
 }
 
 fn decision_identity_preflight(
-    command: &str,
     root: &crate::source::Root,
     mut operation: crate::mutations::identity::decision::DecisionIdentityOperation,
 ) -> Reply {
@@ -63,12 +61,11 @@ fn decision_identity_preflight(
             body["plannedIndexChange"] = index_change.into();
             Reply::Done(body, vec![])
         }
-        Err(error) => Reply::error(command, error),
+        Err(error) => Reply::error(error),
     }
 }
 
 fn decision_identity_commit(
-    command: &str,
     root: &crate::source::Root,
     mut operation: crate::mutations::identity::decision::DecisionIdentityOperation,
 ) -> Reply {
@@ -88,6 +85,6 @@ fn decision_identity_commit(
         if let Some(plan) = result.planned_value.take() {
             body["plannedIdentity"] = project_decision_identity(plan, false);
         }
-        Reply::Failed(transaction_failure_envelope(command, &result, body))
+        Reply::transaction_failure(&result, body)
     }
 }

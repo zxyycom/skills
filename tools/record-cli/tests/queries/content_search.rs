@@ -311,7 +311,8 @@ fn investigation_trace_cli_selector_failure_identifies_selector_and_recovery() {
             .unwrap()
             .contains("missing")
     );
-    assert!(value["error"]["recovery"].is_string());
+    let recovery = value["error"]["recovery"].as_str().unwrap();
+    assert!(recovery.contains("`show`"), "{recovery}");
 }
 
 #[test]

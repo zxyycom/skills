@@ -30,7 +30,7 @@ fn help_arguments(domain: Domain, command: &str) -> &'static str {
         ("batch", "--request-file PATH [--preflight | --apply]"),
         (
             "show",
-            "[SELECTOR | --query TEXT | --candidate [SELECTOR]] [mode options]",
+            "[[--candidate] [SELECTOR] | --query TEXT] [mode options]",
         ),
         ("publish", "SELECTOR... [--preflight]"),
         ("archive", "SELECTOR... [--keep-unrecorded-history]"),
@@ -69,8 +69,9 @@ pub(super) fn print_help(domain: Domain, topic: Option<&str>) {
             help_arguments(domain, command)
         );
         if domain == Domain::Investigation {
+            println!("Source: [--key KEY] conflicts with --root and --investigations-dir.");
             println!(
-                "Source: [--key KEY] conflicts with --root and --investigations-dir; [--config PATH] selects configuration and resource settings."
+                "Configuration: [--config PATH], otherwise project .investigation-report.json then .local/.investigation-report.local.json. Resource advisories are non-blocking."
             );
         }
         match command {
@@ -92,20 +93,38 @@ pub(super) fn print_help(domain: Domain, topic: Option<&str>) {
 }
 
 fn print_show_help(domain: Domain, executable: &str) {
-    println!(
-        "\nModes:\n  show [filters]                 Published index list.\n  show --query TEXT [filters]    Search published current text; --in metadata uses index snapshots.\n  show SELECTOR                  Published record body by full ID or unique name.\n  show --candidate               Candidate list and readiness.\n  show --candidate SELECTOR      Selected candidate and readiness; formal names do not participate.\n\nList filters: --tag TAG (repeatable), --related-to SELECTOR, --direction both|predecessors|successors, --relation-type TYPE, --limit N, --offset N, --detail.\nFor lists and searches, supplying --direction requires --related-to SELECTOR."
-    );
-    if domain == Domain::Decision {
-        println!(
-            "Decision list filters: --status active|archived|all (defaults to active), --alignment aligned|unaligned|all, --created-from TIMESTAMP, --created-to TIMESTAMP, --full-time. Search supports --status and --alignment; content search does not accept --limit."
-        );
-    } else {
-        println!(
-            "Investigation list and search filters: --formed-from TIMESTAMP, --formed-to TIMESTAMP. Key selections return each source independently, including partial failures."
-        );
+    println!(concat!(
+        "\nModes:\n",
+        "  show [filters]                 Published index list.\n",
+        "  show --query TEXT [filters]    Search published records; content reads current text, metadata uses index snapshots.\n",
+        "  show SELECTOR                  Published record body by full ID or unique name.\n",
+        "  show --candidate               Candidate list and readiness.\n",
+        "  show --candidate SELECTOR      Selected candidate and readiness; formal names do not participate.\n\n",
+        "List filters: --tag TAG (repeatable), --related-to SELECTOR, --direction both|predecessors|successors, ",
+        "--relation-type TYPE, --limit N, --offset N, --detail.\n",
+        "For lists and searches, supplying --direction requires --related-to SELECTOR."
+    ));
+    match domain {
+        Domain::Decision => println!(concat!(
+            "Decision list filters: --status active|archived|all (defaults to active), ",
+            "--alignment aligned|unaligned|all, --created-from TIMESTAMP, --created-to TIMESTAMP, --full-time.\n",
+            "Decision searches support --status and --alignment; content search does not accept --limit."
+        )),
+        Domain::Investigation => println!(concat!(
+            "Investigation list and search filters: --formed-from TIMESTAMP, --formed-to TIMESTAMP. ",
+            "Key selections return each source independently, including partial failures."
+        )),
     }
+    println!(concat!(
+        "Search options: --in content|metadata, --match all|any|phrase, --tag, --related-to, ",
+        "--direction, --relation-type, --limit (where supported). Search has no offset.\n",
+        "Inspect searchInfo counts, coverage (scanComplete, resultsComplete, previewsComplete) and warnings ",
+        "before concluding no match. Published scope may not reflect all current files; ",
+        "content searches read current text without proving index freshness.\n",
+        "Details and candidates do not accept filters or pagination."
+    ));
     println!(
-        "Search options: --in content|metadata, --match all|any|phrase, --tag, --related-to, --direction, --relation-type, --limit (where supported). Search has no offset; inspect searchInfo counts and coverage (scanComplete, resultsComplete, previewsComplete) and warnings before concluding no match. Published scope may not reflect all current files; content searches read current text without proving index freshness. Details and candidates do not accept filters or pagination.\n\nExamples:\n  {executable} show --tag evidence --limit 10\n  {executable} show --query cache --in metadata --json\n  {executable} show --candidate example"
+        "\nExamples:\n  {executable} show --tag evidence --limit 10\n  {executable} show --query cache --in metadata --json\n  {executable} show --candidate example"
     );
 }
 
@@ -115,6 +134,6 @@ fn print_batch_help(domain: Domain) {
         Domain::Investigation => "      selectors: [example]",
     };
     println!(
-        "\nMinimal YAML request:\n  operations:\n    - action: publish\n{fields}\n\nDefault validates the complete request without writing or reading target records; --preflight previews one supported action without writing; --apply executes in order and stops on failure without rollback. Apply and preflight are mutually exclusive. See the domain batch request reference and examples."
+        "\nMinimal YAML request:\n  operations:\n    - action: publish\n{fields}\n\nDefault checks the target binding and complete request without writing or reading target records; --preflight previews one supported action without writing; --apply executes in order and stops on failure without rollback. Apply and preflight are mutually exclusive. See the domain batch request reference and examples."
     );
 }
