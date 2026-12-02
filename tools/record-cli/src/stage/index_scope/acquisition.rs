@@ -1,6 +1,7 @@
 //! Capture stage index observations and derive the selected projection.
 use super::pending::{PendingIndex, capture_pending_index};
 use super::*;
+use crate::source::ExpectedFile;
 
 #[derive(Clone, Copy)]
 pub(in crate::stage) struct Acquisition<'a, F> {
@@ -8,10 +9,10 @@ pub(in crate::stage) struct Acquisition<'a, F> {
     pub name: F,
     pub scope: StageScope,
     pub extra_ids: &'a [String],
+    pub pending: Option<&'a ContentSnapshot>,
 }
 
 struct ObservedIndexes<S> {
-    workspace: ExpectedFile,
     worktree: ValidatedIndex<S>,
     pending: ContentSnapshot,
     pending_index: Option<ValidatedIndex<S>>,
@@ -22,17 +23,18 @@ pub(in crate::stage) fn acquire<D, F>(
     domain: &D,
     baseline: Option<&ValidatedIndex<D::State>>,
     request: Acquisition<'_, F>,
-) -> Result<Phase, IndexStageError>
+) -> Result<Phase<D::State>, IndexStageError>
 where
     D: DomainDefinition,
     D::State: Clone,
     F: Fn(&D::State) -> &str + Copy,
 {
-    let observed = capture_indexes(root, index_path, domain, request.scope)?;
+    let observed = capture_indexes(root, index_path, domain, request.scope, request.pending)?;
     let (selected, target) = selected_projection(index_path, domain, baseline, &observed, request)?;
     Ok(Phase {
-        workspace: observed.workspace,
+        workspace: observed.worktree,
         pending: observed.pending,
+        pending_index: observed.pending_index,
         selected,
         target,
     })
@@ -44,14 +46,14 @@ fn capture_indexes<D: DomainDefinition>(
     index_path: &RelativePath,
     domain: &D,
     scope: StageScope,
+    pending_input: Option<&ContentSnapshot>,
 ) -> Result<ObservedIndexes<D::State>, IndexStageError> {
-    let (workspace, worktree) = capture_workspace_index(root, index_path, domain)?;
+    let worktree = capture_workspace_index(root, index_path, domain)?;
     let PendingIndex {
         pending,
         pending_index,
-    } = capture_pending_index(root, index_path, domain, scope)?;
+    } = capture_pending_index(root, index_path, domain, scope, pending_input)?;
     Ok(ObservedIndexes {
-        workspace,
         worktree,
         pending,
         pending_index,
@@ -76,11 +78,12 @@ where
         name,
         scope,
         extra_ids,
+        pending: _,
     } = request;
     let selected = selection::Selection {
         namespace: domain.namespace(),
         index_path,
-        pending: &observed.pending,
+        pending: observed.pending.membership(),
         indexes: [
             baseline,
             Some(&observed.worktree),
@@ -108,12 +111,11 @@ where
 }
 
 /// Capture and validate the workspace index before resolving stage selectors.
-type WorkspaceIndex<S> = (ExpectedFile, ValidatedIndex<S>);
 fn capture_workspace_index<D: DomainDefinition>(
     root: &Root,
     index_path: &RelativePath,
     domain: &D,
-) -> Result<WorkspaceIndex<D::State>, IndexStageError> {
+) -> Result<ValidatedIndex<D::State>, IndexStageError> {
     let workspace = source::capture(root, index_path).map_err(IndexStageError::Source)?;
     let bytes = match &workspace {
         ExpectedFile::Present(snapshot) => &snapshot.bytes,
@@ -121,6 +123,5 @@ fn capture_workspace_index<D: DomainDefinition>(
             return Err(IndexStageError::Selection("workspace index missing".into()));
         }
     };
-    let worktree = checked_index(bytes, domain)?;
-    Ok((workspace, worktree))
+    checked_index(bytes, domain)
 }

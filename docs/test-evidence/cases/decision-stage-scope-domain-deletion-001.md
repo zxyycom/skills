@@ -1,7 +1,8 @@
 ### Case DECISION-STAGE-SCOPE-DOMAIN-DELETION-001: stage --scope domain writes a deletion for a baseline-only ID without touching the pending index
 
 Tests:
-- `test:4691cf2c8637483cd21549abc275c580c5a0f96381278da706750cc86e8d57d1`
+- `test:17dd4e193073402bf5e8d28074561d602b15ae81e1aee4d613955168b634e777`
+- `test:f1e9299388a0ae499f798e9db5d77747a72424fa463ca02dd181c10d11633e0b`
 
 Tags:
 - `decision-records`

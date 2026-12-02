@@ -1,7 +1,7 @@
 ### Case IR-INDEX-PAYLOAD-SCOPE-001: 来源 stage 不读取未选 pending 资源 blob
 
 Tests:
-- `test:ea0eabe85fd39b11c9b53b83ceec8027faf220675694bdaceee5ea66749e892d`
+- `test:953d83051da93886e52a2e3cc5c53290c14b0cc009015b9713328aacd3aa5cff`
 
 Tags:
 - `investigation-report`
@@ -10,4 +10,4 @@ Contract:
 - all 与 domain scope 不因未选 pending 资源 blob 不可读而阻断所选刷新，也不替换该未选条目。
 
 Proves:
-- 真实 Git fixture 移除未选资源的对象文件后，两种 scope 均成功暂存所选报告与资源，未选资源的 pending OID 保持。
+- 真实 domain stage 暂存所选报告及 owner 资源，未选资源的对象文件已缺失却不阻断操作，其 pending OID 不变。

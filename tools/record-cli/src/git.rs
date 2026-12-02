@@ -1,6 +1,7 @@
 //! Git identity, selected-content reads and conditional pending publication.
 use std::path::PathBuf;
 mod batch;
+mod blob;
 mod command;
 mod revision;
 mod selected;
@@ -8,9 +9,12 @@ mod workspace;
 use batch::read_blobs;
 #[cfg(test)]
 use batch::{parse_batch, read_blobs_with_budget};
+use blob::read_blob;
 use command::command;
 pub use revision::{list_revision_files, read_revision_file, read_revision_files};
+pub(crate) use selected::read_selected_from;
 pub use selected::{ContentSnapshot, read_selected};
+pub(crate) use workspace::list_worktree_files;
 pub use workspace::{discover_worktree, list_repository_workspace_files, list_workspace_files};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingEntry {
@@ -145,16 +149,6 @@ fn valid_oid(oid: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
-/// Read a Git object payload and bind it to its advertised object ID.
-fn read_blob(root: &std::path::Path, oid: &str) -> Result<Vec<u8>, GitError> {
-    let bytes = command(root, &["cat-file", "blob", oid], None)?;
-    let actual = command(root, &["hash-object", "--stdin"], Some(&bytes))?;
-    if actual != format!("{oid}\n").as_bytes() {
-        return Err(GitError::InvalidOutput("blob identity mismatch"));
-    }
-    Ok(bytes)
-}
-
 /// Query a merged pathspec batch without narrowing the prior per-pattern budget.
 fn command_patterns(
     root: &std::path::Path,
@@ -251,12 +245,22 @@ pub enum HeadState {
 }
 pub fn probe_head(root: &std::path::Path) -> Result<HeadState, GitError> {
     let discovered = discover_worktree(root)?;
-    match head(&discovered) {
+    probe_discovered_head(&discovered)
+}
+
+/// Probe HEAD for callers that require the supplied path itself to be the worktree root.
+pub(crate) fn probe_head_at_worktree_root(root: &std::path::Path) -> Result<HeadState, GitError> {
+    verify_worktree_root(root)?;
+    probe_discovered_head(root)
+}
+
+fn probe_discovered_head(root: &std::path::Path) -> Result<HeadState, GitError> {
+    match head(root) {
         Ok(oid) => return Ok(HeadState::Commit(oid)),
         Err(GitError::Failed { .. }) => {}
         Err(error) => return Err(error),
     }
-    confirm_unborn(&discovered)
+    confirm_unborn(root)
 }
 
 /// Confirm the missing branch and re-read both identities before reporting unborn.

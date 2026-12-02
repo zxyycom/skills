@@ -4,7 +4,7 @@ use super::*;
 fn fixed_head_and_selected_content_preserve_unrelated_pending() {
     let dir = fixture();
     let root = dir.path();
-    let before = git(root, &["diff", "--cached", "--binary"]);
+    let before = fs::read(root.join(".git/index")).unwrap();
     let fixed = head(root).unwrap();
     assert_eq!(
         format!("{fixed}\n").as_bytes(),
@@ -18,41 +18,8 @@ fn fixed_head_and_selected_content_preserve_unrelated_pending() {
         vec![(PathBuf::from("selected"), b"pending\n".to_vec())]
     );
     assert_eq!(fs::read(root.join("selected")).unwrap(), b"worktree\n");
-    assert_eq!(before, git(root, &["diff", "--cached", "--binary"]));
+    assert_eq!(before, fs::read(root.join(".git/index")).unwrap());
     assert_eq!(*snapshot.membership(), read_pending(root).unwrap());
-}
-#[test]
-fn selected_invalid_path_fails_without_writes() {
-    let dir = fixture();
-    let root = dir.path();
-    let before = git(root, &["diff", "--cached", "--binary"]);
-    assert!(read_selected(root, &[PathBuf::from("../escape")]).is_err());
-    assert_eq!(before, git(root, &["diff", "--cached", "--binary"]));
-}
-
-#[test]
-fn unread_unselected_blob_does_not_block_selected_content() {
-    let dir = fixture();
-    let root = dir.path();
-    let oid = String::from_utf8(git(root, &["rev-parse", ":unselected"])).unwrap();
-    let oid = oid.trim();
-    let object = root.join(".git/objects").join(&oid[..2]).join(&oid[2..]);
-    assert!(object.is_file());
-    fs::remove_file(object).unwrap();
-    let selected = read_selected(root, &[PathBuf::from("selected")]).unwrap();
-    assert_eq!(selected.blobs()[0].1, b"pending\n");
-    assert!(read_selected(root, &[PathBuf::from("unselected")]).is_err());
-    assert_eq!(
-        fs::read(root.join("unselected")).unwrap(),
-        b"other pending\n"
-    );
-}
-
-#[test]
-fn revision_file_uses_fixed_commit_and_literal_path() {
-    let dir = fixture();
-    let root = dir.path();
-    let fixed = head(root).unwrap();
     assert_eq!(
         read_revision_file(root, &fixed, Path::new("selected")).unwrap(),
         Some((0o100644, b"head\n".to_vec()))
@@ -62,13 +29,49 @@ fn revision_file_uses_fixed_commit_and_literal_path() {
         None
     );
     assert!(read_revision_file(root, "HEAD", Path::new("selected")).is_err());
+
+    let pending_oid = &snapshot
+        .membership()
+        .entries
+        .iter()
+        .find(|entry| entry.path == Path::new("unselected"))
+        .unwrap()
+        .oid;
+    let head_oid = git(root, &["rev-parse", "HEAD:selected"]);
+    let head_oid = std::str::from_utf8(&head_oid).unwrap().trim();
+    for oid in [pending_oid.as_str(), head_oid] {
+        fs::remove_file(root.join(".git/objects").join(&oid[..2]).join(&oid[2..])).unwrap();
+    }
+    let membership =
+        record_cli::git::list_revision_files(root, &fixed, &[PathBuf::from("selected")]).unwrap();
+    assert_eq!(membership.len(), 1);
+    assert_eq!(membership[0].oid, head_oid);
+    assert!(read_revision_file(root, &fixed, Path::new("selected")).is_err());
+    assert_eq!(
+        read_selected(root, &[PathBuf::from("selected")])
+            .unwrap()
+            .blobs(),
+        snapshot.blobs()
+    );
+    assert!(read_selected(root, &[PathBuf::from("unselected")]).is_err());
+    assert_eq!(before, fs::read(root.join(".git/index")).unwrap());
+}
+#[test]
+fn invalid_selected_path_is_rejected_before_repository_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("nonexistent");
+    assert!(matches!(
+        read_selected(&missing, &[PathBuf::from("../escape")]),
+        Err(record_cli::git::GitError::InvalidOutput(_))
+    ));
+    assert!(!missing.exists());
 }
 
 #[test]
 fn selected_unmerged_rejected_unselected_unmerged_preserved() {
     use std::io::Write;
     use std::process::Stdio;
-    let dir = fixture();
+    let dir = pending_fixture();
     let root = dir.path();
     let oid = String::from_utf8(git(root, &["rev-parse", ":unselected"])).unwrap();
     let oid = oid.trim();
@@ -86,12 +89,11 @@ fn selected_unmerged_rejected_unselected_unmerged_preserved() {
     )
     .unwrap();
     assert!(child.wait().unwrap().success());
-    let before = git(root, &["ls-files", "--stage", "-z"]);
-    assert!(read_selected(root, &[PathBuf::from("selected")]).is_ok());
-    assert!(read_selected(root, &[PathBuf::from("unselected")]).is_err());
-    assert_eq!(before, git(root, &["ls-files", "--stage", "-z"]));
-    let unrelated = git(root, &["ls-files", "--stage", "-z", "--", "unselected"]);
+    let before = fs::read(root.join(".git/index")).unwrap();
     let snap = read_selected(root, &[PathBuf::from("selected")]).unwrap();
+    assert!(read_selected(root, &[PathBuf::from("unselected")]).is_err());
+    assert_eq!(before, fs::read(root.join(".git/index")).unwrap());
+    let unrelated = git(root, &["ls-files", "--stage", "-z", "--", "unselected"]);
     let result = record_cli::git::publish::replace_selected(
         root,
         &snap,
@@ -114,8 +116,9 @@ fn selected_unmerged_rejected_unselected_unmerged_preserved() {
 #[test]
 fn managed_membership_from_nested_workspace_keeps_tracked_missing_and_excludes_ignored() {
     use record_cli::git::{GitError, list_repository_workspace_files};
-    let dir = fixture();
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    git(root, &["init", "-q"]);
     fs::create_dir_all(root.join("domain/owner")).unwrap();
     fs::create_dir_all(root.join("nested")).unwrap();
     fs::write(root.join("domain/owner/tracked.bin"), b"tracked").unwrap();
@@ -146,29 +149,11 @@ fn managed_membership_from_nested_workspace_keeps_tracked_missing_and_excludes_i
     ));
 }
 #[test]
-fn fixed_revision_membership_does_not_open_unselected_or_selected_blobs() {
-    use record_cli::git::{list_revision_files, read_revision_file};
-    let dir = fixture();
-    let root = dir.path();
-    let fixed = head(root).unwrap();
-    let oid = String::from_utf8(git(root, &["rev-parse", "HEAD:selected"])).unwrap();
-    let oid = oid.trim();
-    fs::remove_file(root.join(".git/objects").join(&oid[..2]).join(&oid[2..])).unwrap();
-    let entries = list_revision_files(root, &fixed, &[PathBuf::from("selected")]).unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].path, PathBuf::from("selected"));
-    assert_eq!(entries[0].oid, oid);
-    assert!(read_revision_file(root, &fixed, Path::new("selected")).is_err());
-    assert_eq!(git(root, &["show", ":unselected"]), b"other pending\n");
-}
-#[test]
 fn head_probe_distinguishes_unborn_commit_and_corrupt_ref() {
     use record_cli::git::{GitError, HeadState, probe_head};
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     git(root, &["init", "-q"]);
-    git(root, &["config", "user.name", "Fixture"]);
-    git(root, &["config", "user.email", "fixture@example.invalid"]);
     assert_eq!(probe_head(root).unwrap(), HeadState::Unborn);
     fs::write(root.join("file"), b"content\n").unwrap();
     git(root, &["add", "--", "file"]);

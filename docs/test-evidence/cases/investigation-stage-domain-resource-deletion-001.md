@@ -1,7 +1,7 @@
 ### Case INVESTIGATION-STAGE-DOMAIN-RESOURCE-DELETION-001: stage --scope domain stages owner resource deletions and ignores other owners
 
 Tests:
-- `test:ea0eabe85fd39b11c9b53b83ceec8027faf220675694bdaceee5ea66749e892d`
+- `test:953d83051da93886e52a2e3cc5c53290c14b0cc009015b9713328aacd3aa5cff`
 
 Tags:
 - `investigation-report`

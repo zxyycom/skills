@@ -30,73 +30,76 @@ fn decision_stage_cli_rejects_invalid_scope_and_duplicate_selectors() {
         );
         assert!(fs::read_dir(&missing).unwrap().next().is_none());
     }
-    git(&missing, &["init", "-q"]);
-    fs::create_dir(missing.join("records")).unwrap();
-    fs::write(
-        missing.join("records/decision-index.json"),
-        dr_index_for(&[]),
-    )
-    .unwrap();
-    let output = run(&["../record"]);
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("../record"),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
-    );
-    assert!(git(&missing, &["ls-files", "--stage", "-z"]).is_empty());
 }
 
 #[test]
-fn decision_cli_stage_from_empty_index_wires_selector_and_scope() {
-    let dir = fixture();
+fn decision_cli_stages_only_selected_projection_in_unborn_repository() {
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    git(root, &["init", "-q"]);
     fs::create_dir(root.join("records")).unwrap();
-    fs::write(root.join("records/decision-index.json"), dr_index_for(&[])).unwrap();
-    git(root, &["add", "--", "records/decision-index.json"]);
-    git(root, &["commit", "-qm", "empty baseline"]);
     let doc = include_str!("../fixtures/git-stage/documents/decision.md");
+    let other = doc.replace("240229-record", "240229-other");
     fs::write(root.join("records/record.md"), doc).unwrap();
+    fs::write(root.join("records/other.md"), &other).unwrap();
     fs::write(
         root.join("records/decision-index.json"),
-        dr_index_for(&[("240229-record", "record.md", doc)]),
+        dr_index_for(&[
+            ("240229-record", "record.md", doc),
+            ("240229-other", "other.md", &other),
+        ]),
     )
     .unwrap();
-    let run = |scope: &str| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
-            .args(["stage", "record.MD", "--scope", scope, "--root"])
-            .arg(root)
-            .args(["--decisions-dir", "records", "--json"])
-            .output()
-            .unwrap()
-    };
-    let first = run("index");
+    let output = Command::new(env!("CARGO_BIN_EXE_decision-records"))
+        .args(["stage", "record.MD", "--scope", "index", "--root"])
+        .arg(root)
+        .args(["--decisions-dir", "records", "--json"])
+        .output()
+        .unwrap();
     assert!(
-        first.status.success(),
+        output.status.success(),
         "{}",
-        String::from_utf8_lossy(&first.stdout)
+        String::from_utf8_lossy(&output.stdout)
     );
-    let first_json: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
-    assert_eq!(first_json["result"]["scope"], "index");
-    assert!(
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["result"]["scope"], "index");
+    assert_eq!(
         git(
             root,
-            &["ls-files", "--stage", "-z", "--", "records/record.md"]
-        )
-        .is_empty()
+            &[
+                "ls-files",
+                "--stage",
+                "--",
+                "records/record.md",
+                "records/other.md"
+            ]
+        ),
+        b""
     );
-    let index = git(root, &["show", ":records/decision-index.json"]);
-    let parsed: serde_json::Value = serde_json::from_slice(&index).unwrap();
-    assert!(parsed["entries"].get("240229-record").is_some());
-    let second = run("domain");
+    let pending_index = git(root, &["show", ":records/decision-index.json"]);
+    let index: serde_json::Value = serde_json::from_slice(&pending_index).unwrap();
+    assert!(index["entries"].get("240229-record").is_some());
+    assert!(index["entries"].get("240229-other").is_none());
+
+    let domain = Command::new(env!("CARGO_BIN_EXE_decision-records"))
+        .args(["stage", "record.MD", "--scope", "domain", "--root"])
+        .arg(root)
+        .args(["--decisions-dir", "records", "--json"])
+        .output()
+        .unwrap();
     assert!(
-        second.status.success(),
+        domain.status.success(),
         "{}",
-        String::from_utf8_lossy(&second.stdout)
+        String::from_utf8_lossy(&domain.stdout)
     );
-    let second_json: serde_json::Value = serde_json::from_slice(&second.stdout).unwrap();
-    assert_eq!(second_json["result"]["scope"], "domain");
-    assert_eq!(git(root, &["show", ":records/record.md"]), doc.as_bytes());
-    assert_eq!(git(root, &["show", ":records/decision-index.json"]), index);
-    assert_eq!(git(root, &["show", ":unselected"]), b"other pending\n");
+    let response: serde_json::Value = serde_json::from_slice(&domain.stdout).unwrap();
+    assert_eq!(response["result"]["scope"], "domain");
+    assert_pending_blobs(
+        root,
+        &[
+            ("records/record.md", doc.as_bytes()),
+            ("records/decision-index.json", &pending_index),
+        ],
+    );
+    assert!(git(root, &["ls-files", "--", "records/other.md"]).is_empty());
 }

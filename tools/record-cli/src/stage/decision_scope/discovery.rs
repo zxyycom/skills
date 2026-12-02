@@ -11,7 +11,7 @@ pub(super) fn acquire_with_pending_locator(
     selectors: &[String],
     scope: StageScope,
     head: Option<&ValidatedIndex<DecisionState>>,
-) -> Result<Phase, IndexStageError> {
+) -> Result<Phase<DecisionState>, IndexStageError> {
     let definition = Definition;
 
     let base = match acquire(
@@ -24,6 +24,7 @@ pub(super) fn acquire_with_pending_locator(
             name: decision_name,
             scope,
             extra_ids: &[],
+            pending: None,
         },
     ) {
         Ok(base) => base,
@@ -39,6 +40,7 @@ pub(super) fn acquire_with_pending_locator(
                     name: decision_name,
                     scope,
                     extra_ids: &extra_ids,
+                    pending: None,
                 },
             )?;
             return Ok(base);
@@ -68,7 +70,8 @@ fn pending_locator(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let snapshot = git::read_selected(root.path(), &paths).map_err(IndexStageError::Git)?;
+    let snapshot =
+        git::read_selected_from(root.path(), &paths, metadata).map_err(IndexStageError::Git)?;
     let mut extra_ids = Vec::new();
     for (_, bytes) in snapshot.blobs() {
         let text = std::str::from_utf8(bytes)
@@ -84,13 +87,11 @@ fn pending_locator(
 pub(super) fn selected_source_paths(
     index_path: &RelativePath,
     selectors: &[String],
-    base: &Phase,
-    indexes: [Option<&ValidatedIndex<DecisionState>>; 3],
+    base: &Phase<DecisionState>,
+    head: Option<&ValidatedIndex<DecisionState>>,
 ) -> Result<SourcePaths, IndexStageError> {
     let ids: BTreeSet<&str> = base.selected.iter().map(String::as_str).collect();
-    let mut paths = source_owners(index_path, indexes, |state: &DecisionState| {
-        &state.source_path
-    })?;
+    let mut paths = source_owners(index_path, head, base, |state| &state.source_path)?;
     // Literal basename candidates identify only potentially selected pending
     // paths; their bytes are subsequently read and must confirm the identity.
     for entry in &base.pending.membership().entries {

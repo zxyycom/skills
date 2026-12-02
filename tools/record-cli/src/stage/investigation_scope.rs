@@ -7,7 +7,7 @@ use super::{
     },
     publication::SourcePublication,
     reporting::StageReport,
-    source_capture::{FileMode, SourceCapture, finish_updates, pending_for_sources, stage_indexes},
+    source_capture::{FileMode, SourceCapture, finish_updates},
 };
 use crate::{
     domains::investigation::{Definition, InvestigationState, parse_established},
@@ -28,11 +28,11 @@ mod discovery;
 mod freshness;
 use freshness::verify_source;
 mod resource_selection;
-use discovery::{discover_pending_reports, selected_source_paths};
+use discovery::{PendingLocators, discover_pending_reports, selected_source_paths};
 use resource_selection::{ResourceCapture, ResourceSelection, select_resources};
 
 struct InvestigationPhase {
-    base: Phase,
+    base: Phase<InvestigationState>,
     pending: ContentSnapshot,
     updates: Vec<PendingUpdate>,
 }
@@ -94,20 +94,14 @@ fn prepare(
         index: head,
         revision,
     } = baseline;
-    let ReportAcquisition {
-        base,
-        locator_ids,
-        workspace,
-        pending_index,
-    } = acquire_report_inputs(root, index_path, selectors, scope, head)?;
-    let selection = select_resources(root, index_path, &base, &workspace, revision)?;
+    let ReportAcquisition { base, locator_ids } =
+        acquire_report_inputs(root, index_path, selectors, scope, head)?;
+    let selection = select_resources(root, index_path, &base, revision)?;
     let reports = ReportSources {
         root,
         index_path,
         base: &base,
-        workspace: &workspace,
         head,
-        pending_index: pending_index.as_ref(),
         locator_ids: &locator_ids,
         resources: &selection,
     }
@@ -129,7 +123,7 @@ struct PhaseAssembly<'a> {
 impl PhaseAssembly<'_> {
     fn finish(
         &self,
-        base: Phase,
+        base: Phase<InvestigationState>,
         selection: ResourceSelection,
         reports: CapturedReports,
     ) -> Result<InvestigationPhase, IndexStageError> {
@@ -161,10 +155,8 @@ impl PhaseAssembly<'_> {
 
 /// Index and literal-locator evidence captured before report or resource payloads.
 struct ReportAcquisition {
-    base: Phase,
+    base: Phase<InvestigationState>,
     locator_ids: BTreeMap<PathBuf, String>,
-    workspace: ValidatedIndex<InvestigationState>,
-    pending_index: Option<ValidatedIndex<InvestigationState>>,
 }
 fn acquire_report_inputs(
     root: &Root,
@@ -174,7 +166,11 @@ fn acquire_report_inputs(
     head: Option<&ValidatedIndex<InvestigationState>>,
 ) -> Result<ReportAcquisition, IndexStageError> {
     let definition = Definition;
-    let locator_ids = discover_pending_reports(root, index_path, selectors)?;
+    let membership = git::read_pending(root.path()).map_err(IndexStageError::Git)?;
+    let PendingLocators {
+        snapshot,
+        ids: locator_ids,
+    } = discover_pending_reports(root, index_path, selectors, membership)?;
     let extra_ids: Vec<_> = locator_ids.values().cloned().collect();
     let base = acquire(
         root,
@@ -186,25 +182,18 @@ fn acquire_report_inputs(
             name: investigation_name,
             scope,
             extra_ids: &extra_ids,
+            pending: Some(&snapshot),
         },
     )?;
-    let (workspace, pending_index) = stage_indexes(&base, index_path, &definition, scope)?;
-    Ok(ReportAcquisition {
-        base,
-        locator_ids,
-        workspace,
-        pending_index,
-    })
+    Ok(ReportAcquisition { base, locator_ids })
 }
 
 /// The selected report read is bound to the phase's locator, indexes and resource scope.
 struct ReportSources<'a> {
     root: &'a Root,
     index_path: &'a RelativePath,
-    base: &'a Phase,
-    workspace: &'a ValidatedIndex<InvestigationState>,
+    base: &'a Phase<InvestigationState>,
     head: Option<&'a ValidatedIndex<InvestigationState>>,
-    pending_index: Option<&'a ValidatedIndex<InvestigationState>>,
     locator_ids: &'a BTreeMap<PathBuf, String>,
     resources: &'a ResourceSelection,
 }
@@ -218,26 +207,26 @@ impl ReportSources<'_> {
             root,
             index_path,
             base,
-            workspace,
             head,
-            pending_index,
             locator_ids,
             resources: selection,
         } = self;
         let ids: BTreeSet<&str> = base.selected.iter().map(String::as_str).collect();
-        let (paths, selected_paths) = selected_source_paths(
-            index_path,
-            base,
-            [head, pending_index, Some(workspace)],
-            locator_ids,
-        )?;
+        let (paths, selected_paths) = selected_source_paths(index_path, base, head, locator_ids)?;
         let mut read_paths = selected_paths.clone();
         read_paths.extend(selection.all_resource_paths.iter().cloned());
-        let pending = pending_for_sources(root, index_path, base, read_paths)?;
+        let index = index_path.as_path().to_owned();
+        if base.pending.paths().contains(&index) {
+            read_paths.push(index);
+        }
+        let pending = base
+            .pending
+            .select_only(root.path(), &read_paths)
+            .map_err(IndexStageError::Git)?;
         let updates = SourceCapture {
             root,
             index_path,
-            workspace,
+            workspace: &base.workspace,
             ids: &ids,
             paths: &paths,
             selected_paths: &selected_paths,

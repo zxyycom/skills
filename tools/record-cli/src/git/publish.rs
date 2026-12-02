@@ -50,7 +50,7 @@ pub fn replace_selected(
 ) -> Result<ReplacementResult, ReplacementFailure> {
     super::verify_worktree_root(root).map_err(|e| failed(FailureKind::Failed, e))?;
     let targets = validate_updates(expected, updates)?;
-    check_conflicts(expected, &targets)?;
+    check_conflicts(expected.membership(), &targets)?;
     let (input, changed) = build_index_batch(root, expected, targets)?;
     if !input.is_empty() {
         command(root, &["update-index", "-z", "--index-info"], Some(&input))
@@ -98,7 +98,7 @@ fn validate_updates<'a>(
     Ok(targets)
 }
 fn check_conflicts(
-    expected: &ContentSnapshot,
+    expected: &super::PendingSnapshot,
     targets: &Targets<'_>,
 ) -> Result<(), ReplacementFailure> {
     // Git can silently remove a file's ancestors or descendants when adding an
@@ -107,12 +107,7 @@ fn check_conflicts(
         if target.is_none() {
             continue;
         }
-        for other in expected
-            .membership()
-            .entries
-            .iter()
-            .map(|entry| &entry.path)
-        {
+        for other in expected.entries.iter().map(|entry| &entry.path) {
             if paths_conflict(path, other)
                 && !targets.get(other).is_some_and(|update| update.is_none())
             {
@@ -136,14 +131,16 @@ fn build_index_batch(
     expected: &ContentSnapshot,
     targets: Targets<'_>,
 ) -> Result<(Vec<u8>, Vec<PathBuf>), ReplacementFailure> {
-    let oid_length = object_id_length(root)?;
     let changed_targets: Vec<_> = targets
         .into_iter()
         .filter(|(path, target)| !unchanged(expected, path, target))
         .collect();
+    if changed_targets.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
     let mut writer = ObjectWriter {
         root,
-        oid_length,
+        oid_length: object_id_length(root)?,
         objects: BTreeMap::new(),
     };
     writer.prepare(&changed_targets)?;

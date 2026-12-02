@@ -2,7 +2,7 @@
 
 Tests:
 - `test:81b4a71435a8139f928f7675b1326de1f1c4fecf5b1ddc5f773f225aaff54504`
-- `test:ea0eabe85fd39b11c9b53b83ceec8027faf220675694bdaceee5ea66749e892d`
+- `test:953d83051da93886e52a2e3cc5c53290c14b0cc009015b9713328aacd3aa5cff`
 
 Tags:
 - `investigation-report`
@@ -12,5 +12,4 @@ Contract:
 - 启用 core.filemode 时，选中资源仅执行位变化也须进入 pending，重复相同暂存无变化。
 
 Proves:
-- Unix 共享 Git 发布节点在相同 bytes 下将选中 mode 从 100644 更新到 100755、OID 保持，二次发布无变化。
-- IR all/domain 真实 Git stage 另覆盖所选资源暂存；源码使用同一 workspace_file_mode 与 SourcePublication。本组合不声称 IR fixture 自身只改变执行位。
+- Unix 真实 Git 发布节点验证同一内容只改变执行位会更新 pending，二次发布无变化；独立 IR domain 节点验证 core.filemode=false 时暂存新资源字节并保持 pending 的 100755 表示。

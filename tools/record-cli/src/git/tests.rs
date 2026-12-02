@@ -1,3 +1,5 @@
+mod file_mode;
+
 use super::*;
 
 /// Create a private fixed Git baseline from the tool-owned raw fixture tree.
@@ -219,6 +221,10 @@ fn sha256_batch_and_budget_fallback_preserve_selected_content() {
         read_revision_files(root, &revision, &paths).unwrap()[&paths[0]].1,
         b"hello\n"
     );
+    assert_eq!(
+        read_revision_file(root, &revision, &paths[0]).unwrap(),
+        Some((0o100644, b"hello\n".to_vec()))
+    );
     let oids: Vec<_> = paths
         .iter()
         .map(|path| {
@@ -357,11 +363,11 @@ fn selected_pending_preserves_first_failure_before_later_conflict() {
 fn sha1_collision_detection_is_enabled_and_rejected() {
     let sample = include_bytes!("fixtures/sha-mbles-1.bin");
     assert!(matches!(
-        batch::checked_sha1(b"", sample),
+        blob::checked_sha1(b"", sample),
         Err(GitError::InvalidOutput("SHA-1 collision detected"))
     ));
     assert_eq!(
-        batch::checked_sha1(b"blob 6\0", b"hello\n").unwrap(),
+        blob::checked_sha1(b"blob 6\0", b"hello\n").unwrap(),
         "ce013625030ba8dba906f756967f9e9ca394464a"
     );
 }

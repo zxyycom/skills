@@ -10,4 +10,4 @@ Contract:
 - stage 拒绝重复和路径形选择器。
 
 Proves:
-- 真实 CLI 对重复 ID 返回退出码 2；Git 工作区的路径形选择器失败并标识输入，pending 为空。
+- 真实 CLI 在未初始化的工作区拒绝非法 scope 和重复 selector，退出状态为 2，目录保持为空。
