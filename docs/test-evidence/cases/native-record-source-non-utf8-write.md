@@ -12,4 +12,4 @@ Contract:
 
 Proves:
 - 私有 fixture 同时建立带原始 0xff 字节的 cwd 与 U+FFFD 替代字符同名兄弟目录，在原 cwd 中配置 root 为 . 的单源 key。
-- 固定 formedAt 的真实 new --key one --json 成功，仅在原字节路径的 reports 下创建候选；替代字符兄弟目录的完整成员和字节保持不变。
+- 固定 formedAt 的真实 batch --apply --key one --json 中的 new 成功，仅在原字节路径的 reports 下创建候选；替代字符兄弟目录的完整成员和字节保持不变。

@@ -11,4 +11,4 @@ Contract:
 - 当前索引 parser 与严格 check 都拒绝旧 definitionVersion。
 
 Proves:
-- 真实 CLI list 对 10 版 definition 返回 `invalid-index`；另一个包含合法正式来源和当前索引的 fixture 在 check 成功后只改 definitionVersion 为 10，check 退出 1 并报告 definition identity 不匹配。
+- 真实 CLI show 列表 对 10 版 definition 返回 `invalid-index`；另一个包含合法正式来源和当前索引的 fixture 在 check 成功后只改 definitionVersion 为 10，check 退出 1 并报告 definition identity 不匹配。

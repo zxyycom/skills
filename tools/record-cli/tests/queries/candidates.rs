@@ -16,13 +16,13 @@ fn decision_candidate_self_relation_is_not_readable_or_ready() {
             .output()
             .unwrap()
     };
-    for args in [&["check"][..], &["show-candidate", "260101-one"][..]] {
+    for args in [&["check"][..], &["show", "--candidate", "260101-one"][..]] {
         let result = run(args);
         assert!(!result.status.success());
         let response: Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(response["ok"], false);
     }
-    let result = run(&["candidates"]);
+    let result = run(&["show", "--candidate"]);
     assert!(result.status.success());
     let response: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert!(response["result"]["records"].as_array().unwrap().is_empty());
@@ -33,7 +33,7 @@ fn decision_candidate_self_relation_is_not_readable_or_ready() {
     );
     fs::write(directory.join("260101-one.md"), &duplicate).unwrap();
     assert!(decision::parse_candidate(duplicate.as_bytes(), "260101-one").is_err());
-    let result = run(&["show-candidate", "260101-one"]);
+    let result = run(&["show", "--candidate", "260101-one"]);
     assert!(!result.status.success());
     let response: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(response["ok"], false);

@@ -81,6 +81,19 @@ function cli(name: string, args: string[], expected = 0) {
   assertObject(value.result, `Invalid result from ${name}: ${out}`);
   return value.result;
 }
+function appliedOperationResult(
+  batch: Record<string, unknown>,
+  action: string
+) {
+  assert.equal(batch.status, "applied");
+  assert.ok(Array.isArray(batch.operations));
+  assert.equal(batch.operations.length, 1);
+  const operation: unknown = batch.operations[0];
+  assertObject(operation, `Invalid ${action} operation`);
+  assert.equal(operation.action, action);
+  assertObject(operation.result, `Invalid ${action} result`);
+  return operation.result;
+}
 const git = (...args: string[]) => run("git", args);
 try {
   for (const name of [
@@ -96,6 +109,26 @@ try {
         ? /resource-records <show\|trace\|fetch\|batch>/
         : /Usage:/
     );
+  }
+  // These maintained examples are release inputs, not generated from the parser.
+  // Check every request against the same binaries that will process it for users.
+  for (const name of ["decision-records", "investigation-report"]) {
+    const examples = path.resolve(
+      directory,
+      "../../../skills",
+      name,
+      "examples"
+    );
+    const requests = fs
+      .readdirSync(examples, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.ya?ml$/u.test(entry.name));
+    assert.ok(requests.length > 0, `No shipped request examples for ${name}`);
+    for (const { name: requestName } of requests) {
+      const request = path.join(examples, requestName);
+      const result = cli(name, ["batch", "--request-file", request]);
+      assert.equal(result.status, "static-passed", request);
+      assert.deepEqual(fs.readdirSync(root), [], request);
+    }
   }
   // Exercise the shipped batch entry without a library or write authorization.
   const request = path.join(root, "edit.yaml");
@@ -115,20 +148,25 @@ try {
   cli("resource-records", ["maintenance", "check-index"]);
   cli("resource-records", ["show"]);
   cli("resource-records", ["show", "missing"], 1);
-  const created = cli("decision-records", [
-    "new",
-    "sample",
-    "--title",
-    "Sample",
-    "--purpose",
-    "Purpose",
-    "--background",
-    "Background",
-    "--decision",
-    "Decision",
-    "--tag",
-    "test"
+  fs.writeFileSync(
+    request,
+    `operations:
+  - action: new
+    name: sample
+    title: Sample
+    purpose: Purpose
+    background: Background
+    decision: Decision
+    tags: [test]
+`
+  );
+  const decisionBatch = cli("decision-records", [
+    "batch",
+    "--request-file",
+    request,
+    "--apply"
   ]);
+  const created = appliedOperationResult(decisionBatch, "new");
   assert.ok("created" in created && "sourcePath" in created);
   assert.equal(created.created, true);
   assert.ok(typeof created.sourcePath === "string");
@@ -139,7 +177,7 @@ try {
     ),
     /Sample/
   );
-  const candidate = cli("decision-records", ["show-candidate", "sample"]);
+  const candidate = cli("decision-records", ["show", "--candidate", "sample"]);
   assertObject(candidate.record, "Invalid candidate record");
   assert.ok(
     "decisionId" in candidate.record && "projection" in candidate.record
@@ -152,18 +190,24 @@ try {
   assert.equal(candidate.record.projection.title, "Sample");
   cli("decision-records", ["show", "missing"], 1);
 
-  const report = cli("investigation-report", [
-    "new",
-    "old",
-    "--title",
-    "Title",
-    "--question",
-    "Question",
-    "--tag",
-    "test",
-    "--formed-at",
-    "2026-11-06T00:00:00Z"
+  fs.writeFileSync(
+    request,
+    `operations:
+  - action: new
+    name: old
+    title: Title
+    question: Question
+    tags: [test]
+    formed_at: "2026-11-06T00:00:00Z"
+`
+  );
+  const reportBatch = cli("investigation-report", [
+    "batch",
+    "--request-file",
+    request,
+    "--apply"
   ]);
+  const report = appliedOperationResult(reportBatch, "new");
   assert.ok("id" in report);
   assert.equal(report.id, "261106-old");
   const resources = path.join(root, "docs/investigations/_resources");
@@ -172,7 +216,21 @@ try {
     path.join(resources, "261106-old/file.txt"),
     "private resource\n"
   );
-  const renamed = cli("investigation-report", ["rename", "old", "new"]);
+  fs.writeFileSync(
+    request,
+    `operations:
+  - action: rename
+    selector: old
+    to: new
+`
+  );
+  const renameBatch = cli("investigation-report", [
+    "batch",
+    "--request-file",
+    request,
+    "--apply"
+  ]);
+  const renamed = appliedOperationResult(renameBatch, "rename");
   assert.ok("committed" in renamed && "resourceOwnerMoved" in renamed);
   assert.equal(renamed.committed, true);
   assert.equal(renamed.resourceOwnerMoved, true);

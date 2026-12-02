@@ -137,12 +137,17 @@ fn unrecorded_confirmation(
         .collect();
     let diagnostics = targets.into_iter().map(|(id, relation)| {
         let reason = format!("Predecessor decision {id} has not entered Git HEAD; confirm whether this {relation} relation should be preserved as independent decision evolution.");
+        let recovery = if operation.publish_only {
+            "Only after confirming that the unrecorded history should be preserved, set keep_unrecorded_history: true in the publish action or use --keep-unrecorded-history with the publish command."
+        } else {
+            "Only after confirming that the unrecorded history should be preserved, set keep_unrecorded_history: true in the evolve action."
+        };
         crate::protocol::Diagnostic {
             code: "decision-records.unrecorded-history".into(), message: reason.clone(),
             path: paths.get(&id).map(|path| operation.collection.as_path().join(path).to_string_lossy().replace('\\', "/")), target: Some(format!("Decision history for {id}")),
             cause_category: Some("confirmation-required".into()), operation: Some(if operation.publish_only { "publish" } else { "evolve" }.into()),
             detail: Some(format!("relation: {relation}")), reason: Some(reason),
-            recovery: Some("Re-run with --keep-unrecorded-history only after confirming that the unrecorded history should be preserved.".into()),
+            recovery: Some(recovery.into()),
         }
     }).collect();
     fail("evolution", format!("{error:?}")).with_diagnostics(diagnostics)
@@ -166,7 +171,7 @@ fn recorded_discard_confirmation(id: &str, path: &str) -> TxError {
         detail: None,
         reason: Some(reason),
         recovery: Some(
-            "Re-run with --delete-recorded only after confirming deletion; no files were changed."
+            "Confirm deletion before setting delete_recorded: true in the evolve action. This action did not write."
                 .into(),
         ),
     }])

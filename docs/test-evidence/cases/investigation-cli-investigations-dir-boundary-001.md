@@ -10,4 +10,4 @@ Contract:
 - 调查集合目录必须是工作区内相对路径。
 
 Proves:
-- 真实 IR list 对绝对 investigations-dir 与 ../ 越界目录均返回 invalid-path，未创建集合。
+- 真实 IR show 对绝对 investigations-dir 与 ../ 越界目录均返回 invalid-path，未创建集合。

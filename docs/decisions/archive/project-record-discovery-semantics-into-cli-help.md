@@ -1,7 +1,7 @@
 ---
 title: 将记录发现语义投影到命令级帮助
 id: 261004-project-record-discovery-semantics-into-cli-help
-status: active
+status: archived
 alignment: aligned
 createdAt: 2026-10-04T15:22:39Z
 purpose: 让 list 与 search 的运行时帮助自足说明普通发现的结果边界与后续读取方式。

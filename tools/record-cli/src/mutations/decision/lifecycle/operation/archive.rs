@@ -161,7 +161,7 @@ fn archive_history_failure(
         result.diagnostics = ids.into_iter().map(|id| lifecycle_diagnostic(
             "decision-records.unrecorded-history", &format!("Decision history for {id}"),
             format!("Decision {id} has not entered {history_label}; confirm whether it should be preserved as independent decision history."),
-            "Re-run with --keep-unrecorded-history only after confirming that the unrecorded history should be preserved.",
+            "Only after confirming that the unrecorded history should be preserved, set keep_unrecorded_history: true in the archive action or use --keep-unrecorded-history with the archive command.",
         )).collect();
     }
     result

@@ -157,3 +157,31 @@ fn object_write_failure_does_not_change_index() {
     assert_eq!(error.kind, FailureKind::Failed);
     assert_eq!(fs::read(index).unwrap(), before);
 }
+#[test]
+fn path_conflicts_are_component_based_and_allow_only_explicit_removal() {
+    for (existing, target) in [("a", "a/child"), ("a/child", "a")] {
+        let existing = PathBuf::from(existing);
+        let target = PathBuf::from(target);
+        let membership = super::super::PendingSnapshot {
+            entries: vec![super::super::PendingEntry {
+                path: existing.clone(),
+                mode: 0o100644,
+                oid: "a".repeat(40),
+                stage: 0,
+            }],
+        };
+        let file = Some(PendingFile {
+            mode: 0o100644,
+            bytes: b"new".to_vec(),
+        });
+        let only_target = Targets::from([(target.clone(), &file)]);
+        assert!(check_conflicts(&membership, &only_target).is_err());
+        let with_delete = Targets::from([(existing.clone(), &None), (target.clone(), &file)]);
+        assert!(check_conflicts(&membership, &with_delete).is_ok());
+        let competing = Targets::from([(existing, &file), (target, &file)]);
+        let empty = super::super::PendingSnapshot { entries: vec![] };
+        assert!(check_conflicts(&empty, &competing).is_err());
+        let similar = Targets::from([(PathBuf::from("ab/child"), &file)]);
+        assert!(check_conflicts(&membership, &similar).is_ok());
+    }
+}

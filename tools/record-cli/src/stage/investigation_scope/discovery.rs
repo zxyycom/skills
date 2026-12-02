@@ -3,26 +3,32 @@ use crate::stage::source_capture::{selected_owned_paths, source_owners};
 
 type SourcePaths = (BTreeMap<PathBuf, BTreeSet<String>>, Vec<PathBuf>);
 
+pub(super) struct PendingLocators {
+    pub(super) snapshot: ContentSnapshot,
+    pub(super) ids: BTreeMap<PathBuf, String>,
+}
+
 /// Read only literal pending candidates and bind their identities to membership.
 pub(super) fn discover_pending_reports(
     root: &Root,
     index_path: &RelativePath,
     selectors: &[String],
-) -> Result<BTreeMap<PathBuf, String>, IndexStageError> {
-    let metadata = git::read_pending(root.path()).map_err(IndexStageError::Git)?;
+    metadata: git::PendingSnapshot,
+) -> Result<PendingLocators, IndexStageError> {
     validate_scope(index_path, &metadata)?;
     let locator_paths = candidate_paths(index_path, selectors, &metadata);
-    let locator = git::read_selected(root.path(), &locator_paths).map_err(IndexStageError::Git)?;
-    validate_candidate_modes(&locator_paths, &metadata)?;
-    let mut locator_ids = BTreeMap::new();
-    for (path, bytes) in locator.blobs() {
+    let snapshot = git::read_selected_from(root.path(), &locator_paths, metadata)
+        .map_err(IndexStageError::Git)?;
+    validate_candidate_modes(&locator_paths, snapshot.membership())?;
+    let mut ids = BTreeMap::new();
+    for (path, bytes) in snapshot.blobs() {
         let text = std::str::from_utf8(bytes)
             .map_err(|_| IndexStageError::Selection("pending report is not UTF-8".into()))?;
         let id = crate::domains::investigation::id_from_markdown(text)
             .ok_or_else(|| IndexStageError::Selection("pending report lacks identity".into()))?;
-        locator_ids.insert(path.clone(), id);
+        ids.insert(path.clone(), id);
     }
-    Ok(locator_ids)
+    Ok(PendingLocators { snapshot, ids })
 }
 
 /// Limit candidate inspection to matching literal report names.
@@ -81,14 +87,12 @@ fn validate_candidate_modes(
 /// Select source paths only when all observed owners belong to this selection.
 pub(super) fn selected_source_paths(
     index_path: &RelativePath,
-    base: &Phase,
-    indexes: [Option<&ValidatedIndex<InvestigationState>>; 3],
+    base: &Phase<InvestigationState>,
+    head: Option<&ValidatedIndex<InvestigationState>>,
     locator_ids: &BTreeMap<PathBuf, String>,
 ) -> Result<SourcePaths, IndexStageError> {
     let ids: BTreeSet<&str> = base.selected.iter().map(String::as_str).collect();
-    let mut paths = source_owners(index_path, indexes, |state: &InvestigationState| {
-        &state.source_path
-    })?;
+    let mut paths = source_owners(index_path, head, base, |state| &state.source_path)?;
     for (path, id) in locator_ids {
         paths.entry(path.clone()).or_default().insert(id.clone());
     }

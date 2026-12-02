@@ -1,7 +1,8 @@
 ### Case DECISION-STAGE-BOOTSTRAP-MISSING-001: 无 revision 的 Stage 拒绝不存在 ID
 
 Tests:
-- `test:aad4af5de2fdc7b37fea5e911cd2fe4302a1639b9723ca69b27857da831b6ed4`
+- `test:b37b6d1c4f0bb55d2f224e45312110c04ceb7d7ee6f65b28ec1f4650da7ac8e6`
+- `test:fe94a32cd96c4bbd8ddb8c886cb6ac05c74e70a2bc70843ebdf8e14659fa73ff`
 
 Tags:
 - `decision-records`
@@ -10,4 +11,4 @@ Contract:
 - 没有 HEAD 时选择缺失 ID 不得写入 pending。
 
 Proves:
-- 真实 unborn Git 的工作区索引含两个已发布对象时，all scope 选择缺失 name 返回失败且 pending 条目不变。
+- 真实 CLI 阶段验证没有既有 Git index 时只补入所选投影；逻辑选择节点另验证无可信定位的缺失 ID 返回未解析。

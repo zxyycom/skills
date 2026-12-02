@@ -1,7 +1,7 @@
 ### Case INVESTIGATION-STAGE-SOURCE-PATH-SWAP-001: 同选报告交换位置时保留两个当前版本
 
 Tests:
-- `test:0ee43c0ee3e890776f5f55471b613645e3aa671d74406da3342f7f81bcf915ba`
+- `test:8f714efc28aa85a3823ec87e631ca4ebe96a79756196c2e0581f6098a1f7fb44`
 
 Tags:
 - `investigation-report`

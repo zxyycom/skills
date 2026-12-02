@@ -1,6 +1,6 @@
 use super::*;
 
-const FLAGS: [&str; 3] = ["json", "detail", "full-time"];
+const FLAGS: [&str; 4] = ["json", "detail", "full-time", "candidate"];
 
 const LIST_OPTIONS: &[&str] = &[
     "tag",
@@ -33,11 +33,7 @@ pub(super) struct ParsedArguments {
     pub positional: Vec<String>,
 }
 
-pub(super) fn parse_arguments(
-    domain: Domain,
-    command: &str,
-    argv: &[String],
-) -> Result<ParsedArguments, ArgumentError> {
+pub(super) fn parse_arguments(argv: &[String]) -> Result<ParsedArguments, ArgumentError> {
     let mut values: HashMap<String, Vec<String>> = HashMap::new();
     let mut positional = Vec::new();
     let mut index = 1;
@@ -51,7 +47,6 @@ pub(super) fn parse_arguments(
         }
         index += 1;
     }
-    validate_option_names(domain, command, &values)?;
     Ok(ParsedArguments { values, positional })
 }
 
@@ -90,16 +85,16 @@ fn parse_option(
     Ok((name.to_string(), value))
 }
 
-fn allowed_options(domain: Domain, command: &str) -> Vec<&'static str> {
+fn allowed_options(domain: Domain, mode: &Mode) -> Vec<&'static str> {
     let mut allowed = vec!["root", "json"];
     allowed.push(domain.directory_option());
     if domain == Domain::Investigation {
         allowed.push("config");
         allowed.push("key");
     }
-    match command {
-        "check" if domain == Domain::Investigation => allowed.extend(["id"]),
-        "list" => {
+    match mode {
+        Mode::Check if domain == Domain::Investigation => allowed.extend(["id"]),
+        Mode::List => {
             allowed.extend_from_slice(LIST_OPTIONS);
             if domain == Domain::Decision {
                 allowed.extend_from_slice(DECISION_LIST_OPTIONS);
@@ -107,7 +102,7 @@ fn allowed_options(domain: Domain, command: &str) -> Vec<&'static str> {
                 allowed.extend(["formed-from", "formed-to"]);
             }
         }
-        "search" => {
+        Mode::Search(_) => {
             allowed.extend_from_slice(SEARCH_OPTIONS);
             if domain == Domain::Decision {
                 allowed.extend(["status", "alignment"]);
@@ -115,24 +110,30 @@ fn allowed_options(domain: Domain, command: &str) -> Vec<&'static str> {
                 allowed.extend(["formed-from", "formed-to"]);
             }
         }
-        "trace" => allowed.extend(["direction", "depth", "max-records"]),
-        _ => {}
+        Mode::Trace(_) => allowed.extend(["direction", "depth", "max-records"]),
+        Mode::Check | Mode::Detail(_) | Mode::CandidateList | Mode::CandidateDetail(_) => {}
     }
     allowed
 }
 
-fn validate_option_names(
+pub(super) fn validate_mode_options(
     domain: Domain,
-    command: &str,
+    mode: &Mode,
     values: &HashMap<String, Vec<String>>,
 ) -> Result<(), ArgumentError> {
-    let allowed = allowed_options(domain, command);
+    let allowed = allowed_options(domain, mode);
     for (key, entries) in values {
         if !allowed.contains(&key.as_str()) {
-            return Err(ArgumentError(format!("{command} does not accept --{key}")));
+            return Err(ArgumentError(format!(
+                "{} does not accept --{key}",
+                mode.label()
+            )));
         }
         if !["tag", "id"].contains(&key.as_str()) && entries.len() > 1 {
             return Err(ArgumentError(format!("--{key} may occur only once")));
+        }
+        if !FLAGS.contains(&key.as_str()) && entries.iter().any(String::is_empty) {
+            return Err(ArgumentError("empty option value".into()));
         }
     }
     Ok(())
@@ -193,30 +194,6 @@ fn validate_dates(values: &HashMap<String, Vec<String>>) -> Result<(), ArgumentE
         {
             return Err(ArgumentError(format!("--{start} exceeds --{end}")));
         }
-    }
-    Ok(())
-}
-
-pub(super) fn validate_presence(
-    command: &str,
-    values: &HashMap<String, Vec<String>>,
-    positional: &[String],
-) -> Result<(), ArgumentError> {
-    let flags = ["json", "detail", "full-time"];
-    if values.iter().any(|(key, entries)| {
-        !flags.contains(&key.as_str()) && entries.iter().any(|value| value.is_empty())
-    }) {
-        return Err(ArgumentError("empty option value".into()));
-    }
-    if positional.iter().any(String::is_empty) {
-        return Err(ArgumentError("empty positional argument".into()));
-    }
-    let want_positionals = matches!(command, "show" | "show-candidate" | "trace" | "search");
-    if positional.len() != usize::from(want_positionals) {
-        return Err(ArgumentError(format!(
-            "{command} expects {} positional argument(s)",
-            usize::from(want_positionals)
-        )));
     }
     Ok(())
 }

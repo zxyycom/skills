@@ -5,7 +5,7 @@ use crate::domains::{SelectorError, resolve_selector};
 pub(super) struct Selection<'a, S, F> {
     pub namespace: &'a str,
     pub index_path: &'a RelativePath,
-    pub pending: &'a ContentSnapshot,
+    pub pending: &'a git::PendingSnapshot,
     pub indexes: [Option<&'a ValidatedIndex<S>>; 3],
     pub selectors: &'a [String],
     pub extra_ids: &'a [String],
@@ -82,7 +82,7 @@ where
         match self.namespace {
             "decisions"
                 if self.scope != StageScope::Index
-                    && self.pending.membership().entries.iter().any(|entry| {
+                    && self.pending.entries.iter().any(|entry| {
                         decision_pending_basename(self.index_path.as_path(), &entry.path)
                             == Some(selector)
                     }) =>
@@ -108,4 +108,60 @@ where
 fn dated_id(value: &str) -> Option<String> {
     (crate::domains::is_kebab(value) && crate::domains::name_from_id(value) != value)
         .then(|| value.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selector_fallback_and_duplicate_rules_respect_scope_and_snapshot() {
+        let index_path = RelativePath::new("repo/index.json").unwrap();
+        let pending = git::PendingSnapshot {
+            entries: vec![git::PendingEntry {
+                path: "repo/240229-known.md".into(),
+                mode: 0o100644,
+                oid: "a".repeat(40),
+                stage: 0,
+            }],
+        };
+        let disambiguation = ["240229-known".to_owned()];
+        let unresolved = ["240229-other".to_owned()];
+        let absent = ["240229-absent.Md".to_owned()];
+        let duplicate = ["240229-known".to_owned(), "known".to_owned()];
+        let run = |namespace, scope, selectors: &[String], extra_ids: &[String]| {
+            Selection {
+                namespace,
+                index_path: &index_path,
+                pending: &pending,
+                indexes: [None; 3],
+                selectors,
+                extra_ids,
+                scope,
+                name: String::as_str,
+            }
+            .resolve()
+        };
+        assert_eq!(
+            run("decisions", StageScope::Domain, &disambiguation, &[]).unwrap(),
+            disambiguation,
+        );
+        for (scope, inputs) in [
+            (StageScope::Index, &disambiguation),
+            (StageScope::Domain, &unresolved),
+        ] {
+            assert!(matches!(
+                run("decisions", scope, inputs, &[]),
+                Err(IndexStageError::SelectorUnresolved { selector }) if selector == inputs[0]
+            ));
+        }
+        assert!(matches!(
+            run("decisions", StageScope::All, &duplicate, &disambiguation),
+            Err(IndexStageError::Selection(reason)) if reason == "duplicate resolved selector"
+        ));
+        assert_eq!(
+            run("investigations", StageScope::Index, &absent, &[]).unwrap(),
+            ["240229-absent"],
+        );
+    }
 }

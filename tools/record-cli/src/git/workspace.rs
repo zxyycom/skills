@@ -9,6 +9,22 @@ pub fn list_workspace_files(
     scopes: &[PathBuf],
 ) -> Result<Vec<PathBuf>, GitError> {
     let prefix = worktree_prefix(root)?;
+    list_workspace_paths(root, scopes, &prefix)
+}
+
+/// List root-relative paths for a caller that already established the worktree root.
+pub(crate) fn list_worktree_files(
+    root: &std::path::Path,
+    scopes: &[PathBuf],
+) -> Result<Vec<PathBuf>, GitError> {
+    list_workspace_paths(root, scopes, "")
+}
+
+fn list_workspace_paths(
+    root: &std::path::Path,
+    scopes: &[PathBuf],
+    prefix: &str,
+) -> Result<Vec<PathBuf>, GitError> {
     let mut result = BTreeSet::new();
     let mut patterns: Vec<String> = if scopes.is_empty() {
         vec![format!(":(top,literal){prefix}")]
@@ -31,7 +47,7 @@ pub fn list_workspace_files(
             "--",
         ];
         command_patterns(root, &args, batch, 256 * 1024 * 1024, |bytes| {
-            collect_workspace_listing(bytes, &prefix, &mut result)
+            collect_workspace_listing(bytes, prefix, &mut result)
         })?;
     }
     Ok(result.into_iter().collect())
@@ -152,5 +168,5 @@ pub fn list_repository_workspace_files(
     scopes: &[PathBuf],
 ) -> Result<Vec<PathBuf>, GitError> {
     let root = discover_worktree(start)?;
-    list_workspace_files(&root, scopes)
+    list_worktree_files(&root, scopes)
 }

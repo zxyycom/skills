@@ -64,7 +64,7 @@ fn candidate_automatically_exposes_compression_duplicates_and_library_detected_m
         ("b.txt", b"same bytes".to_vec()),
         ("image.png", vec![137, 80, 78, 71, 13, 10, 26, 10]),
     ]);
-    let output = invoke(temp.path(), &["show-candidate", ID, "--json"]);
+    let output = invoke(temp.path(), &["show", "--candidate", ID, "--json"]);
     let value = success(&output);
     let review = &value["result"]["resourceReview"];
     assert_eq!(
@@ -128,7 +128,7 @@ fn ignored_candidate_resources_are_not_opened_by_advisory_scans() {
             .success()
     );
     fs::write(temp.path().join(".gitignore"), "*.ignored\n").unwrap();
-    let value = success(&invoke(temp.path(), &["show-candidate", ID, "--json"]));
+    let value = success(&invoke(temp.path(), &["show", "--candidate", ID, "--json"]));
     let review = &value["result"]["resourceReview"];
     assert_eq!(review["complete"], false);
     assert_eq!(review["readBudgetUsedBytes"], 0);
@@ -143,22 +143,34 @@ fn ignored_candidate_resources_are_not_opened_by_advisory_scans() {
 fn resource_warnings_do_not_block_publication_or_change_resource_bytes() {
     let data = vec![0x61; 65536];
     let temp = fixture(&[("large.txt", data.clone())]);
-    let preflight = success(&invoke(
-        temp.path(),
-        &["publish", ID, "--preflight", "--json"],
-    ));
-    assert!(
-        codes(&preflight["result"]["resourceReview"]).contains(&"resource-high-compressibility")
-    );
+    let request = tempfile::NamedTempFile::new().unwrap();
+    fs::write(
+        request.path(),
+        json!({"operations":[{"action":"publish", "selectors":[ID]}]}).to_string(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_investigation-report"))
+        .current_dir(temp.path())
+        .arg("batch")
+        .arg("--request-file")
+        .arg(request.path())
+        .args(["--preflight", "--json"])
+        .output()
+        .unwrap();
+    let preflight = success(&output);
+    let preflight_review = &preflight["result"]["operations"][0]["result"]["resourceReview"];
+    assert!(codes(preflight_review).contains(&"resource-high-compressibility"));
     assert!(!temp.path().join(DIR).join(format!("{ID}.md")).exists());
     let published = success(&invoke(temp.path(), &["publish", ID, "--json"]));
     assert!(
         codes(&published["result"]["resourceReview"]).contains(&"resource-high-compressibility")
     );
     assert!(temp.path().join(DIR).join(format!("{ID}.md")).exists());
-    for output in [&preflight, &published] {
-        assert_eq!(output["result"]["resourceReview"]["summary"]["warnings"], 1);
-    }
+    assert_eq!(preflight_review["summary"]["warnings"], 1);
+    assert_eq!(
+        published["result"]["resourceReview"]["summary"]["warnings"],
+        1
+    );
 
     assert_eq!(
         fs::read(
@@ -195,7 +207,7 @@ fn project_and_local_settings_merge_and_explicit_config_replaces_both() {
     .unwrap();
     let merged = success(&invoke(
         temp.path(),
-        &["show-candidate", ID, "--root", ".", "--json"],
+        &["show", "--candidate", ID, "--root", ".", "--json"],
     ));
     assert!(codes(&merged["result"]["resourceReview"]).is_empty());
     fs::write(
@@ -206,7 +218,8 @@ fn project_and_local_settings_merge_and_explicit_config_replaces_both() {
     let explicit = success(&invoke(
         temp.path(),
         &[
-            "show-candidate",
+            "show",
+            "--candidate",
             ID,
             "--root",
             ".",
@@ -251,7 +264,7 @@ fn console_preview_is_bounded_without_truncating_structured_findings() {
         .map(|name| (name.as_str(), vec![0; 8]))
         .collect();
     let temp = fixture(&files);
-    let output = invoke(temp.path(), &["show-candidate", ID, "--json"]);
+    let output = invoke(temp.path(), &["show", "--candidate", ID, "--json"]);
     let value = success(&output);
     let review = &value["result"]["resourceReview"];
     assert_eq!(review["findings"].as_array().unwrap().len(), 131);
@@ -286,7 +299,7 @@ fn accepted_findings_do_not_consume_console_preview() {
         temp.path(),
         json!({"resources": {"fileBytesWarn": 1, "exactDuplicates": "off", "compressibility": {"enabled": false}, "acceptances": acceptances}}),
     );
-    let output = invoke(temp.path(), &["show-candidate", ID, "--json"]);
+    let output = invoke(temp.path(), &["show", "--candidate", ID, "--json"]);
     let value = success(&output);
     let review = &value["result"]["resourceReview"];
     let findings = review["findings"].as_array().unwrap();

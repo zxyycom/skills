@@ -2,6 +2,7 @@ mod frontmatter;
 mod graph;
 mod validation;
 pub use frontmatter::*;
+pub(crate) use validation::valid_projection_text;
 mod body;
 pub use body::*;
 mod rewrite;

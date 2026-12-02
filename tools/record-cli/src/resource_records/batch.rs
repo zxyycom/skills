@@ -11,9 +11,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-pub(super) const MAX_REQUEST_BYTES: usize = 1024 * 1024;
-pub(super) const REQUEST_TOO_LARGE: &str = "request exceeds 1 MiB";
-
 pub(super) struct Target {
     pub library_id: String,
     pub library_path: PathBuf,

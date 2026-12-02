@@ -14,6 +14,21 @@
 
 直接单源成功 `trace --json` 不套 envelope：DR 带 `source`，IR 带 `warnings` 且 warning 同时写 stderr；两域均保留各自原有字段、类型、顺序、缺省及预算语义。IR 按 key 选择的 trace 使用下节来源结果结构，每源 result 保留原 trace 形状。失败 trace 使用失败 envelope。`version` 指 CLI envelope 版本，与索引 schema 版本独立；version 2 的字段兼容边界见[兼容验收清单](compatibility.md)。实现入口为 [protocol.rs](src/protocol.rs) 和 [输出映射](src/cli/output.rs)。
 
+对 `show --json`，五种模式的 envelope 均用 `command: "show"`；按调用时选定的模式解读 `result`。短命令 `publish --preflight --json` 的 `command` 仍为 `publish`，直接承载领域结果。通过 `batch` 预演同一动作时，领域结果在对应请求项中。
+
+## Batch 结果
+
+`batch --json` 使用 version 2 envelope，`command` 为 `batch`。有批次结果时，`result.operations` 按输入顺序列出请求项，均含从 1 开始的 `index` 与 `action`。
+
+| `result.status` | `operations` 项与解释 |
+| --- | --- |
+| `static-passed` | 只含 `index` 与 `action`；`result.unchecked`，指出尚未检查的目标、集合状态和授权。 |
+| `preflight` | 单项的 `status` 为 `preflight`，其领域 `result` 只表示预计影响。 |
+| `applied` | 各项的 `status` 为 `applied`，分别含领域 `result`。 |
+| `stopped` | 已处理成功的项保留各自状态和结果；停止项为 `failed`，按可证明事实附带 `error`、`diagnostics`、`result`；后项为 `not-executed`。 |
+
+请求解码、模式或目标绑定出错时，可能只有外层错误，没有逐项结果。应用中断时，停止项可能已部分写入或结果未知；它与 `not-executed` 项含义不同。先结合各项的领域结果核对现场，不自动重放。同批错误与结果封装见[执行映射](src/cli/mutation/batch.rs)；请求字段见[决策](../../skills/decision-records/references/batch-requests.md)和[调查](../../skills/investigation-report/references/batch-requests.md)各域参考。
+
 ## Investigation 多来源查询
 
 IR 按来源 key 执行只读操作时，结果对象为 `{key, sources}`：`key` 是所选 key，`sources` 为按展开顺序排列的扁平数组。只展开为单源时也使用此结构。
@@ -34,20 +49,20 @@ IR 按来源 key 执行只读操作时，结果对象为 `{key, sources}`：`key
 
 | 命令 | 结果及映射 owner |
 | --- | --- |
-| 两域 `candidates`、`show-candidate` | DR 的 `records` / `record`、正文及 readiness；IR 的 `candidates` / `candidate` 包含 `id`、`path`、`markdown`、诊断和 `readiness`。见 [DR DTO](src/queries/decision/candidates.rs)、[IR DTO](src/queries/investigation/candidates.rs)。 |
+| 两域 `show --candidate`（列表／详情） | DR 的 `records` / `record`、正文及 readiness；IR 的 `candidates` / `candidate` 包含 `id`、`path`、`markdown`、诊断和 `readiness`。见 [DR DTO](src/queries/decision/candidates.rs)、[IR DTO](src/queries/investigation/candidates.rs)。 |
 | 两域 `check` | `scope`、`checkedIds`、索引和错误；DR `summary`，IR `availableReportCount`、`selectedReportCount`、`indexChecked` 按适用分支存在。见 [CheckResult](src/mutations/check.rs)；局部检查不证明全集。 |
-| 两域 `list` | DR `records`、`source`、`appliedFilters`、`facets`；IR `entries`、`indexPath`、筛选及 facets；两者包含窗口、`total` 和 warning。见 [DR DTO](src/queries/decision/list.rs)、[IR DTO](src/queries/investigation/list.rs)。 |
-| 两域 `show` | DR 的完整 `body`、`record`、warning；IR 的 `id`、`markdown`、`state`、`indexPath` 和诊断。见 [DR DTO](src/queries/decision/show.rs)、[IR DTO](src/queries/investigation/show.rs)。 |
-| 两域 `search` | DR `records`、IR `entries`；各结果保留筛选关系、metadata 命中字段/关系或 content `previews`（含位置、范围），以及 `searchInfo` 的 query、source、counts、coverage 和适用截断信息。见各域 [DR content](src/queries/decision/content.rs)、[DR metadata](src/queries/decision/metadata.rs)、[IR content](src/queries/investigation/content.rs)、[IR metadata](src/queries/investigation/metadata.rs) 与[共享搜索信息](src/queries/search_info.rs)。 |
+| 两域 `show`（正式列表） | DR `records`、`source`、`appliedFilters`、`facets`；IR `entries`、`indexPath`、筛选及 facets；两者包含窗口、`total` 和 warning。见 [DR DTO](src/queries/decision/list.rs)、[IR DTO](src/queries/investigation/list.rs)。 |
+| 两域 `show <selector>` | DR 的完整 `body`、`record`、warning；IR 的 `id`、`markdown`、`state`、`indexPath` 和诊断。见 [DR DTO](src/queries/decision/show.rs)、[IR DTO](src/queries/investigation/show.rs)。 |
+| 两域 `show --query <text>` | DR `records`、IR `entries`；各结果保留筛选关系、metadata 命中字段/关系或 content `previews`（含位置、范围），以及 `searchInfo` 的 query、source、counts、coverage 和适用截断信息。见各域 [DR content](src/queries/decision/content.rs)、[DR metadata](src/queries/decision/metadata.rs)、[IR content](src/queries/investigation/content.rs)、[IR metadata](src/queries/investigation/metadata.rs) 与[共享搜索信息](src/queries/search_info.rs)。 |
 | 两域 `trace` | `anchorId`、`direction`、`limits`、`coverage`、`traceIds`、`contextIds`、`frontier`、可选 `blockedEvent` 和各域 `entries`；域差异见上节和 [DR DTO](src/queries/decision/trace.rs)、[IR DTO](src/queries/investigation/trace.rs)。frontier 不是 cursor。 |
-| 两域 `new` | 创建身份、路径、readiness、warning 及事务事实；DR 还提供 `decisionId`、可选 alignment preview。提交后失败仍可能已创建，不把 `ok: false` 当作零写入。见 [身份输出](src/cli/output/identity.rs)。 |
-| 两域 `publish`、`set-relations`，以及 DR `evolve` | 按操作保留选中或建立/归档身份、`preflight`、`relationReview` 及有依据的事务结果；计划 review 与实际结果分别判断，不伪造 postverify review，source 的 before/after 和 action 按可证明事实提供。见 [DR mutation 映射](src/cli/mutation/decision/services.rs)、[IR mutation 映射](src/cli/mutation/investigation/services.rs)、[evolve 映射](src/cli/output/identity.rs)。 |
-| 两域 `discard`、`rename` | 分别保留选择身份、实际影响、确认或恢复事实，以及 rename 的旧新身份、路径、影响与候选/资源归属信息。预检只表达计划。见 [DR 身份映射](src/cli/decision_identity.rs)、[IR 身份映射](src/cli/investigation_identity.rs) 和[共同事务输出](src/cli/output/transaction.rs)。 |
+| 两域 `new` action | 创建身份、路径、readiness、warning 及事务事实；DR 还提供 `decisionId`、可选 alignment preview。提交后失败仍可能已创建，不把 `ok: false` 当作零写入。见 [创建输出](src/cli/mutation/authoring/new.rs)。 |
+| 两域 `publish`（短命令或 action）、`set-relations` action；DR `evolve` action | 按操作保留选中或建立/归档身份、`preflight`、`relationReview` 及有依据的事务结果；计划 review 与实际结果分别判断，`relationReview` 的 source 包含有依据的 `before`、`after` 和 `action`。见 [DR mutation 映射](src/cli/mutation/decision/services.rs)、[IR mutation 映射](src/cli/mutation/investigation/services.rs)、[DR 生命周期映射](src/cli/mutation/decision/lifecycle.rs)。 |
+| 两域 `discard`、`rename` action | 分别保留选择身份、实际影响、确认或恢复事实，以及 rename 的旧新身份、路径、影响与候选/资源归属信息。预检只表达计划。见 [DR 身份映射](src/cli/decision_identity.rs)、[IR 身份映射](src/cli/investigation_identity.rs) 和[共同事务输出](src/cli/output/transaction.rs)。 |
 | 两域 `sync-index` | 区分 full / selected、preflight / 实际执行、`changedIds`、所选 ID、索引位置、状态、warning 和适用的 `coverage`；事务分支的字段可能不同于预检 DTO。见 [DR selected](src/mutations/sync/decision_selected_sync.rs)、[IR selected](src/mutations/sync/investigation_selected_sync.rs)、[IR full](src/mutations/sync/investigation_sync.rs) 和各域 mutation 映射。 |
 | 两域 `stage` | 适用范围、选择、实际 `writtenPaths`、`preservedPendingPaths`、`callerOwnedPaths`；DR 另有 `indexRelativePath`、`pendingFileCount`，IR 有 `indexPath`、`namespace`、`changed`、`state`。失败可含 `pending`、未知的 `changed: null` 和恢复提示。见 [stage 输出](src/cli/output/transaction.rs)。 |
-| DR `archive`、`mark-aligned`、`reactivate` | 受影响 ID、原/新状态和路径，及实际事务/预检事实。见 [lifecycle 输出](src/cli/output/transaction.rs) 和 [执行映射](src/cli/mutation/decision/lifecycle.rs)。 |
+| DR `archive`、`mark-aligned`（短命令或 action），`reactivate` action | 受影响 ID、原/新状态和路径，及实际事务/预检事实。见 [lifecycle 输出](src/cli/output/transaction.rs) 和 [执行映射](src/cli/mutation/decision/lifecycle.rs)。 |
 
-rename 两域分别提供 `oldName` / `newName`、候选和正式关系改写计数及 `affectedCountsScope: "selected-and-rewritten"`；IR 另有 `affectedResourceReferenceCount`，计量所选及实际改写来源中的资源字面引用。该范围不包含未选候选，不为计数读取或改写它们。IR 预检或失败时的计划使用 `plannedResourceOwnerMove`，实际结果使用 `resourceOwnerMoved`，不能以计划推断移动已完成。DR rename 对域内 Git pending 执行保护；冲突或无法证明时停止，不能覆盖 pending。IR discard 成功后的 `deletedResourceIds` 与历史确认需求 `requiresRecordedDeletionConfirmation` 分开表达；预检只提供 `plannedDeletedResourceIds`。
+rename 两域分别提供 `oldName` / `newName`、候选和正式关系改写计数及 `affectedCountsScope: "selected-and-rewritten"`；IR 另有 `affectedResourceReferenceCount`，计量所选及实际改写来源中的资源字面引用。该范围不包含未选候选，不为计数读取或改写它们。IR 预检或失败时的计划使用 `plannedResourceOwnerMove`，实际结果使用 `resourceOwnerMoved`，不能以计划推断移动已完成。DR rename 对域内 Git pending 执行保护；冲突或无法证明时停止，不能覆盖 pending。IR discard 成功后的 `deletedResourceIds` 与历史确认需求 `requiresRecordedDeletionConfirmation` 分开表达；失败结果若含 `plannedIdentity.plannedDeletedResourceIds`，它是计划，不表示实际删除。
 
 selected sync 和 stage 的多个 selector 诊断保留各自有序的 `target`、`reason`、`recovery` 及可证明的 scope、state、`causeCategory`、`operation`、`detail`；IR `reportCount` 仅在可信 baseline 已验证后提供。没有实际 I/O 错误细节时，`detail` 省略，不伪造 Node `realpath` 错误原文。
 
@@ -55,7 +70,7 @@ selected sync 和 stage 的多个 selector 诊断保留各自有序的 `target`�
 
 ### 调查资源诊断结果
 
-IR 的 `candidates`、`show-candidate`、`publish`（含预检）及成功 `check` 在结果对象中增加 `resourceReview`，保留原有 DTO 字段。其中 `summary` 为分类计数，findings 按优先级完整返回本次产生的全部明细，不设输出条数上限；stderr 仅提供有界预览。结构化字段、信号与覆盖解释见[资源诊断契约](../../skills/investigation-report/references/resource-review.md)。诊断为只读、非阻断观察；配置错误在业务操作前失败。查询 warning 可仅在 review 和 stderr 中提供，不要求复制到原 DTO 的 warnings。
+IR 的 `show --candidate`（列表／详情）、`publish`（短命令或 action，均含预演）及成功 `check` 在领域结果对象中提供 `resourceReview`，保留原有 DTO 字段。其中 `summary` 为分类计数，findings 按优先级完整返回本次产生的全部明细，不设输出条数上限；stderr 仅提供有界预览。结构化字段、信号与覆盖解释见[资源诊断契约](../../skills/investigation-report/references/resource-review.md)。诊断为只读、非阻断观察；配置错误在业务操作前失败。查询 warning 可仅在 review 和 stderr 中提供，不要求复制到原 DTO 的 warnings。
 
 ## 只读查询与选择性身份发现
 

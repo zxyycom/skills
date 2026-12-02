@@ -63,9 +63,7 @@ mod output;
 mod resource_review;
 
 pub use arguments::query::parse_query;
-use decision_identity::output_decision_identity;
 use help::{command_names, print_help};
-use investigation_identity::output_investigation_identity;
 use mutation::dispatch_mutation;
 use output::identity::*;
 use output::transaction::*;
@@ -251,17 +249,12 @@ fn handle_help(domain: Domain, raw: &[String]) -> Option<i32> {
 }
 
 const MUTATION_COMMANDS: &[&str] = &[
-    "new",
+    "batch",
     "publish",
-    "discard",
-    "rename",
-    "set-relations",
     "sync-index",
     "stage",
     "archive",
-    "evolve",
     "mark-aligned",
-    "reactivate",
 ];
 
 /// Parses and dispatches the selected command; invalid input fails closed.

@@ -1,4 +1,5 @@
 use super::registration::{ApprovedSource, SourceRoot};
+use crate::request_yaml;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -6,7 +7,6 @@ mod operation;
 mod semantics;
 pub use operation::{Metadata, Operation, PackMember};
 mod wire;
-mod yaml;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -152,7 +152,7 @@ struct PreviewItem {
 
 impl Request {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut value = yaml::document(text)?;
+        let mut value = request_yaml::document(text)?;
         wire::normalize(&mut value)?;
         let mut request: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
         request.validate()?;

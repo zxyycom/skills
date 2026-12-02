@@ -14,12 +14,12 @@
 | --- | --- |
 | 来源配置、key 引用或选择错误 | 用相同定位参数读取 help 的来源诊断，按[来源配置与帮助](source-selection.md)核对并修正配置或选择。 |
 | 组合查询只有部分来源成功 | 保留逐源成功结果与失败诊断，修复失败来源后按需重查；后续写入先按 [CLI 定位与选择](cli-operations.md#定位与选择)确认单源目标。 |
-| new 已成功，正文或资源 readiness 未就绪 | 候选已创建，继续编辑和 show-candidate；需要写前审阅预计影响时再显式 publish preflight。 |
+| new 已成功，正文或资源 readiness 未就绪 | 候选已创建，继续编辑和 `show --candidate <selector>`；需要写前审阅预计影响时再运行 `publish <selector> --preflight`。 |
 | new 返回失败但结果表明已创建或改变 | 保留已创建候选，核对真实 ID、路径与内容；先处理实际残留，不重做 new。非零不表示未创建。 |
-| 候选单独未就绪 | 用 show-candidate 或 publish preflight 核对正文、关系和直接资源，按具体缺口修正。 |
+| 候选单独未就绪 | 用 `show --candidate <selector>` 或 `publish <selector> --preflight` 核对正文、关系和直接资源，按具体缺口修正。 |
 | content 或 metadata 搜索报索引不可用 | 先修复来源并显式恢复索引；content 只匹配发布范围内的当前文本。 |
 | 搜索结果被截断 | 收紧筛选或调整允许的返回预算，保留记录发现的覆盖边界。 |
-| 只有搜索预览被截断 | 用 show 读取已返回 ID 的完整正文；预览不完整不代表记录发现不完整。 |
+| 只有搜索预览被截断 | 用 `show <selector>` 读取已返回 ID 的完整正文；预览不完整不代表记录发现不完整。 |
 | 手工正式来源变化，或索引缺失、损坏、陈旧 | 核对完整正式报告与资源后运行 `sync-index`（默认写入，`--preflight` 零写入预演）；publish 只处理所选候选，不接纳这些变化。 |
 | 严格 check、关系事务、正式删除报索引陈旧或无效 | 未解释的异常先运行默认全量 `check` 区分来源与索引问题；已知合法来源变化直接 `sync-index` 发布当前投影，再重试原动作。 |
 | stage 的发布索引无效，或所选来源不符合发布投影 | 先按诊断区分 metadata 与所选来源问题：索引无效时修复或重建；所选来源用局部 `check --id` 定位，合法变化由 `sync-index` 发布后重试。stage 的验证范围见[待提交快照](cli-operations.md#待提交快照)。 |
@@ -66,7 +66,7 @@ legacy ID 与日期 ID 同 name 时，先从合法索引取得 sourcePath 读取
 
 ## 中断写入
 
-停止后续 mutation，先读取错误、诊断和实际存在的 `changed`、`committed`、`writtenPaths`、`unknownPaths`；未知不代表未写入。检查 Markdown、索引、资源及 Git pending，与可信版本逐项对账。已有文件替换和新文件独占创建不提供多文件原子事务；初始化失败可能留下部分文件。工具不承诺普遍备份或自动回滚。
+停止后续写入。若为 `batch` 中断，先按[逐项结果](batch-requests.md#校验预演和执行)区分已完成、停止和未执行的项。再按所涉对象读取错误、诊断和实际存在的 `changed`、`committed`、`writtenPaths`、`unknownPaths`；未知不代表未写入。检查 Markdown、索引、资源及 Git pending，与可信版本逐项对账。已有文件替换和新文件独占创建不提供多文件原子事务；初始化失败可能留下部分文件。工具不承诺普遍备份或自动回滚。
 
 仅在当前授权覆盖目标与影响、且可信来源足以确定完整旧状态或新状态时恢复；不能确定时保留现场并请求判断。修复原因并重新观察后才显式重试，不因非零退出直接重做操作。stage 不提供并发 CAS，pending 不是工作区备份。
 
@@ -79,6 +79,6 @@ legacy ID 与日期 ID 同 name 时，先从合法索引取得 sourcePath 读取
 
 ## 恢复验收
 
-恢复出完整正式集合后运行全量 `check`。需要重建索引时，先核对正式报告与资源，再 sync-index，随后 check；合法 candidates 保持独立。候选问题用 show-candidate 或 publish preflight 验证。
+恢复出完整正式集合后运行全量 `check`。需要重建索引时，先核对正式报告与资源，再 sync-index，随后 check；合法 candidates 保持独立。候选问题用 `show --candidate <selector>` 或 `publish <selector> --preflight` 验证。
 
 交付说明实际恢复的对象、旧/新状态判断、运行的验证及剩余未知。清理未完成或范围仍不确定时，明确下一步所需的用户决定，不将局部成功报告为整体恢复。

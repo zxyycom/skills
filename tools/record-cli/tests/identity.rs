@@ -7,6 +7,31 @@ use record_cli::{
     transaction,
 };
 use std::collections::BTreeMap;
+use std::{
+    path::Path,
+    process::{Command, Output},
+};
+
+fn decision_cli(root: &Path, action_args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_decision-records"));
+    command
+        .current_dir(root)
+        .args(action_args)
+        .args(["--decisions-dir", "decisions", "--json"]);
+    command
+}
+
+fn decision_batch(root: &Path, yaml: &str, mode: &str) -> Output {
+    let request = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(request.path(), yaml).unwrap();
+    decision_cli(root, &["batch"])
+        .arg("--request-file")
+        .arg(request.path())
+        .arg(mode)
+        .output()
+        .unwrap()
+}
+
 fn fixture() -> (tempfile::TempDir, source::Root) {
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("decisions");

@@ -5,24 +5,12 @@ use super::*;
 fn identity_failure_reports_prepared_plan_separately_from_actual_writes() {
     let root = tempfile::tempdir().unwrap();
     let binary = env!("CARGO_BIN_EXE_decision-records");
+    let request = root.path().join("request.yaml");
+    std::fs::write(&request, "operations:\n  - action: new\n    name: sample\n    title: Sample\n    purpose: Purpose\n    background: Background\n    decision: Decision\n    tags: [test]\n").unwrap();
     let create = Command::new(binary)
-        .args([
-            "new",
-            "sample",
-            "--title",
-            "Sample",
-            "--purpose",
-            "Purpose",
-            "--background",
-            "Background",
-            "--decision",
-            "Decision",
-            "--tag",
-            "test",
-            "--root",
-            root.path().to_str().unwrap(),
-            "--json",
-        ])
+        .args(["batch", "--request-file"])
+        .arg(&request)
+        .args(["--apply", "--root", root.path().to_str().unwrap(), "--json"])
         .output()
         .unwrap();
     assert!(
@@ -30,29 +18,37 @@ fn identity_failure_reports_prepared_plan_separately_from_actual_writes() {
         "{}",
         String::from_utf8_lossy(&create.stdout)
     );
+    std::fs::write(
+        &request,
+        "operations:\n  - action: rename\n    selector: missing\n    to: renamed\n",
+    )
+    .unwrap();
     let unprepared = Command::new(binary)
-        .args([
-            "rename",
-            "missing",
-            "renamed",
-            "--root",
-            root.path().to_str().unwrap(),
-            "--json",
-        ])
+        .args(["batch", "--request-file"])
+        .arg(&request)
+        .args(["--apply", "--root", root.path().to_str().unwrap(), "--json"])
         .output()
         .unwrap();
-    let unprepared_json: serde_json::Value = serde_json::from_slice(&unprepared.stdout).unwrap();
     assert_eq!(unprepared.status.code(), Some(1));
-    assert!(unprepared_json["result"].get("plannedIdentity").is_none());
+    let unprepared: serde_json::Value = serde_json::from_slice(&unprepared.stdout).unwrap();
+    assert_eq!(unprepared["result"]["status"], "stopped", "{unprepared}");
+    let item = &unprepared["result"]["operations"][0];
+    assert_eq!(item["action"], "rename", "{unprepared}");
+    assert_eq!(item["status"], "failed", "{unprepared}");
+    assert!(
+        item["result"].get("plannedIdentity").is_none(),
+        "{unprepared}"
+    );
+    std::fs::write(
+        &request,
+        "operations:\n  - action: rename\n    selector: sample\n    to: renamed\n",
+    )
+    .unwrap();
     let mut rename = Command::new(binary);
-    rename.args([
-        "rename",
-        "sample",
-        "renamed",
-        "--root",
-        root.path().to_str().unwrap(),
-        "--json",
-    ]);
+    rename
+        .args(["batch", "--request-file"])
+        .arg(&request)
+        .args(["--apply", "--root", root.path().to_str().unwrap(), "--json"]);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -80,30 +76,25 @@ fn identity_failure_reports_prepared_plan_separately_from_actual_writes() {
     );
     let response: serde_json::Value = serde_json::from_slice(&failed.stdout).unwrap();
     assert_eq!(response["ok"], false);
-    assert_eq!(response["result"]["plannedIdentity"]["oldName"], "sample");
-    assert_eq!(response["result"]["plannedIdentity"]["newName"], "renamed");
+    assert_eq!(response["result"]["status"], "stopped", "{response}");
+    let item = &response["result"]["operations"][0];
+    assert_eq!(item["action"], "rename", "{response}");
+    assert_eq!(item["status"], "failed", "{response}");
+    let result = &item["result"];
+    let plan = &result["plannedIdentity"];
+    assert_eq!(plan["oldName"], "sample");
+    assert_eq!(plan["newName"], "renamed");
+    assert_eq!(plan["affectedEstablishedRelationCount"], 0);
     assert_eq!(
-        response["result"]["plannedIdentity"]["affectedEstablishedRelationCount"],
-        0
-    );
-    assert_eq!(
-        response["result"]["plannedIdentity"]["oldId"]
-            .as_str()
-            .unwrap()
-            .rsplit('-')
-            .next(),
+        plan["oldId"].as_str().unwrap().rsplit('-').next(),
         Some("sample")
     );
     assert_eq!(
-        response["result"]["plannedIdentity"]["newId"]
-            .as_str()
-            .unwrap()
-            .rsplit('-')
-            .next(),
+        plan["newId"].as_str().unwrap().rsplit('-').next(),
         Some("renamed")
     );
-    assert!(response["result"].get("oldId").is_none());
-    assert!(response["result"].get("verification").is_none());
+    assert!(result.get("oldId").is_none(), "{response}");
+    assert!(result.get("verification").is_none(), "{response}");
 }
 
 #[test]

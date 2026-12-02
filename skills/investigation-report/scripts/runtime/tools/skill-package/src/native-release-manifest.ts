@@ -32,7 +32,9 @@ export const nativeSchemaFiles: Readonly<
   "investigation-report": ["investigation-index.schema.json"],
   "resource-records": [
     "resource-record.schema.json",
-    "resource-index.schema.json"
+    "resource-index.schema.json",
+    "eagle-version-request.schema.json",
+    "eagle-version-index.schema.json"
   ]
 };
 

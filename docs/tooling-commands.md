@@ -60,8 +60,8 @@
 
 ```bash
 bun run change-plan -- list
-bun run decision-records -- candidates
-bun run investigation-report -- list
+bun run decision-records -- show --candidate
+bun run investigation-report -- show
 bun run task-graph -- task list
 bun run test-evidence -- tags
 bun run validate-skill -- skills/task-graph

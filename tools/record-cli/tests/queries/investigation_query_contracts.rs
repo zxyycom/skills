@@ -73,7 +73,7 @@ fn investigation_relation_evidence_is_stable_under_reversed_entries() {
         .unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_investigation-report"))
             .args([
-                "list",
+                "show",
                 "--relation-type",
                 "归并",
                 "--json",
@@ -138,24 +138,24 @@ fn investigation_cli_global_positions_cwd_and_output_shapes() {
         root_arg,
         "--investigations-dir",
         "custom",
-        "list",
+        "show",
         "--json",
     ]);
     let after = run(&[
-        "list",
+        "show",
         "--root",
         root_arg,
         "--investigations-dir",
         "custom",
         "--json",
     ]);
-    let cwd = run(&["--investigations-dir", "custom", "list", "--json"]);
+    let cwd = run(&["--investigations-dir", "custom", "show", "--json"]);
     let envelope: Value = serde_json::from_str(&before).unwrap();
     assert_eq!(envelope["version"], 2);
     assert_eq!(envelope["ok"], true);
     assert_eq!(envelope, serde_json::from_str::<Value>(&after).unwrap());
     assert_eq!(envelope, serde_json::from_str::<Value>(&cwd).unwrap());
-    let pretty = run(&["list", "--investigations-dir", "custom"]);
+    let pretty = run(&["show", "--investigations-dir", "custom"]);
     assert!(pretty.contains("\n  "));
     assert_eq!(
         serde_json::from_str::<Value>(&pretty).unwrap(),
@@ -189,7 +189,8 @@ fn investigation_content_search_keeps_filter_evidence() {
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_investigation-report"))
         .args([
-            "search",
+            "show",
+            "--query",
             "needle",
             "--in",
             "content",

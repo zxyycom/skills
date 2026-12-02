@@ -4,6 +4,8 @@
 
 ## 程序化结果到 JSON 的映射
 
+下表的历史动作名表示信息粒度，而非现行独立命令：候选、列表、搜索和详情均由 `show` 的对应模式承接，写动作由 `batch` action 承接；`publish`、决策的 `archive` 与 `mark-aligned` 另有短命令。`show` 的 envelope command 为 `show`，batch 逐项结果与停止语义见[机器协议](protocol.md#batch-结果)。
+
 以下是对旧领域结果所需信息粒度的兼容验收清单，不是宣称当前实现已逐字段实现。以[机器协议](protocol.md)所列原生 DTO 和输出分支为现行实现定位，以历史领域源码结果和行为契约为独立预期；对应关系和语义需要逐命令、成功及失败分支验证。version 2 移除不再产生事实的 `verification`、`outcome` 恢复状态、`recoveryBackups`、`recoveryDirectories` 和 `cleanupErrors`；下表其他业务信息仍须保留，不能通过恒空兼容壳虚构事实。字段缺失不得由其他字段的相似名称推定等价；只有有证据的分支才输出恢复事实，不能将不存在的值虚构为 null 或成功。
 
 | 命令 | 待核对的业务信息及原生映射 |

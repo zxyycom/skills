@@ -13,15 +13,28 @@ mod arguments;
 mod decision;
 mod investigation;
 mod relations;
+pub(crate) mod request;
 
 use arguments::parse_args;
-use relations::{decision_kind, groups, investigation_kind, pair, relations};
+use relations::{decision_kind, investigation_kind};
 
 #[derive(Debug)]
 pub enum MutationCommand {
+    Batch {
+        domain: Domain,
+        request_file: String,
+        mode: BatchMode,
+    },
     Decision(DecisionCommand),
     Investigation(InvestigationCommand),
 }
+#[derive(Clone, Copy, Debug)]
+pub enum BatchMode {
+    Static,
+    Preflight,
+    Apply,
+}
+
 #[derive(Debug)]
 pub struct MutationInvocation {
     pub config: Option<String>,
@@ -71,17 +84,6 @@ impl Args {
         }
     }
 }
-fn parse_tags(args: &Args, required: bool) -> Result<Vec<String>, ArgumentError> {
-    let tags = args.values("tag");
-    if (required && tags.is_empty())
-        || tags.iter().any(|tag| !crate::domains::is_kebab(tag))
-        || tags.iter().collect::<HashSet<_>>().len() != tags.len()
-    {
-        return Err(ArgumentError("invalid or duplicate tags".into()));
-    }
-    Ok(tags)
-}
-
 fn alignment(s: &str) -> Result<Alignment, ArgumentError> {
     match s {
         "aligned" => Ok(Alignment::Aligned),
@@ -110,98 +112,24 @@ fn normalized(value: &str) -> String {
 }
 
 const MUTATION_OPTIONS: &[(Domain, &str, &[&str])] = &[
-    (Domain::Decision, "archive", &["keep-unrecorded-history"]),
-    (Domain::Decision, "mark-aligned", &[]),
-    (Domain::Decision, "reactivate", &["alignment", "preflight"]),
     (
         Domain::Decision,
-        "evolve",
-        &[
-            "successor",
-            "discard",
-            "delete-recorded",
-            "keep-unrecorded-history",
-            "preflight",
-            "source",
-            "relation",
-            "relation-summary",
-            "clear-relations",
-        ],
-    ),
-    (
-        Domain::Decision,
-        "new",
-        &[
-            "title",
-            "tag",
-            "relation",
-            "relation-summary",
-            "purpose",
-            "background",
-            "decision",
-            "preflight-alignment",
-        ],
+        "batch",
+        &["request-file", "apply", "preflight"],
     ),
     (
         Domain::Investigation,
-        "new",
-        &[
-            "title",
-            "tag",
-            "relation",
-            "relation-summary",
-            "question",
-            "formed-at",
-        ],
+        "batch",
+        &["request-file", "apply", "preflight"],
     ),
+    (Domain::Decision, "archive", &["keep-unrecorded-history"]),
+    (Domain::Decision, "mark-aligned", &[]),
     (
         Domain::Decision,
         "publish",
-        &["preflight", "alignment", "keep-unrecorded-history"],
+        &["alignment", "keep-unrecorded-history", "preflight"],
     ),
     (Domain::Investigation, "publish", &["preflight"]),
-    (Domain::Decision, "discard", &["delete-recorded"]),
-    (
-        Domain::Investigation,
-        "discard",
-        &["delete-recorded", "delete-owned-resources"],
-    ),
-    (
-        Domain::Decision,
-        "rename",
-        &["preflight", "rename-recorded-decision"],
-    ),
-    (
-        Domain::Investigation,
-        "rename",
-        &[
-            "preflight",
-            "rename-recorded-report",
-            "rename-recorded-candidate",
-        ],
-    ),
-    (
-        Domain::Decision,
-        "set-relations",
-        &[
-            "source",
-            "relation",
-            "relation-summary",
-            "clear-relations",
-            "preflight",
-        ],
-    ),
-    (
-        Domain::Investigation,
-        "set-relations",
-        &[
-            "source",
-            "relation",
-            "relation-summary",
-            "clear-relations",
-            "preflight",
-        ],
-    ),
     (Domain::Decision, "sync-index", &["select", "preflight"]),
     (
         Domain::Investigation,
@@ -233,14 +161,6 @@ fn allowed_options(domain: Domain, command: &str) -> Result<Vec<&'static str>, A
 
 fn validate_options(domain: Domain, command: &str, args: &Args) -> Result<(), ArgumentError> {
     let allowed = allowed_options(domain, command)?;
-    let repeatable = [
-        "tag",
-        "relation",
-        "relation-summary",
-        "source",
-        "select",
-        "successor",
-    ];
     let mut count = HashMap::new();
     for (key, _) in &args.options {
         if !allowed.contains(&key.as_str()) {
@@ -248,10 +168,7 @@ fn validate_options(domain: Domain, command: &str, args: &Args) -> Result<(), Ar
         }
         let n = count.entry(key).or_insert(0usize);
         *n += 1;
-        if *n > 1
-            && !repeatable.contains(&key.as_str())
-            && !(key == "clear-relations" && args.has("source"))
-        {
+        if *n > 1 && key != "select" {
             return Err(ArgumentError(format!("--{key} may occur only once")));
         }
     }
@@ -269,17 +186,6 @@ fn validate_selectors(command: &str, args: &Args) -> Result<(), ArgumentError> {
         if selectors.iter().collect::<HashSet<_>>().len() != selectors.len() {
             return Err(ArgumentError("duplicate selector".into()));
         }
-    }
-    if command == "sync-index" {
-        return Ok(());
-    }
-    let selections: Vec<_> = args
-        .values("select")
-        .iter()
-        .map(|value| normalized(value))
-        .collect();
-    if selections.iter().collect::<HashSet<_>>().len() != selections.len() {
-        return Err(ArgumentError("duplicate selector".into()));
     }
     Ok(())
 }
@@ -308,10 +214,7 @@ pub fn parse_mutation(
         .one(domain.directory_option())
         .unwrap_or_else(|| domain.default_directory().into());
     let json = args.has("json");
-    let parsed = match domain {
-        Domain::Decision => decision::parse(command, &args)?,
-        Domain::Investigation => investigation::parse(command, &args)?,
-    };
+    let parsed = parse_action(domain, command, &args)?;
     Ok(MutationInvocation {
         config: args.one("config"),
         key: args.one("key"),
@@ -321,6 +224,43 @@ pub fn parse_mutation(
         json,
         command: parsed,
     })
+}
+
+fn parse_action(
+    domain: Domain,
+    command: &str,
+    args: &Args,
+) -> Result<MutationCommand, ArgumentError> {
+    if command == "batch" {
+        args.positionals(0, 0)?;
+        let mode = match (args.has("apply"), args.has("preflight")) {
+            (true, true) => {
+                return Err(ArgumentError("--apply conflicts with --preflight".into()));
+            }
+            (true, false) => BatchMode::Apply,
+            (false, true) => BatchMode::Preflight,
+            (false, false) => BatchMode::Static,
+        };
+        return Ok(MutationCommand::Batch {
+            domain,
+            request_file: args.required("request-file")?,
+            mode,
+        });
+    }
+    match domain {
+        Domain::Decision => decision::parse(command, args),
+        Domain::Investigation => investigation::parse(command, args),
+    }
+}
+
+impl MutationCommand {
+    pub(crate) fn domain(&self) -> Domain {
+        match self {
+            Self::Batch { domain, .. } => *domain,
+            Self::Decision(_) => Domain::Decision,
+            Self::Investigation(_) => Domain::Investigation,
+        }
+    }
 }
 
 #[cfg(test)]

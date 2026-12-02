@@ -8,7 +8,7 @@ use crate::{
         publish::{PendingFile, PendingUpdate, ReplacementFailure},
     },
     index::{DomainDefinition, IndexError, ValidatedIndex, parse_index},
-    source::{self, ExpectedFile, RelativePath, Root},
+    source::{self, RelativePath, Root},
 };
 use std::{collections::BTreeSet, path::PathBuf};
 mod acquisition;
@@ -19,7 +19,6 @@ pub(super) use acquisition::{Acquisition, acquire};
 pub(super) use history::capture_baseline;
 pub(super) use pending::{
     Preservation, count_scope, decision_pending_basename, preserved_paths, validate_scope,
-    validated_pending_index,
 };
 
 #[derive(Debug)]
@@ -103,9 +102,10 @@ pub struct IndexStageResult {
     pub pending_file_count: usize,
     pub pending_before: git::PendingSnapshot,
 }
-pub(super) struct Phase {
-    pub(super) workspace: ExpectedFile,
+pub(super) struct Phase<S> {
+    pub(super) workspace: ValidatedIndex<S>,
     pub(super) pending: ContentSnapshot,
+    pub(super) pending_index: Option<ValidatedIndex<S>>,
     pub(super) selected: Vec<String>,
     pub(super) target: Vec<u8>,
 }
@@ -138,6 +138,7 @@ where
             name,
             scope: StageScope::Index,
             extra_ids: &[],
+            pending: None,
         },
     )?;
     validate_scope(index_path, before.pending.membership())?;
@@ -150,7 +151,7 @@ fn index_report<'a, D: DomainDefinition>(
     index_path: &'a RelativePath,
     revision: Option<&'a str>,
     domain: &D,
-    before: &Phase,
+    before: &Phase<D::State>,
 ) -> Result<StageReport<'a>, IndexStageError> {
     let updated_paths = vec![index_path.as_path().to_owned()];
     let caller_owned_paths = caller_owned_sources(domain, index_path, before)?;
@@ -173,9 +174,9 @@ struct IndexPublication<'a> {
     index_path: &'a RelativePath,
 }
 impl IndexPublication<'_> {
-    fn publish(
+    fn publish<S>(
         &self,
-        before: Phase,
+        before: Phase<S>,
         report: StageReport<'_>,
     ) -> Result<IndexStageResult, IndexStageError> {
         let updates = [PendingUpdate {
@@ -199,18 +200,12 @@ impl IndexPublication<'_> {
 fn caller_owned_sources<D: DomainDefinition>(
     domain: &D,
     index_path: &RelativePath,
-    before: &Phase,
+    before: &Phase<D::State>,
 ) -> Result<Vec<PathBuf>, IndexStageError> {
     if domain.namespace() == "decisions" {
-        let source = match &before.workspace {
-            ExpectedFile::Present(snapshot) => checked_index(&snapshot.bytes, domain)?,
-            ExpectedFile::Missing => {
-                return Err(IndexStageError::Selection("workspace index missing".into()));
-            }
-        };
         let mut paths = Vec::new();
         for id in &before.selected {
-            if let Some(state) = source.index().entries.get(id) {
+            if let Some(state) = before.workspace.index().entries.get(id) {
                 let path = indexed_source_path(index_path, state)?;
                 paths.push(path);
             }

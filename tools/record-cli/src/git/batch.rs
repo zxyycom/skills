@@ -1,4 +1,4 @@
-use super::*;
+use super::{GitError, blob::verify_blob, command, read_blob, valid_oid};
 
 /// Read only requested object identities, verifying Git's batch protocol and payload hashes.
 pub(super) fn read_blobs(
@@ -78,7 +78,7 @@ pub(super) fn parse_batch(
             return Err(GitError::InvalidOutput("truncated batch payload"));
         }
         let bytes = &output[start..finish];
-        verify_payload(oid, bytes)?;
+        verify_blob(oid, bytes)?;
         result.insert((*oid).clone(), bytes.to_vec());
         offset = finish + 1;
     }
@@ -105,35 +105,4 @@ fn parse_header(bytes: &[u8], oid: &str) -> Result<usize, GitError> {
     }
     size.parse()
         .map_err(|_| GitError::InvalidOutput("invalid batch size"))
-}
-
-fn verify_payload(oid: &str, bytes: &[u8]) -> Result<(), GitError> {
-    use sha2::Digest;
-    let size = bytes.len();
-    let prefix = format!("blob {size}\0");
-    let actual = if oid.len() == 40 {
-        checked_sha1(prefix.as_bytes(), bytes)?
-    } else {
-        let mut hash = sha2::Sha256::new();
-        hash.update(prefix.as_bytes());
-        hash.update(bytes);
-        format!("{:x}", hash.finalize())
-    };
-    if actual != oid {
-        return Err(GitError::InvalidOutput("blob identity mismatch"));
-    }
-    Ok(())
-}
-
-/// SHA-1 collision detection covers both Git's object header and its payload.
-pub(super) fn checked_sha1(prefix: &[u8], bytes: &[u8]) -> Result<String, GitError> {
-    let mut hash = sha1collisiondetection::Sha1CD::configure()
-        .detect_collisions(true)
-        .build();
-    hash.update(prefix);
-    hash.update(bytes);
-    let digest = hash
-        .finalize_cd()
-        .map_err(|_| GitError::InvalidOutput("SHA-1 collision detected"))?;
-    Ok(format!("{digest:x}"))
 }

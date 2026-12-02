@@ -10,4 +10,4 @@ Contract:
 - 已进入 Git HEAD 的候选 rename 必须使用候选专属确认。
 
 Proves:
-- 真实 Git 中无确认和仅正式报告确认均拒绝；提供 rename-recorded-candidate 后提交。
+- 真实 Git 中通过 batch 应用时，无确认和仅 rename_recorded_report 均拒绝，原候选字节不变；提供 rename_recorded_candidate 后提交并移动候选路径。

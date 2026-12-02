@@ -221,15 +221,21 @@ fn decision_rename_rewrites_index_visible_referrer_and_rejects_stale_source() {
     assert!(transaction::preflight(&root, &mut op).is_err());
     assert!(!base.join("archive/new.md").exists());
     std::fs::write(base.join("referrer.md"), &referring).unwrap();
+    let request = dir.path().join("rename-preview.yaml");
+    std::fs::write(
+        &request,
+        "operations:\n  - action: rename\n    selector: original\n    to: new\n",
+    )
+    .unwrap();
     let preview = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
         .arg("--root")
         .arg(dir.path())
         .args([
             "--decisions-dir",
             "decisions",
-            "rename",
-            "original",
-            "new",
+            "batch",
+            "--request-file",
+            request.to_str().unwrap(),
             "--preflight",
             "--json",
         ])
@@ -241,10 +247,16 @@ fn decision_rename_rewrites_index_visible_referrer_and_rejects_stale_source() {
         String::from_utf8_lossy(&preview.stdout)
     );
     let json: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert_eq!(json["result"]["affectedEstablishedRelationCount"], 1);
-    assert_eq!(json["result"]["affectedCandidateRelationCount"], 0);
     assert_eq!(
-        json["result"]["affectedCountsScope"],
+        json["result"]["operations"][0]["result"]["affectedEstablishedRelationCount"],
+        1
+    );
+    assert_eq!(
+        json["result"]["operations"][0]["result"]["affectedCandidateRelationCount"],
+        0
+    );
+    assert_eq!(
+        json["result"]["operations"][0]["result"]["affectedCountsScope"],
         "selected-and-rewritten"
     );
     let result = transaction::run_transaction(&root, &mut op);
@@ -266,6 +278,12 @@ fn decision_history_unavailable_fails_closed_before_any_write() {
     let base = dir.path().join("decisions");
     let before = std::fs::read(base.join("original.md")).unwrap();
     let index_before = std::fs::read(base.join("decision-index.json")).unwrap();
+    let request = dir.path().join("rename.yaml");
+    std::fs::write(
+        &request,
+        "operations:\n  - action: rename\n    selector: original\n    to: renamed\n",
+    )
+    .unwrap();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
         .env("PATH", "")
         .arg("--root")
@@ -273,9 +291,10 @@ fn decision_history_unavailable_fails_closed_before_any_write() {
         .args([
             "--decisions-dir",
             "decisions",
-            "rename",
-            "original",
-            "renamed",
+            "batch",
+            "--request-file",
+            request.to_str().unwrap(),
+            "--apply",
             "--json",
         ])
         .output()

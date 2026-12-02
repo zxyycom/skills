@@ -6,15 +6,21 @@ fn cli_rename_preflight_and_execution_are_distinct() {
     let c = dir.path().join("docs/investigations");
     std::fs::create_dir_all(&c).unwrap();
     std::fs::write(c.join("_candidate.old"), report("261106-old", false)).unwrap();
+    let request = dir.path().join("rename.yaml");
+    std::fs::write(
+        &request,
+        "operations:\n  - action: rename\n    selector: 261106-old\n    to: new\n",
+    )
+    .unwrap();
     let call = |preflight: bool| {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"));
         command
-            .args(["rename", "261106-old", "new", "--root"])
+            .args(["batch", "--request-file"])
+            .arg(&request)
+            .arg("--root")
             .arg(dir.path())
             .arg("--json");
-        if preflight {
-            command.arg("--preflight");
-        }
+        command.arg(if preflight { "--preflight" } else { "--apply" });
         command.output().unwrap()
     };
     let preview = call(true);
@@ -25,10 +31,22 @@ fn cli_rename_preflight_and_execution_are_distinct() {
         String::from_utf8_lossy(&preview.stderr)
     );
     let preview_json: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert_eq!(preview_json["result"]["oldName"], "old");
-    assert_eq!(preview_json["result"]["newName"], "new");
-    assert_eq!(preview_json["result"]["affectedResourceReferenceCount"], 0);
-    assert_eq!(preview_json["result"]["planOutcome"], "preflight");
+    assert_eq!(
+        preview_json["result"]["operations"][0]["result"]["oldName"],
+        "old"
+    );
+    assert_eq!(
+        preview_json["result"]["operations"][0]["result"]["newName"],
+        "new"
+    );
+    assert_eq!(
+        preview_json["result"]["operations"][0]["result"]["affectedResourceReferenceCount"],
+        0
+    );
+    assert_eq!(
+        preview_json["result"]["operations"][0]["result"]["planOutcome"],
+        "preflight"
+    );
     assert!(c.join("_candidate.old").exists());
     let actual = call(false);
     assert!(
@@ -40,7 +58,7 @@ fn cli_rename_preflight_and_execution_are_distinct() {
     assert!(c.join("_candidate.new").exists());
     assert!(!c.join("_candidate.old").exists());
     let json: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
-    assert_eq!(json["result"]["status"], "ok");
+    assert_eq!(json["result"]["operations"][0]["result"]["status"], "ok");
 }
 #[test]
 fn discard_candidate_with_incomplete_scaffold_and_unreferenced_owner_resource() {
@@ -89,8 +107,16 @@ fn published_resource_owner_move_rewrites_shared_links_and_rejects_shared_discar
     );
     assert!(!out.committed);
     assert!(c.join("_resources/261106-old/nested/file.txt").exists());
+    let request = dir.path().join("rename.yaml");
+    std::fs::write(
+        &request,
+        "operations:\n  - action: rename\n    selector: 261106-old\n    to: new\n",
+    )
+    .unwrap();
     let preview = std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"))
-        .args(["rename", "261106-old", "new", "--root"])
+        .args(["batch", "--request-file"])
+        .arg(&request)
+        .arg("--root")
         .arg(dir.path())
         .args([
             "--investigations-dir",
@@ -106,9 +132,19 @@ fn published_resource_owner_move_rewrites_shared_links_and_rejects_shared_discar
         String::from_utf8_lossy(&preview.stdout)
     );
     let json: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert_eq!(json["result"]["affectedResourceReferenceCount"], 2);
-    assert_eq!(json["result"]["plannedResourceOwnerMove"], true);
-    assert!(json["result"].get("resourceOwnerMoved").is_none());
+    assert_eq!(
+        json["result"]["operations"][0]["result"]["affectedResourceReferenceCount"],
+        2
+    );
+    assert_eq!(
+        json["result"]["operations"][0]["result"]["plannedResourceOwnerMove"],
+        true
+    );
+    assert!(
+        json["result"]["operations"][0]["result"]
+            .get("resourceOwnerMoved")
+            .is_none()
+    );
     let out = run(
         dir.path(),
         &mut op(Action::Rename {
@@ -167,10 +203,18 @@ fn cli_owner_move_preserves_resources() {
     std::fs::create_dir_all(owner.join("nested")).unwrap();
     std::fs::write(c.join("_candidate.old"), report("261106-old", true)).unwrap();
     std::fs::write(owner.join("nested/file.txt"), b"mode evidence").unwrap();
+    let request = dir.path().join("rename.yaml");
+    std::fs::write(
+        &request,
+        "operations:\n  - action: rename\n    selector: 261106-old\n    to: new\n",
+    )
+    .unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"))
-        .args(["rename", "261106-old", "new", "--root"])
+        .args(["batch", "--request-file"])
+        .arg(&request)
+        .arg("--root")
         .arg(dir.path())
-        .arg("--json")
+        .args(["--apply", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -180,25 +224,45 @@ fn cli_owner_move_preserves_resources() {
         String::from_utf8_lossy(&output.stderr)
     );
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(result["result"]["committed"], true);
-    assert_eq!(result["result"]["affectedResourceReferenceCount"], 1);
-    assert_eq!(result["result"]["affectedCandidateRelationCount"], 0);
-    assert_eq!(result["result"]["affectedEstablishedRelationCount"], 0);
+    assert_eq!(
+        result["result"]["operations"][0]["result"]["committed"],
+        true
+    );
+    assert_eq!(
+        result["result"]["operations"][0]["result"]["affectedResourceReferenceCount"],
+        1
+    );
+    assert_eq!(
+        result["result"]["operations"][0]["result"]["affectedCandidateRelationCount"],
+        0
+    );
+    assert_eq!(
+        result["result"]["operations"][0]["result"]["affectedEstablishedRelationCount"],
+        0
+    );
     let moved = c.join("_resources/261106-new");
     assert_eq!(
         std::fs::read(moved.join("nested/file.txt")).unwrap(),
         b"mode evidence"
     );
     assert!(!owner.exists());
+    let discard_request = dir.path().join("discard.yaml");
+    std::fs::write(
+        &discard_request,
+        "operations:\n  - action: discard\n    selector: 261106-new\n",
+    )
+    .unwrap();
     let denied = std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"))
-        .args(["discard", "261106-new", "--root"])
+        .args(["batch", "--request-file"])
+        .arg(&discard_request)
+        .arg("--root")
         .arg(dir.path())
-        .arg("--json")
+        .args(["--apply", "--json"])
         .output()
         .unwrap();
     assert_eq!(denied.status.code(), Some(1));
     let failure: serde_json::Value = serde_json::from_slice(&denied.stdout).unwrap();
-    let diagnostic = &failure["diagnostics"][0];
+    let diagnostic = &failure["result"]["operations"][0]["diagnostics"][0];
     assert_eq!(diagnostic["target"], "261106-new");
     assert!(
         diagnostic["reason"]
@@ -210,20 +274,33 @@ fn cli_owner_move_preserves_resources() {
         diagnostic["recovery"]
             .as_str()
             .unwrap()
-            .contains("--delete-owned-resources")
+            .contains("delete_owned_resources: true")
     );
-    assert_eq!(failure["result"]["changed"], false);
-    assert_eq!(failure["result"]["committed"], false);
-    assert!(failure["result"].get("deletedResourceIds").is_none());
+    assert_eq!(
+        failure["result"]["operations"][0]["result"]["changed"],
+        false
+    );
+    assert_eq!(
+        failure["result"]["operations"][0]["result"]["committed"],
+        false
+    );
+    assert!(
+        failure["result"]["operations"][0]["result"]
+            .get("deletedResourceIds")
+            .is_none()
+    );
     assert_eq!(
         std::fs::read(moved.join("nested/file.txt")).unwrap(),
         b"mode evidence"
     );
     assert!(c.join("_candidate.new").exists());
+    std::fs::write(&discard_request, "operations:\n  - action: discard\n    selector: 261106-new\n    delete_owned_resources: true\n").unwrap();
     let discard = std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"))
-        .args(["discard", "261106-new", "--root"])
+        .args(["batch", "--request-file"])
+        .arg(&discard_request)
+        .arg("--root")
         .arg(dir.path())
-        .args(["--delete-owned-resources", "--json"])
+        .args(["--apply", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -233,15 +310,20 @@ fn cli_owner_move_preserves_resources() {
         String::from_utf8_lossy(&discard.stderr)
     );
     let deleted: serde_json::Value = serde_json::from_slice(&discard.stdout).unwrap();
-    assert_eq!(deleted["result"]["id"], "261106-new");
     assert_eq!(
-        deleted["result"]["deletedResourceIds"],
+        deleted["result"]["operations"][0]["result"]["id"],
+        "261106-new"
+    );
+    assert_eq!(
+        deleted["result"]["operations"][0]["result"]["deletedResourceIds"],
         serde_json::json!(["261106-new/nested/file.txt"])
     );
     assert_eq!(
-        deleted["result"]["requiresRecordedDeletionConfirmation"],
+        deleted["result"]["operations"][0]["result"]["requiresRecordedDeletionConfirmation"],
         false
     );
+    assert!(!c.join("_candidate.new").exists());
+    assert!(!moved.join("nested/file.txt").exists());
 }
 
 #[cfg(unix)]
@@ -256,11 +338,20 @@ fn cli_rename_reports_resource_move_before_later_write_failure() {
     let original = report("261106-old", true);
     publish_fixture(&c, &[("261106-old", "old.md", original.clone())]);
     let index = std::fs::read(c.join("investigation-index.json")).unwrap();
+    let request = dir.path().join("rename-failure.yaml");
+    std::fs::write(&request, "operations:\n  - action: rename\n    selector: 261106-old\n    to: new\n  - action: discard\n    selector: 261106-old\n").unwrap();
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_investigation-report"));
     command
-        .args(["rename", "261106-old", "new", "--root"])
+        .args(["batch", "--request-file"])
+        .arg(&request)
+        .arg("--root")
         .arg(dir.path())
-        .args(["--investigations-dir", "investigations", "--json"]);
+        .args([
+            "--investigations-dir",
+            "investigations",
+            "--apply",
+            "--json",
+        ]);
     unsafe {
         command.pre_exec(|| {
             libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
@@ -283,11 +374,21 @@ fn cli_rename_reports_resource_move_before_later_write_failure() {
     );
     let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(response["ok"], false);
-    assert_eq!(response["result"]["changed"], true);
-    assert_eq!(response["result"]["committed"], false);
+    assert_eq!(
+        response["result"]["operations"][1]["status"],
+        "not-executed"
+    );
+    assert_eq!(
+        response["result"]["operations"][0]["result"]["changed"],
+        true
+    );
+    assert_eq!(
+        response["result"]["operations"][0]["result"]["committed"],
+        false
+    );
     assert_eq!(response["version"], 2);
     assert_eq!(
-        response["result"]["writtenPaths"],
+        response["result"]["operations"][0]["result"]["writtenPaths"],
         serde_json::json!([
             "investigations/_resources/261106-old",
             "investigations/_resources/261106-new",
@@ -295,11 +396,17 @@ fn cli_rename_reports_resource_move_before_later_write_failure() {
         ])
     );
     assert_eq!(
-        response["result"]["unknownPaths"],
+        response["result"]["operations"][0]["result"]["unknownPaths"],
         serde_json::json!(["investigations/new.md"])
     );
-    assert_eq!(response["diagnostics"][0]["operation"], "write");
-    assert_eq!(response["diagnostics"][0]["path"], "investigations/new.md");
+    assert_eq!(
+        response["result"]["operations"][0]["diagnostics"][0]["operation"],
+        "write"
+    );
+    assert_eq!(
+        response["result"]["operations"][0]["diagnostics"][0]["path"],
+        "investigations/new.md"
+    );
     assert_eq!(std::fs::read(c.join("new.md")).unwrap(), b"");
     assert!(!old.exists());
     assert_eq!(

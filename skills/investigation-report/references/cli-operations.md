@@ -2,15 +2,21 @@
 
 本文件服务调用者：解释命令的目标选择、操作前提、影响范围、结果与失败边界。先确认“定位与选择”，再读查询来源表或本次写操作章节；配置定义与帮助展示按需读[来源配置与帮助](source-selection.md)。精确参数和默认值查 `help <command>`；报告内容与质量由 [SKILL.md](../SKILL.md)及[固定契约](investigation-report-contract.md)承接。
 
+## 业务写入入口
+
+已有审核结论时，可直接用 `publish <selector> [其他 selector…]` 共同发布。短命令 `publish --preflight` 预演发布，实际执行用相同参数去掉 `--preflight`。
+
+需要表达字段或组织多项操作时，使用 [YAML 请求](batch-requests.md)：`batch --request-file <path>` 静态校验，`--preflight` 预演支持的单个 action，`--apply` 按序执行。两种发布入口使用相同领域门禁；`sync-index`、`check`、`stage` 与 `trace` 有各自的操作契约。
+
 ## 定位与选择
 
 调用原生程序绝对路径，或使用项目提供的维护入口。默认工作区为调用目录，调查集合为 `docs/investigations`；从其他目录调用时，在 command 前传 `--root <workspace-root>`，自定义集合用工作区内相对 `--investigations-dir`。`--key KEY` 选择[命名来源](source-selection.md#来源定义与展开)，与上述显式定位互斥；两种定位均可配合 `--config`。
 
 | 操作与定位 | 执行目标 |
 | --- | --- |
-| 只读：`list`、`show`、`search`、`trace`、`candidates`、`show-candidate`、`check` | 显式定位时读取该单源；否则选择显式 key 或配置的 `defaultKey`，无来源配置则读取当前工作区。 |
-| 写操作及其 `--preflight`，显式 key | key 展开后须恰好一个来源；多源选择在写入前报错。 |
-| 写操作及其 `--preflight`，未传 key | 显式定位时使用该单源；否则使用配置的 `defaultWriteKey`，未配置时使用当前工作区。`defaultKey` 仅影响读取。 |
+| 只读：`show`（列表模式）、`show <selector>`、`show --query <text>`、`trace`、`show --candidate`、`show --candidate <selector>`、`check` | 显式定位时读取该单源；否则选择显式 key 或配置的 `defaultKey`，无来源配置则读取当前工作区。 |
+| 写操作（含 `batch` 的所有模式），显式 key | key 展开后须恰好一个来源；多源选择在写入前报错。 |
+| 写操作（含 `batch` 的所有模式），未传 key | 显式定位时使用该单源；否则使用配置的 `defaultWriteKey`，未配置时使用当前工作区。`defaultKey` 仅影响读取。 |
 
 selector 移除一次大小写不敏感的末尾 `.md` 后，标准日期 ID 只精确匹配完整 ID，其余输入精确查 name。零项失败，多项报告歧义，一项收敛为完整 ID。路径只进入明确的定位参数；后续操作优先使用返回的完整日期 ID。
 
@@ -24,16 +30,16 @@ legacy ID 的字面值也是 name 查询键，与日期 ID 同名时，`foo` 和
 
 | 目的与入口 | 来源与边界 |
 | --- | --- |
-| `list`、`trace`、`search --in metadata` | 结构合法的最后发布索引快照，不核对当前 Markdown；索引缺失、损坏或 definition 不符时失败并显式恢复。 |
-| `show` | 索引定位一个普通非符号链接文件并核对 frontmatter ID，返回当前正文；与发布指纹不同则 warning。只证明所选报告。 |
-| 默认 content `search` | 发布索引选定范围内的当前文件文本；读取时核对 ID。未同步新增和筛选变化在同步后进入范围；索引不可用时明确恢复。 |
-| `candidates`、`show-candidate` | 未索引候选及其 readiness。局部读取不证明正式全集健康；单条非法候选可 warning 后跳过，显式目标非法或集合安全错误仍失败。 |
+| `show`（列表模式）、`trace`、`show --query <text> --in metadata` | 结构合法的最后发布索引快照，不核对当前 Markdown；索引缺失、损坏或 definition 不符时失败并显式恢复。 |
+| `show <selector>` | 索引定位一个普通非符号链接文件并核对 frontmatter ID，返回当前正文；与发布指纹不同则 warning。只证明所选报告。 |
+| 默认 content `show --query <text>` | 发布索引选定范围内的当前文件文本；读取时核对 ID。未同步新增和筛选变化在同步后进入范围；索引不可用时明确恢复。 |
+| `show --candidate`、`show --candidate <selector>` | 未索引候选及其 readiness。局部读取不证明正式全集健康；单条非法候选可 warning 后跳过，显式目标非法或集合安全错误仍失败。 |
 
-无关系条件的 list、metadata、show 和 content 只验严格索引结构、字段、definition 及实际读取的来源/直接依赖；完整关系图与资源 owner 全图不作前置。使用关系条件或 trace 时验证完整发布图，同一投影只准备和证明一次。普通发现成功不声明当前全集健康，全集体检由全量 check／sync-index 承担。
+无关系条件的列表、metadata 搜索、详情和 content 搜索只验严格索引结构、字段、definition 及实际读取的来源/直接依赖；完整关系图与资源 owner 全图不作前置。使用关系条件或 trace 时验证完整发布图，同一投影只准备和证明一次。普通发现成功不声明当前全集健康，全集体检由全量 check／sync-index 承担。
 
-show 安全读取来源，核对读取内容的 frontmatter ID 与所选身份，并严格解码 UTF-8；越界、路径替换或非法 UTF-8 失败。返回完整正文，不受搜索/preview 预算限制。
+`show <selector>` 安全读取来源，核对读取内容的 frontmatter ID 与所选身份，并严格解码 UTF-8；越界、路径替换或非法 UTF-8 失败。返回完整正文，不受搜索/preview 预算限制。
 
-`list` 与 `search` 只查正式报告。按需筛选和展开列表窗口；空页只说明本次条件和窗口无结果。重复 tags 为 AND，形成时间边界包含端点。关系条件和其他筛选取交集；`--related-to` 的方向相对目标解释，type 与 target 同用时须命中同一条边。
+`show`（列表模式）与 `show --query <text>` 只查正式报告。按需筛选和展开列表窗口；空页只说明本次条件和窗口无结果。重复 tags 为 AND，形成时间边界包含端点。关系条件和其他筛选取交集；`--related-to` 的方向相对目标解释，type 与 target 同用时须命中同一条边。
 
 ### 逐源结果与回读
 
@@ -41,7 +47,7 @@ show 安全读取来源，核对读取内容的 frontmatter ID 与所选身份�
 
 返回 `{key, sources}`，其中 `sources` 为有序扁平数组，每项保留 `root`、`investigationsDir`、`ok` 及该源结果或错误；key 只展开为单源时也使用此结构。任一源失败后继续后源，整体退出码为 1；`--json` 失败 envelope 的 `result` 仍包含全部来源结果，普通失败的错误及部分结果写 stderr。
 
-逐源按上方来源表解释结果，分别检查 search 的 `searchInfo.coverage`、trace 的遍历覆盖或 check 的检查范围。窗口、排序、记录去重与覆盖均不跨源汇总；search 不提供 offset 分页。
+逐源按上方来源表解释结果，分别检查搜索的 `searchInfo.coverage`、trace 的遍历覆盖或 check 的检查范围。窗口、排序、记录去重与覆盖均不跨源汇总；搜索不提供 offset 分页。
 
 回读某一命中，使用完整 ID 和所属来源的单源 key：`--key <single-key> show <id>`；也可显式传 `--root <root> --investigations-dir <investigationsDir> show <id>`。对组合 key 执行 `show <id>` 会逐源选择，某源无该 ID 的错误与其他源成功分别保留。写入按[定位与选择](#定位与选择)另选明确单源。
 
@@ -50,7 +56,7 @@ show 安全读取来源，核对读取内容的 frontmatter ID 与所选身份�
 普通成功输出为格式化 JSON 的结果对象；`--json` 返回紧凑 version 2 envelope，从 `result` 读取相同结果。机器消费还须检查退出码与诊断；失败输出的处理见[结果与恢复](#结果与恢复)。
 
 - content 匹配当前文件的物理行；metadata 匹配发布快照的 ID、name、title、question、tags 与来源关系 summary。`all`/`any` 可跨同一报告的段，`phrase` 限于单段；匹配统一 NFKC、忽略大小写并按空白处理。
-- 关系条件返回的 `filterRelations` 是导致记录命中的边；metadata 的 `matchedRelations` 是独立的文本命中证据，空数组不否定关系筛选命中。完整正文与关系用 `show`。
+- 关系条件返回的 `filterRelations` 是导致记录命中的边；metadata 的 `matchedRelations` 是独立的文本命中证据，空数组不否定关系筛选命中。完整正文与关系用 `show <selector>`。
 - content 先校验全部显式来源路径的格式，按顺序安全打开并读取实际访问的文件，核对普通文件、路径与身份。返回上限已满后继续扫描到第一个额外命中；之后未访问的来源不作存在性、安全或内容证明，实际访问时的权限、替换、符号链接及解码错误仍失败。
 - 先读 `searchInfo` 中的 `query`、`source`、`counts` 和 `coverage`，确认本次条件、限制、来源、命中数及三类覆盖。content 的 source 为 `published-index+current-text / unchecked / false`：范围来自发布投影，文本是本次读取，未验证全集来源新鲜度，也不承诺跨文件原子快照。
 
@@ -60,7 +66,7 @@ show 安全读取来源，核对读取内容的 frontmatter ID 与所选身份�
 | `resultsComplete` | 是否已完整扫描且返回全部命中；扫描完整仍可能因 limit 少返回记录。 |
 | `previewsComplete` | 已返回记录的命中片段是否完整；metadata 不适用。仅预览受限不代表记录发现不完整。 |
 
-发布范围或扫描未完成时，不能对当前全集作“没有相关报告”的结论。预算 warning 区分结果与预览限制；索引缺失、损坏或不兼容时显式恢复。需要更多命中时收紧筛选或调整允许的 limit，完整内容通过 `show` 读取；search 不提供 offset 分页。外部展示还可能截断 stdout。
+发布范围或扫描未完成时，不能对当前全集作“没有相关报告”的结论。预算 warning 区分结果与预览限制；索引缺失、损坏或不兼容时显式恢复。需要更多命中时收紧筛选或调整允许的 limit，完整内容通过 `show <selector>` 读取；搜索不提供 offset 分页。外部展示还可能截断 stdout。
 
 ### 追溯演进
 
@@ -85,18 +91,18 @@ show 安全读取来源，核对读取内容的 frontmatter ID 与所选身份�
 
 ### 创建与继续候选
 
-`new` 从显式 title、question、tags、完整直接关系和可选 formedAt 以独占创建方式、不覆盖已有目标地创建 candidate。
+`batch` 的 `new` action 从 `title`、`question`、`tags`、可选直接关系和 `formed_at` 以独占创建方式、不覆盖已有目标地创建 candidate。
 
-- 当前发生的调查传不含日期前缀的 name，省略 `--formed-at`，工具取一次当前 UTC 时间并派生完整 ID。已知形成时间或补录历史调查时显式提供；完整 ID 日期必须等于 formedAt 的 UTC 日。
+- 当前发生的调查传不含日期前缀的 name，省略 `formed_at`，工具取一次当前 UTC 时间并派生完整 ID。已知形成时间或补录历史调查时显式提供；完整 ID 日期必须等于 formedAt 的 UTC 日。
 - 同日同名的完整 ID 或目标路径冲突零覆盖失败；跨日和 legacy 同名可以并存，不要求先迁移。新建固定使用 `_candidate.<完整 ID>`，发布保留该 ID 并使用对应正式 basename；以返回的真实路径继续操作。
 - 创建核对输入、可见身份冲突、集合安全和不覆盖条件；成功回显完整 ID、路径及 readiness，随后继续编辑该候选。readiness 未就绪不撤销创建；全局身份与关系冲突由正式发布门禁确认。
-- `show-candidate` 同时给出非阻断的[资源诊断](resource-review.md)，并始终分别报告 `scaffoldValid`、`bodyReady`、`resourceReady`。结构合法但正文或资源未就绪仍可成功读取，语义审核和建立授权另外判断。
+- `show --candidate <selector>` 同时给出非阻断的[资源诊断](resource-review.md)，并始终分别报告 `scaffoldValid`、`bodyReady`、`resourceReady`。结构合法但正文或资源未就绪仍可成功读取，语义审核和建立授权另外判断。
 
 `new` 的完整关系 target ID 只验领域 ID 语法，目标可以后创建；target name 在候选与可见正式身份中必须唯一，零项或歧义失败。关系摘要 target 使用同一选择集合。
 
 正式身份/位置只来自合法发布索引；候选可有限枚举自身来源以兼容既有 locator。索引真正缺失且没有正式成员时可继续首次候选操作；已有正式成员、坏或不兼容索引必须显式恢复，具体范围和失败条件见[候选身份发现与索引状态](maintenance-recovery.md#候选身份发现与索引状态)。
 
-`show-candidate` 只选择候选；同名正式项不参与该 selector。列表中单份候选内容或结构错误 warning 后跳过，显式目标错误失败；合法 ID 即使正文坏也参与冲突检测。不安全路径、非普通成员、可见重复 ID、集合冲突和必要直接依赖失败仍拒绝。结构合法而正文或资源未就绪保留 readiness，不撤销创建。
+`show --candidate <selector>` 只选择候选；同名正式项不参与该 selector。列表中单份候选内容或结构错误 warning 后跳过，显式目标错误失败；合法 ID 即使正文坏也参与冲突检测。不安全路径、非普通成员、可见重复 ID、集合冲突和必要直接依赖失败仍拒绝。结构合法而正文或资源未就绪保留 readiness，不撤销创建。
 
 创建失败仍可能已改变目标；先检查结果和现场，不直接重试 `new`。
 
@@ -104,7 +110,7 @@ show 安全读取来源，核对读取内容的 frontmatter ID 与所选身份�
 
 1. 完成候选正文、直接关系与资源，独立审核内容可信、关系真实及资源必要安全。
 2. 读取结构与领域图合法的发布基线，核对所选候选及其直接资源，前序与正式资源 owner 声明使用发布索引；已有合法空索引时以其为基线，正式报告和索引都不存在时可首次建立。已知手工变化或索引异常按“检查与同步”处理。
-3. 需要写前审阅预计影响时，用 `publish <selector...> --preflight` 预演显式候选最终集合。关系 target 来自正式基线或同批选中候选，未选候选不参与闭合。核对完整 `relationReview` 和当前 publish 授权。
+3. 需要写前审阅预计影响时，用 `publish <selector> [其他 selector…] --preflight`，或用 `batch --preflight` 预演包含 `selectors` 列表的单个 `publish` action。关系 target 来自正式基线或同批选中候选，未选候选不参与闭合。核对完整 `relationReview` 和当前 publish 授权。
 4. 正式 publish 重新准备并建立报告，再更新索引；多个文件顺序写入，失败可能部分完成。
 
 同一工作批次中已就绪且获准发布的候选优先一次 `publish <selector...>`，共同验证最终关系并只发布一次完整索引。批次不跨越需要独立验收的工作边界；各次调用仍自行读取和验证当前来源。
@@ -115,35 +121,33 @@ show 安全读取来源，核对读取内容的 frontmatter ID 与所选身份�
 
 ## 完整替换关系
 
-先读[认识演进关系](investigation-report-contract.md#认识演进关系)。`set-relations` 要求当前索引，全部来源与 target 解析为正式 ID；多个来源共同预演最终图，可在一次事务中完成闭合拆分。
+先读[认识演进关系](investigation-report-contract.md#认识演进关系)。`set-relations` action 要求当前索引，全部来源与 target 解析为正式 ID；多个来源共同预演最终图，可在一次事务中完成闭合拆分。
 
-- 每个 `--source` 开始一个组，直到下一个 source。每组提供完整最终 `--relation` 集合，或用 `--clear-relations` 明确清空。
-- `--relation-summary <selector=summary>` 绑定本组唯一 target，按首个 `=` 分隔；后续 `=` 属于摘要。摘要可在组内关系前后出现。
-- 完整替换不合并旧关系；未提供 summary 的边移除旧摘要。重复 source/target、空组、只含摘要、clear 混用或绑定失配按实际参数或领域诊断处理。
-- 需要写前审阅完整结果时用 `--preflight`；正式事务只改所选关系及索引，其他 metadata、正文、资源与 pending 不变。全部关系与现值相同时零改写。
+- 每个 `sources` 项含唯一 selector 和完整 relations 列表；空列表明确清空。summary 属于对应关系，完整替换不合并旧关系，未提供 summary 的边移除旧摘要。
+- 使用 `batch --preflight` 审阅一个 action 的完整结果；正式事务只改所选关系及索引，其他 metadata、正文、资源与 pending 不变。全部关系与现值相同时零改写。
 
-`publish` 与 `set-relations` 的预检及正式成功都返回 `relationReview`：每个 source 的完整 `before`、`after` 和 `action`，空集合为 `[]`。候选建立为 `establish`，正式记录为 `replace` 或 `unchanged`；只有 `phase=committed` 证明正式成功，`preflight` 是预计结果，失败不附成功 review。
+`publish` 与 `set-relations` 的预检及正式成功都返回 `relationReview`：每个 source 的完整 `before`、`after` 和 `action`，空集合为 `[]`。候选建立为 `establish`，正式记录为 `replace` 或 `unchanged`；`preflight` 是预计结果，正式执行的 review 描述准备的关系，实际成功以事务结果判断，失败不附成功 review。
 
 ## 删除与身份更正
 
 ### 删除报告或候选
 
-`discard` 按稳定 ID 区分一个候选或正式报告；同名歧义使用完整 ID。删除前读[资源归属](investigation-report-contract.md#资源引用与归属)及[关系闭合](investigation-report-contract.md#认识演进关系)，确认：
+`discard` action 按稳定 ID 区分一个候选或正式报告；同名歧义使用完整 ID。删除前读[资源归属](investigation-report-contract.md#资源引用与归属)及[关系闭合](investigation-report-contract.md#认识演进关系)，确认：
 
 1. 正式目标无索引可见的剩余关系引用，移除后组合发布图仍合法；当前索引、所选目标与明确 owner 树有效。
-2. 有自有资源时，显式使用 `--delete-owned-resources` 选择范围；索引中其他正式报告仍引用时先迁移 owner 或更新引用。未选候选的关系或资源引用不自动检查、阻断或修复；未来发布时按当时基线诊断。
+2. 有自有资源时，显式使用 `delete_owned_resources: true` 选择范围；索引中其他正式报告仍引用时先迁移 owner 或更新引用。未选候选的关系或资源引用不自动检查、阻断或修复；未来发布时按当时基线诊断。
 3. owner 树只含安全、可见、非符号链接的普通受管成员。ignored、非法、无法完整检查的成员或漂移都会阻断删除。
-4. HEAD 已记录目标或任一将删资源时，须在精确授权内确认 `--delete-recorded`；非 Git 工作区或 unborn HEAD 无此门禁，检查异常仍零写入停止。
+4. HEAD 已记录目标或任一将删资源时，须在精确授权内确认 `delete_recorded: true`；非 Git 工作区或 unborn HEAD 无此门禁，检查异常仍零写入停止。
 
 删除不在同一调用中修改关系或转移资源 owner。候选删除保持正式索引不变；正式删除同步索引，删除最后一份正式报告保留合法空索引。pending 不变。对象已退出集合而仍有清理残留时，先按[结果与恢复](#结果与恢复)对账，不重做删除。
 
 ### 更正身份
 
-`rename` 统一维护目标 ID、索引可见正式引用者的 relation target 与资源链接、目标 owner 前缀、位置与正式索引；保留其他 metadata、正文判断与关系摘要。
+`rename` action 统一维护目标 ID、索引可见正式引用者的 relation target 与资源链接、目标 owner 前缀、位置与正式索引；保留其他 metadata、正文判断与关系摘要。
 
 - target 的标准 ID 日期须等于 formedAt 的 UTC 日，name-only target 自动使用该日。完整 ID 与目标位置须无冲突；name 可重复，日期对象可用完整日期 ID 消歧。
 - 可用时优先 name 位置，其次完整 ID；同 ID、同位置的真正 no-op 完成所选身份、安全和冲突确认后零写入，不规范化正文、不改索引或 mode，也不要求历史变更确认。实际更正从索引发现正式影响范围，仅实际改写者读取正文并验证 revision。未选候选不自动改写，需共同维护时显式选择所需候选批次完成关系或发布事务。
-- `--preflight` 预演同一计划。HEAD 已记录目标或 owner 资源时，正式执行按诊断确认 `--rename-recorded-report` 或 `--rename-recorded-candidate`。
+- `batch --preflight` 预演 rename action。HEAD 已记录目标或 owner 资源时，正式执行按诊断确认 `rename_recorded_report: true` 或 `rename_recorded_candidate: true`。
 - 资源目录经冲突预检后移动并顺序更新引用；失败可能部分完成，应检查现场与实际范围。正式记录更名成功自行更新索引，暂存与 commit 另行选择。
 
 候选更名维护该动作所需的身份、引用、资源与位置，不创建或改写正式索引。
@@ -208,4 +212,4 @@ CLI 同时说明上述覆盖边界。
 
 退出码 0 表示成功，1 表示领域或系统失败，2 表示参数错误；warning 可同时出现在结果和 stderr。`--json` 通常返回 version 2 envelope，直接单源成功 `trace` 例外；具体字段按实际命令结果解释。
 
-预检只表示计划。失败不表示零写入：按存在的 `changed`、`committed`、`writtenPaths`、`unknownPaths` 和诊断检查现场；未知不等于未变化。新建独占目标但初始化失败可留下部分内容；已有文件替换保护旧内容，但多个文件不保证原子提交、CAS 或自动回滚。先保留现场与可信版本，按[维护恢复](maintenance-recovery.md#中断写入)对账，不直接重做操作。stage 使用 Git 的一次 index 更新保留未选 pending，不是工作区备份或并发隔离。
+用[批次逐项结果](batch-requests.md#校验预演和执行)区分预计影响、成功与停止。发生错误时，先按[中断写入](maintenance-recovery.md#中断写入)对账；失败或结果未知不代表零写入。

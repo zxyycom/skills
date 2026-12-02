@@ -121,7 +121,8 @@ fn decision_content_preview_serializes_lone_surrogate_without_replacement() {
     assert!(result.truncation.preview_characters);
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
         .args([
-            "search",
+            "show",
+            "--query",
             "x",
             "--json",
             "--root",
@@ -236,7 +237,7 @@ fn cli_rejects_unpaired_surrogate_with_actionable_structured_error() {
         .replace("\"MARKER\"", r#""\ud800""#);
     fs::write(dir.join("investigation-index.json"), json).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_investigation-report"))
-        .args(["list", "--json", "--root", root.path().to_str().unwrap()])
+        .args(["show", "--json", "--root", root.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -258,7 +259,8 @@ fn investigation_search_failure_preserves_failure_kind_without_fake_counts() {
     fs::create_dir_all(root.path().join("docs/investigations")).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_investigation-report"))
         .args([
-            "search",
+            "show",
+            "--query",
             "needle",
             "--json",
             "--root",
@@ -309,7 +311,8 @@ fn investigation_trace_cli_selector_failure_identifies_selector_and_recovery() {
             .unwrap()
             .contains("missing")
     );
-    assert!(value["error"]["recovery"].is_string());
+    let recovery = value["error"]["recovery"].as_str().unwrap();
+    assert!(recovery.contains("`show`"), "{recovery}");
 }
 
 #[test]

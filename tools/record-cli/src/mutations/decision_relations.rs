@@ -18,7 +18,7 @@ mod sources;
 pub(super) fn normalize_summary(value: Option<&str>) -> Result<Option<String>, TxError> {
     let Some(value) = value else { return Ok(None) };
     let text = value.js_trim();
-    if text.contains(['\r', '\n']) || text.chars().count() > 40 {
+    if !domains::valid_relation_summary_text(text) {
         return Err(fail(
             "relation-summary",
             "summary must be single-line and at most 40 code points",

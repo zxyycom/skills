@@ -1,4 +1,4 @@
-use super::*;
+use super::{mutation::Reply, *};
 
 fn project_decision_identity(
     value: crate::mutations::identity::decision::PreparedIdentity,
@@ -22,28 +22,22 @@ fn project_decision_identity(
     body
 }
 
-pub(super) fn output_decision_identity(
-    context: ExecutionContext<'_>,
+pub(super) fn decision_identity_reply(
+    root: &crate::source::Root,
     operation: crate::mutations::identity::decision::DecisionIdentityOperation,
     preflight: bool,
-) -> i32 {
+) -> Reply {
     if preflight {
-        decision_identity_preflight(context, operation)
+        decision_identity_preflight(root, operation)
     } else {
-        decision_identity_commit(context, operation)
+        decision_identity_commit(root, operation)
     }
 }
 
 fn decision_identity_preflight(
-    context: ExecutionContext<'_>,
+    root: &crate::source::Root,
     mut operation: crate::mutations::identity::decision::DecisionIdentityOperation,
-) -> i32 {
-    let ExecutionContext {
-        command,
-        json,
-        root,
-        ..
-    } = context;
+) -> Reply {
     let preflight = true;
     let index_path = operation.index_path.clone();
     let index_display = index_path.as_path().to_string_lossy().replace('\\', "/");
@@ -65,21 +59,16 @@ fn decision_identity_preflight(
             body["indexPath"] = index_display.into();
             body["plannedSourcePaths"] = serde_json::json!(paths);
             body["plannedIndexChange"] = index_change.into();
-            emit_success(command, json, false, &body, &[])
+            Reply::Done(body, vec![])
         }
-        Err(error) => print_transaction_error(command, json, error),
+        Err(error) => Reply::error(error),
     }
 }
 
 fn decision_identity_commit(
-    context: ExecutionContext<'_>,
+    root: &crate::source::Root,
     mut operation: crate::mutations::identity::decision::DecisionIdentityOperation,
-) -> i32 {
-    let ExecutionContext {
-        command,
-        json,
-        root,
-    } = context;
+) -> Reply {
     let preflight = false;
     let index_path = operation.index_path.clone();
     let project = |value| project_decision_identity(value, preflight);
@@ -91,11 +80,11 @@ fn decision_identity_commit(
         project,
     );
     if verified {
-        emit_success(command, json, false, &body, &[])
+        Reply::Done(body, vec![])
     } else {
         if let Some(plan) = result.planned_value.take() {
             body["plannedIdentity"] = project_decision_identity(plan, false);
         }
-        print_transaction_failure(command, json, &result, body)
+        Reply::transaction_failure(&result, body)
     }
 }

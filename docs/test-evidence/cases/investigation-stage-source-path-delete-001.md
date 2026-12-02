@@ -1,7 +1,7 @@
 ### Case INVESTIGATION-STAGE-SOURCE-PATH-DELETE-001: 依据 HEAD 索引位置暂存已删除报告
 
 Tests:
-- `test:a8e662b1b943b525eefa370760c6f635b5344e5a5d50a13b556e6d88fb27b430`
+- `test:8f714efc28aa85a3823ec87e631ca4ebe96a79756196c2e0581f6098a1f7fb44`
 
 Tags:
 - `investigation-report`

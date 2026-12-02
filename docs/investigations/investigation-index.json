@@ -1372,6 +1372,22 @@
       ],
       "title": "Eagle 固定索引替换请求的提前过期"
     },
+    "261202-record-rust-test-git-process-cost": {
+      "formedAt": "2026-12-02T04:01:03Z",
+      "name": "record-rust-test-git-process-cost",
+      "question": "决策和调查报告底座测试的耗时集中在哪里，哪些 Git 开销可以在保持真实暂存证据的前提下降低？",
+      "relations": [],
+      "resourceIds": [],
+      "sourcePath": "261202-record-rust-test-git-process-cost.md",
+      "tags": [
+        "decision-records",
+        "investigation-report",
+        "performance",
+        "record-cli",
+        "regression-testing"
+      ],
+      "title": "Record Rust 测试套件的 Git 进程开销"
+    },
     "adopt-native-lock-and-atomic-write-libraries": {
       "formedAt": "2026-08-07T01:45:30+08:00",
       "name": "adopt-native-lock-and-atomic-write-libraries",
@@ -2107,6 +2123,7 @@
       "261114-absorbed-submodule-task-root": "sha256:856d84883d4a3bf15d14659555bdbbe00be5fa2dbdcd97d2d2c7859a42b5b631",
       "261130-windows-selected-gate-fixtures": "sha256:0bbd6d2f823c7c6d760e6e74094cdd91e36b9974df1cbe96f58de3be79277859",
       "261201-eagle-request-expiry-clock-boundary": "sha256:8e338da0f6824caa9b1a7853ad9ff572d334e1e0b9d1dc7832a5efc5cd3bb7a4",
+      "261202-record-rust-test-git-process-cost": "sha256:c55c6c8aa17c824bc52eb589be0f5931a88c29b587f910cca8d7ef0fbdcf012e",
       "adopt-native-lock-and-atomic-write-libraries": "sha256:512b8f0c5b6466034d7d851032bf41af7413a227bdd19c62959fc2ad343d495c",
       "adopt-preflight-warning-and-single-predecessor-collapse": "sha256:343e4b0b69f8d4a7c6c86076b32e6ccaed33de6e1d7ce2b1c3da47c7af6ad81a",
       "align-prompt-optimize-name-and-trigger": "sha256:e4e01b8bb7928330e3e81cf7fd359ddbfb90f1f229de8de540eefe9cb6c441e4",

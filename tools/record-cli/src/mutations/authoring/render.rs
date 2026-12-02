@@ -216,7 +216,7 @@ fn convert_relation<K: Copy + serde::Serialize>(
     let summary = match relation.summary.as_deref() {
         Some(value) => {
             let trimmed = value.js_trim();
-            if trimmed.contains(['\r', '\n']) || trimmed.chars().count() > 40 {
+            if !domains::valid_relation_summary_text(trimmed) {
                 return Err(err("relation-summary", "invalid relation summary"));
             }
             (!trimmed.is_empty()).then(|| trimmed.to_owned())

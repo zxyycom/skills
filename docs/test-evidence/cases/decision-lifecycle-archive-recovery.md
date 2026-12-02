@@ -10,4 +10,4 @@ Contract:
 - 归档与再启用保留创建身份，并由 reactivate 显式选择 alignment。
 
 Proves:
-- 真实 CLI 归档后索引保留 createdAt；指定 aligned 再启用后索引恢复 active 与原 createdAt。
+- 真实 CLI 归档后索引保留 createdAt；YAML reactivate 指定 aligned 后，索引恢复 active、aligned 与原 createdAt。

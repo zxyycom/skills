@@ -4,7 +4,7 @@
 
 ## 使用与结果判读
 
-`candidates`、`show-candidate`、`publish`（含预检）及成功的 `check` 默认返回 `resourceReview`。检查既有报告直接使用 `check`：全量检查覆盖全部正式报告，局部检查覆盖所选报告。诊断只读且非阻断；readiness、发布资格和索引新鲜度由领域检查决定，配置错误在业务操作前失败。
+`show --candidate`、`show --candidate <selector>`、发布（短命令或 `batch` action，均含预演）及成功的 `check` 默认返回 `resourceReview`。批次发布诊断位于对应项的领域结果中。检查既有报告直接使用 `check`：全量检查覆盖全部正式报告，局部检查覆盖所选报告。诊断只读且非阻断；readiness、发布资格和索引新鲜度由领域检查决定，配置错误在业务操作前失败。
 
 1. 先看 `enabled`、`complete` 和 `skippedFiles`，确认本次覆盖。
 2. 再看 `summary` 分类汇总，按 `findings` 定位材料，对照正文依赖裁剪信息与形式，优先概括必要结果，再决定是否保留片段或原形式。

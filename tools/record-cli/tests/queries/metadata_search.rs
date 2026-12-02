@@ -183,7 +183,8 @@ fn decision_metadata_cli_requires_index_and_ignores_source_bytes() {
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_decision-records"))
             .args([
-                "search",
+                "show",
+                "--query",
                 "Indexed",
                 "--in",
                 "metadata",
@@ -205,7 +206,8 @@ fn decision_metadata_cli_requires_index_and_ignores_source_bytes() {
     assert_eq!(result["result"]["records"][0]["decisionId"], "260101-one");
     let archived = Command::new(env!("CARGO_BIN_EXE_decision-records"))
         .args([
-            "search",
+            "show",
+            "--query",
             "Indexed",
             "--in",
             "metadata",
@@ -226,7 +228,8 @@ fn decision_metadata_cli_requires_index_and_ignores_source_bytes() {
     assert_eq!(records[0]["alignment"], "unaligned");
     let pretty = Command::new(env!("CARGO_BIN_EXE_decision-records"))
         .args([
-            "search",
+            "show",
+            "--query",
             "Indexed",
             "--in",
             "metadata",

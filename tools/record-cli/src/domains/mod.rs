@@ -171,6 +171,10 @@ pub(crate) fn single_line(s: &str) -> bool {
     !s.is_empty() && s.js_trim() == s && !s.contains('\n')
 }
 
+pub(crate) fn valid_relation_summary_text(text: &str) -> bool {
+    !text.contains(['\r', '\n']) && text.chars().count() <= 40
+}
+
 #[cfg(test)]
 #[path = "tests/tests.rs"]
 mod tests;

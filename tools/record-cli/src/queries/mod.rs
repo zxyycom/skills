@@ -58,11 +58,14 @@ fn check_error(error: crate::mutations::check::CheckError) -> crate::protocol::C
     result
 }
 
+const SELECTOR_DISCOVERY: &str =
+    "Use `show` for published records or `show --candidate` for candidates; retry with a full ID.";
+
 fn selector_message(selector: &str, error: crate::domains::SelectorError) -> String {
     match error {
-        crate::domains::SelectorError::NotFound => format!(
-            "selector does not exist: {selector}; use list or candidates to choose a valid ID"
-        ),
+        crate::domains::SelectorError::NotFound => {
+            format!("selector does not exist: {selector}. {SELECTOR_DISCOVERY}")
+        }
         crate::domains::SelectorError::Ambiguous(ids) => format!(
             "selector is ambiguous: {selector}; choose a full ID: {}",
             ids.join(", ")
@@ -73,13 +76,16 @@ fn selector_error(
     selector: &str,
     error: crate::domains::SelectorError,
 ) -> crate::protocol::CommandError {
-    let code = match error {
-        crate::domains::SelectorError::NotFound => "selector-not-found",
-        crate::domains::SelectorError::Ambiguous(_) => "selector-ambiguous",
+    let (code, recovery) = match error {
+        crate::domains::SelectorError::NotFound => ("selector-not-found", SELECTOR_DISCOVERY),
+        crate::domains::SelectorError::Ambiguous(_) => (
+            "selector-ambiguous",
+            "Retry with one of the reported full IDs.",
+        ),
     };
     let mut result = crate::protocol::CommandError::new(code, selector_message(selector, error));
     result.field = Some("selector".into());
-    result.recovery = Some("Use list or candidates and retry with an exact ID.".into());
+    result.recovery = Some(recovery.into());
     result
 }
 

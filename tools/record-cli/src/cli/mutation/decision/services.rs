@@ -132,10 +132,10 @@ fn sync_all(context: MutationContext<'_>, preflight: bool) -> i32 {
     }
 }
 
-pub(super) fn evolution(context: MutationContext<'_>, intent: DecisionCommand) -> i32 {
+pub(super) fn evolution(context: &MutationContext<'_>, intent: DecisionCommand) -> Reply {
     use crate::mutations::authoring::decision::DecisionEvolutionOperation;
     use crate::mutations::contract::{DecisionRelationOverride, Successor};
-    let (operation, preflight) = match intent {
+    let (mut operation, preflight) = match intent {
         DecisionCommand::Publish {
             selector,
             alignment,
@@ -179,115 +179,11 @@ pub(super) fn evolution(context: MutationContext<'_>, intent: DecisionCommand) -
         ),
         _ => unreachable!("only evolution commands are routed here"),
     };
-    let MutationContext {
-        command,
-        json,
-        root,
-        ..
-    } = context;
-    output_evolution(
-        ExecutionContext {
-            command,
-            json,
-            root: &root,
-        },
-        operation,
-        preflight,
-    )
-}
-
-pub(super) fn identity(context: MutationContext<'_>, intent: DecisionCommand) -> i32 {
-    let (selector, action, preflight) = match intent {
-        DecisionCommand::Rename {
-            source,
-            target,
-            rename_recorded,
-            preflight,
-        } => (
-            source,
-            crate::mutations::identity::decision::Action::Rename {
-                target,
-                confirm_recorded: preflight || rename_recorded,
-            },
-            preflight,
-        ),
-        DecisionCommand::Discard {
-            selector,
-            delete_recorded,
-        } => (
-            selector,
-            crate::mutations::identity::decision::Action::Discard {
-                confirm_recorded: delete_recorded,
-            },
-            false,
-        ),
-        _ => unreachable!("only identity commands are routed here"),
-    };
-    let MutationContext {
-        command,
-        json,
-        root,
-        collection,
-        index_path,
-        ..
-    } = context;
-    let operation = crate::mutations::identity::decision::DecisionIdentityOperation {
-        collection,
-        index_path,
-        selector,
-        action,
-    };
-    output_decision_identity(
-        ExecutionContext {
-            command,
-            json,
-            root: &root,
-        },
-        operation,
-        preflight,
-    )
-}
-
-pub(super) fn set_relations(
-    context: MutationContext<'_>,
-    groups: Vec<
-        crate::mutations::contract::RelationGroup<crate::mutations::contract::DecisionRelationKind>,
-    >,
-    preflight: bool,
-) -> i32 {
-    let MutationContext {
-        command,
-        json,
-        root,
-        collection,
-        index_path,
-        index_display,
-        ..
-    } = context;
-    let mut operation = crate::mutations::decision_relations::DecisionRelationsOperation {
-        collection,
-        index_path,
-        groups,
-    };
-    if preflight {
-        match crate::transaction::preflight(&root, &mut operation) {
-            Ok(plan) => {
-                let review =
-                    crate::mutations::relations::review(plan.value.review, ReviewPhase::Preflight);
-                let source_ids: Vec<_> =
-                    review.sources.iter().map(|s| s.source_id.clone()).collect();
-                let body = serde_json::json!({"preflight":true,"changed":false,"indexPath":index_display,"sourceIds":source_ids,"relationReview":review});
-                emit_success(command, json, false, &body, &[])
-            }
-            Err(error) => print_transaction_error(command, json, error),
-        }
-    } else {
-        let result = crate::transaction::run_transaction(&root, &mut operation);
-        output_transaction(command, json, result, |prepared| {
-            let review =
-                crate::mutations::relations::review(prepared.review, ReviewPhase::Prepared);
-            let source_ids: Vec<_> = review.sources.iter().map(|s| s.source_id.clone()).collect();
-            serde_json::json!({"preflight":false,"indexPath":index_display,"sourceIds":source_ids,"relationReview":review})
-        })
-    }
+    authoring::transaction(context, &mut operation, preflight, |prepared, phase| {
+        let review = crate::mutations::relations::review(prepared.review, phase);
+        (
+            serde_json::json!({"preflight":preflight,"establishedIds":prepared.established,"archivedIds":prepared.archived,"discardedId":prepared.discarded,"relationReview":review}),
+            vec![],
+        )
+    })
 }

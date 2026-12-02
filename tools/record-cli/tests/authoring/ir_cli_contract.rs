@@ -1,4 +1,4 @@
-use super::ready_report;
+use super::{batch, ready_report};
 use std::{
     fs,
     path::Path,
@@ -13,21 +13,12 @@ fn run(root: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn new(root: &Path, name: &str, extra: &[&str]) -> Output {
-    let mut args = vec![
-        "new",
-        name,
-        "--title",
-        "Example",
-        "--question",
-        "Question",
-        "--tag",
-        "test",
-        "--formed-at",
-        "2026-11-06T12:00:00Z",
-    ];
-    args.extend_from_slice(extra);
-    run(root, &args)
+fn new(root: &Path, name: &str, relations: Option<serde_json::Value>) -> Output {
+    let mut action = serde_json::json!({"action":"new", "name":name, "title":"Example", "question":"Question", "tags":["test"], "formed_at":"2026-11-06T12:00:00Z"});
+    if let Some(relations) = relations {
+        action["relations"] = relations;
+    }
+    batch(env!("CARGO_BIN_EXE_investigation-report"), root, action)
 }
 
 fn candidate_names(root: &Path) -> Vec<std::ffi::OsString> {

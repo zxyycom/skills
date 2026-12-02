@@ -106,11 +106,52 @@ pub(in crate::stage) fn capture_baseline<D: DomainDefinition>(
     index_path: &RelativePath,
     domain: &D,
 ) -> Result<StageBaseline<D::State>, IndexStageError> {
-    git::verify_worktree_root(root.path()).map_err(IndexStageError::Git)?;
-    let revision = match git::probe_head(root.path()).map_err(IndexStageError::Git)? {
-        git::HeadState::Commit(oid) => Some(oid),
-        git::HeadState::Unborn => None,
-    };
+    let revision =
+        match git::probe_head_at_worktree_root(root.path()).map_err(IndexStageError::Git)? {
+            git::HeadState::Commit(oid) => Some(oid),
+            git::HeadState::Unborn => None,
+        };
     let index = historical_index(root, index_path, domain, revision.as_deref())?;
     Ok((revision, index))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn historical_membership_distinguishes_ambiguous_formal_and_candidate_paths() {
+        let scope = std::path::Path::new("records");
+        let classification = |domain, relative, mode| {
+            historical_entry(
+                &git::PendingEntry {
+                    path: scope.join(relative),
+                    mode,
+                    oid: "a".repeat(40),
+                    stage: 0,
+                },
+                scope,
+                domain,
+            )
+            .unwrap()
+        };
+        for path in ["active.md", "archive/old.md"] {
+            assert!(matches!(
+                classification("decisions", path, 0o100644),
+                HistoricalEntry::Ambiguous
+            ));
+        }
+        assert!(matches!(
+            classification("investigations", "report.md", 0o100644),
+            HistoricalEntry::Formal
+        ));
+        assert!(matches!(
+            classification("investigations", "report.md", 0o120000),
+            HistoricalEntry::Ambiguous
+        ));
+        assert!(matches!(
+            classification("investigations", "_candidate.240229-draft", 0o100644),
+            HistoricalEntry::None
+        ));
+    }
 }

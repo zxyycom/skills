@@ -1,19 +1,8 @@
 use super::*;
 
-fn new_args<'a>(extra: &[&'a str]) -> Vec<&'a str> {
-    let mut args = vec![
-        "new",
-        "261110-keyed",
-        "--formed-at",
-        "2026-11-10T00:00:00Z",
-        "--title",
-        "Title",
-        "--question",
-        "Question",
-        "--tag",
-        "test",
-        "--json",
-    ];
+fn new_args<'a>(root: &Path, extra: &[&'a str]) -> Vec<&'a str> {
+    fs::write(root.join("new.yaml"), "operations:\n  - action: new\n    name: 261110-keyed\n    formed_at: \"2026-11-10T00:00:00Z\"\n    title: Title\n    question: Question\n    tags: [test]\n").unwrap();
+    let mut args = vec!["batch", "--request-file", "new.yaml", "--apply", "--json"];
     args.extend_from_slice(extra);
     args
 }
@@ -51,10 +40,11 @@ fn composite_write_and_preflight_rejection_leave_the_whole_fixture_unchanged() {
             config.to_string(),
         )
         .unwrap();
+        let create = new_args(temp.path(), &key_args);
         let before = tree_snapshot(temp.path());
         let mut preflight = vec!["sync-index", "--preflight", "--json"];
         preflight.extend_from_slice(&key_args);
-        for args in [new_args(&key_args), preflight] {
+        for args in [create, preflight] {
             let output = invoke(temp.path(), &args);
             assert_eq!(output.status.code(), Some(1));
             let value = parse(&output);
@@ -86,7 +76,10 @@ fn explicit_single_source_key_writes_only_to_its_target() {
         .to_string(),
     )
     .unwrap();
-    successful(&invoke(temp.path(), &new_args(&["--key", "one"])));
+    successful(&invoke(
+        temp.path(),
+        &new_args(temp.path(), &["--key", "one"]),
+    ));
     assert!(
         temp.path()
             .join("first/research/reports/_candidate.261110-keyed")
@@ -107,7 +100,7 @@ fn equivalent_root_aliases_deduplicate_before_write_selection() {
     let cwd = temp.path();
     fs::write(cwd.join(".investigation-report.json"), json!({"sources":{"project":{"root":"first","investigationsDir":"research/reports"},"aliases":["project","local"]}}).to_string()).unwrap();
     fs::write(cwd.join(".local/.investigation-report.local.json"), json!({"defaultKey":"aliases","sources":{"local":{"root":"../first","investigationsDir":"research/reports"}}}).to_string()).unwrap();
-    successful(&invoke(cwd, &new_args(&["--key", "aliases"])));
+    successful(&invoke(cwd, &new_args(cwd, &["--key", "aliases"])));
     assert!(
         cwd.join("first/research/reports/_candidate.261110-keyed")
             .is_file()
@@ -124,7 +117,7 @@ fn same_collection_directory_under_different_roots_remains_two_sources() {
     fs::write(temp.path().join("workspaces.json"), json!({"defaultKey":"distinct","sources":{"distinct":[{"root":".","investigationsDir":"first/research/reports"},{"root":"first","investigationsDir":"research/reports"}]}}).to_string()).unwrap();
     let value = successful(&invoke(
         temp.path(),
-        &["list", "--config", "workspaces.json", "--json"],
+        &["show", "--config", "workspaces.json", "--json"],
     ));
     let sources = value["result"]["sources"].as_array().unwrap();
     assert_eq!(sources.len(), 2);
@@ -144,7 +137,7 @@ fn source_write_preserves_symlink_parent_traversal_semantics() {
     fs::create_dir_all(cwd.join("remote/reports")).unwrap();
     symlink(cwd.join("remote/child"), cwd.join("link")).unwrap();
     fs::write(cwd.join(".investigation-report.json"), json!({"defaultKey":"linked","sources":{"linked":{"root":"link/..","investigationsDir":"reports"}}}).to_string()).unwrap();
-    successful(&invoke(cwd, &new_args(&["--key", "linked"])));
+    successful(&invoke(cwd, &new_args(cwd, &["--key", "linked"])));
     assert!(cwd.join("remote/reports/_candidate.261110-keyed").is_file());
     assert!(!cwd.join("reports").exists());
 }
@@ -152,7 +145,7 @@ fn source_write_preserves_symlink_parent_traversal_semantics() {
 #[test]
 fn writes_without_key_ignore_the_read_default_key() {
     let temp = setup();
-    successful(&invoke(temp.path(), &new_args(&[])));
+    successful(&invoke(temp.path(), &new_args(temp.path(), &[])));
     assert!(
         temp.path()
             .join("docs/investigations/_candidate.261110-keyed")
@@ -185,9 +178,9 @@ fn default_write_key_routes_creation_and_preflight_without_changing_read_selecti
         .to_string(),
     )
     .unwrap();
-    let read = successful(&invoke(cwd, &["list", "--json"]));
+    let read = successful(&invoke(cwd, &["show", "--json"]));
     assert_eq!(read["result"]["key"], "related");
-    successful(&invoke(cwd, &new_args(&[])));
+    successful(&invoke(cwd, &new_args(cwd, &[])));
     assert!(
         cwd.join("first/research/reports/_candidate.261110-keyed")
             .is_file()
@@ -197,13 +190,18 @@ fn default_write_key_routes_creation_and_preflight_without_changing_read_selecti
             .exists()
     );
     assert!(!cwd.join("docs").exists());
+    fs::write(
+        cwd.join("rename.yaml"),
+        "operations:\n  - action: rename\n    selector: 261110-keyed\n    to: 261110-renamed\n",
+    )
+    .unwrap();
     let before = tree_snapshot(cwd);
     successful(&invoke(
         cwd,
         &[
-            "rename",
-            "261110-keyed",
-            "261110-renamed",
+            "batch",
+            "--request-file",
+            "rename.yaml",
             "--preflight",
             "--json",
         ],
@@ -232,7 +230,7 @@ fn explicit_locations_override_the_default_write_key() {
         )
         .unwrap();
         let before_first = tree_snapshot(&cwd.join("first"));
-        successful(&invoke(cwd, &new_args(&location)));
+        successful(&invoke(cwd, &new_args(cwd, &location)));
         assert!(
             cwd.join(directory)
                 .join("_candidate.261110-keyed")
@@ -260,7 +258,7 @@ fn source_write_preserves_non_utf8_working_directory_identity() {
     )
     .unwrap();
     let sibling_before = tree_snapshot(&confusable);
-    successful(&invoke(&cwd, &new_args(&["--key", "one"])));
+    successful(&invoke(&cwd, &new_args(&cwd, &["--key", "one"])));
     assert!(cwd.join("reports/_candidate.261110-keyed").is_file());
     assert_eq!(tree_snapshot(&confusable), sibling_before);
 }

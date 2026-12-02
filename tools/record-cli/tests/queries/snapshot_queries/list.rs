@@ -81,7 +81,7 @@ fn decision_cli_default_list_selects_active_without_status_flag() {
     let state = |name: &str, path: &str, status: &str, created: &str| json!({"name":name,"sourcePath":path,"title":"A clear title","status":status,"alignment":"aligned","createdAt":created,"purpose":"A clear purpose","background":"Clear background","decision":"A clear decision","tags":["topic"],"relations":[]});
     fs::write(dir.join("decision-index.json"), fixture("decisions", json!({"260101-one":state("one","260101-one.md","active","2026-01-01T00:00:00Z"),"260202-two":state("two","archive/260202-two.md","archived","2026-02-02T00:00:00Z")}))).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_decision-records"))
-        .args(["list", "--json", "--root", root.path().to_str().unwrap()])
+        .args(["show", "--json", "--root", root.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert!(
@@ -110,7 +110,7 @@ fn decision_cli_combines_status_alignment_and_all_tags() {
     .unwrap();
     let run = |extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_decision-records"))
-            .args(["list", "--json", "--root", root.path().to_str().unwrap()])
+            .args(["show", "--json", "--root", root.path().to_str().unwrap()])
             .args(extra)
             .output()
             .unwrap()
@@ -175,7 +175,7 @@ fn decision_cli_date_page_and_argument_boundaries() {
     fs::write(dir.join("decision-index.json"), fixture("decisions", json!({"260101-a":state("a","2026-01-01T00:00:00Z"),"260101-b":state("b","2026-01-01T02:00:00+02:00"),"260101-c":state("c","2026-01-01T01:00:00Z")}))).unwrap();
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_decision-records"))
-            .args(["list", "--json", "--root", root.path().to_str().unwrap()])
+            .args(["show", "--json", "--root", root.path().to_str().unwrap()])
             .args(args)
             .output()
             .unwrap()

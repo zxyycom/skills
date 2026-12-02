@@ -5,7 +5,7 @@ description: >-
   兼容性、风险处理或验收方式的决定，恢复或审阅既有长期判断，拟议决定与
   既有决定冲突，或明确构造决策待提交快照时使用。
 metadata:
-  version: "137"
+  version: "140"
 ---
 
 # Decision Records
@@ -32,7 +32,7 @@ metadata:
 | --- | --- |
 | 查找、阅读或内容审阅 | 按下方查询表选择入口；使用查询前读 [CLI 查询与结果解释](references/cli-operations.md#查询与结果解释)，以实际来源和覆盖解释结果。 |
 | 起草、编辑或结构审阅 | 先读规则的[记录身份与集合](references/decision-record-rules.md#记录身份与集合)、[正文与候选准备](references/decision-record-rules.md#正文与候选准备)、[记录边界与有效演进](references/decision-record-rules.md#记录边界与有效演进)及[生命周期与对齐](references/decision-record-rules.md#生命周期与对齐)。涉及关系时再读演进关系章节。 |
-| 创建候选、建立、演进、归档、调整关系、删除、更正身份、同步或暂存 | 先读 [CLI 操作前提](references/cli-operations.md#操作前提)，再读所选操作章节及其链接的领域规则；精确参数用 `help <command>` 获取。 |
+| 创建候选、建立、演进、归档、调整关系、删除、更正身份、同步或暂存 | 先读 [CLI 操作前提](references/cli-operations.md#操作前提)，再读所选操作章节及其链接的领域规则；独立命令参数用 `help <command>` 获取；使用 `batch` 时按[请求字段与示例](references/batch-requests.md)准备 YAML。 |
 | 首次候选集合、工具或索引异常、写入中断 | 按[维护恢复](references/maintenance-recovery.md)的实际状态分流。 |
 | 修改 CLI 或测试实现 | 从源码项目的维护入口读取实现与验证约束，再读取所改公开行为对应的契约；这些实现材料不是普通记录维护的前置。 |
 
@@ -41,12 +41,12 @@ metadata:
 | 已知信息或阅读目的 | 查询入口 |
 | --- | --- |
 | 准确 Decision ID 或唯一 name | `show <selector>` |
-| 状态、alignment、tags、时间或直接关系 | `list` |
-| 主题、概念、理由或正文措辞 | `search <text>` |
+| 状态、alignment、tags、时间或直接关系 | `show`（列表模式） |
+| 主题、概念、理由或正文措辞 | `show --query <text>` |
 | 演进关系 | `trace <selector>` |
-| 尚未建立的候选 | `candidates` → `show-candidate <selector>` |
+| 尚未建立的候选 | `show --candidate` → `show --candidate <selector>` |
 
-按已知信息选择损失最小的入口，查询足以决定继续候选、完善原记录、新建或无需记录时停止。查询后使用返回的完整 ID。`list` 与 `search` 默认查 active；`list`、`trace` 和 metadata 搜索反映发布快照，需要当前正文用 `show`，当前文本发现用默认 content 搜索。
+按已知信息选择损失最小的入口，查询足以决定继续候选、完善原记录、新建或无需记录时停止。查询后使用返回的完整 ID。`show`（列表模式）与 `show --query <text>` 默认查 active；`show`（列表模式）、`trace` 和 metadata 搜索反映发布快照，需要当前正文用 `show <selector>`，搜索当前文本用 `show --query <text>` 的默认 content 模式。
 
 ## 工作流程
 
@@ -82,18 +82,18 @@ metadata:
 
 先按[记录边界与有效演进](references/decision-record-rules.md#记录边界与有效演进)区分原地完善、独立新判断与真实后继。准备新建时，同时确认相关 candidate 与已建立记录未覆盖同一判断；应继续候选或完善原记录时沿用原对象。
 
-按[候选创建契约](references/cli-operations.md#创建与继续候选)通过 `new` 起草，随后围绕原候选完善“目的、背景、决策”：说明长期结果、促成选择的事实与约束、采用方向及核心理由。摘要忠实概括正文，tags 与直接关系有正文依据。新建或调整真实关系时，依据两端正文为每条边填写简短 `summary`。
+按[候选创建契约](references/cli-operations.md#创建与继续候选)通过 `batch` 的 `new` action 起草，随后围绕原候选完善“目的、背景、决策”：说明长期结果、促成选择的事实与约束、采用方向及核心理由。摘要忠实概括正文，tags 与直接关系有正文依据。新建或调整真实关系时，依据两端正文为每条边填写简短 `summary`。
 
 ### 4. 按判断性质选择维护动作
 
 | 需要的结果 | 操作与读取入口 |
 | --- | --- |
-| 建立已审核候选或形成真实后继 | 单个候选用 `publish`，完整演进用 `evolve`；读[建立与生命周期](references/cli-operations.md#建立与生命周期)。 |
+| 建立已审核候选或形成真实后继 | 单个候选用 `publish`，完整演进用 `batch` 的 `evolve` action；读[建立与生命周期](references/cli-operations.md#建立与生命周期)。 |
 | 纠正误述、补足既有理由，方向与范围未实质变化 | 原地完善正文，再按[检查与同步](references/cli-operations.md#检查与同步)验证。 |
 | 完整未来方向已成为当前事实 | 核对事实后 `mark-aligned`。 |
-| 退出当前依据或重新启用历史记录 | `archive` 或 `reactivate`；读[建立与生命周期](references/cli-operations.md#建立与生命周期)。 |
-| 只调整正式关系，生命周期不变 | `set-relations`；读[关系输入与核对](references/cli-operations.md#关系输入与核对)。 |
-| 更正 ID/name 或明确删除 | `rename` 或 `discard`；读[身份更正与删除](references/cli-operations.md#身份更正与删除)。 |
+| 退出当前依据或重新启用历史记录 | 退出用 `archive`，重新启用用 `batch` 的 `reactivate` action；读[建立与生命周期](references/cli-operations.md#建立与生命周期)。 |
+| 只调整正式关系，生命周期不变 | `batch` 的 `set-relations` action；读[关系输入与核对](references/cli-operations.md#关系输入与核对)。 |
+| 更正 ID/name 或明确删除 | `batch` 的 `rename` 或 `discard` action；读[身份更正与删除](references/cli-operations.md#身份更正与删除)。 |
 
 拆分或重划前，按[后继集合与语义闭合](references/decision-record-rules.md#后继集合与语义闭合)确认完整后继承接前序继续有效的长期含义；各后继可以使用不同关系。
 

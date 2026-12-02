@@ -163,7 +163,7 @@ fn projection_fields(map: &YamlMap) -> Result<ProjectionFields, String> {
 
 fn projection(map: &YamlMap, key: &str) -> Result<String, String> {
     let value = field(map, key)?;
-    if value.contains(['\r', '\n']) || !(4..=100).contains(&value.js_trim().chars().count()) {
+    if !super::valid_projection_text(value) {
         return Err(format!("invalid {key} projection"));
     }
     Ok(value.to_owned())

@@ -14,15 +14,20 @@ pub(super) struct ResourceSelection {
 pub(super) fn select_resources(
     root: &Root,
     index_path: &RelativePath,
-    base: &Phase,
-    workspace: &ValidatedIndex<InvestigationState>,
+    base: &Phase<InvestigationState>,
     revision: Option<&str>,
 ) -> Result<ResourceSelection, IndexStageError> {
-    let scope = resource_scope(index_path, base, workspace)?;
-    validate_owner_directories(root, &scope.resource_root, &scope.owner_scopes)?;
-    let workspace_resources =
-        git::list_repository_workspace_files(root.path(), &scope.resource_scopes)
-            .map_err(IndexStageError::Git)?;
+    let scope = resource_scope(index_path, base)?;
+    let resource_root_exists =
+        validate_owner_directories(root, &scope.resource_root, &scope.owner_scopes)?;
+    // With no directory and no direct references, the fixed HEAD and pending
+    // membership below still account for selected deletions.
+    let workspace_resources = if resource_root_exists || !scope.direct_paths.is_empty() {
+        git::list_worktree_files(root.path(), &scope.resource_scopes)
+            .map_err(IndexStageError::Git)?
+    } else {
+        Vec::new()
+    };
     let workspace_resource_set: HashSet<_> = workspace_resources.iter().collect();
     for path in &scope.direct_paths {
         if !workspace_resource_set.contains(path) {
@@ -58,14 +63,13 @@ fn validate_owner_directories(
     root: &Root,
     resource_root: &RelativePath,
     owner_scopes: &[PathBuf],
-) -> Result<(), IndexStageError> {
-    for path in
-        std::iter::once(resource_root.as_path()).chain(owner_scopes.iter().map(PathBuf::as_path))
-    {
+) -> Result<bool, IndexStageError> {
+    let exists = source::directory_exists(root, resource_root).map_err(IndexStageError::Source)?;
+    for path in owner_scopes {
         let relative = RelativePath::new(path).map_err(IndexStageError::Source)?;
         source::directory_exists(root, &relative).map_err(IndexStageError::Source)?;
     }
-    Ok(())
+    Ok(exists)
 }
 
 /// Path scope derived from selected owners and direct references before any Git reads.
@@ -78,8 +82,7 @@ struct ResourceScope {
 }
 fn resource_scope(
     index_path: &RelativePath,
-    base: &Phase,
-    workspace: &ValidatedIndex<InvestigationState>,
+    base: &Phase<InvestigationState>,
 ) -> Result<ResourceScope, IndexStageError> {
     let resource_root = RelativePath::new(
         index_path
@@ -93,7 +96,7 @@ fn resource_scope(
     let direct_ids: BTreeSet<String> = base
         .selected
         .iter()
-        .filter_map(|id| workspace.index().entries.get(id))
+        .filter_map(|id| base.workspace.index().entries.get(id))
         .flat_map(|state| state.resource_ids.iter().cloned())
         .collect();
     let owner_scopes: Vec<_> = selected_ids
@@ -234,8 +237,7 @@ impl ResourceCapture<'_> {
             .entries
             .iter()
             .find(|entry| entry.path == path);
-        if !matches!((current, staged, staged_entry), (Some(file), Some(bytes), Some(entry)) if file.bytes == *bytes && file.mode == entry.mode && entry.stage == 0)
-        {
+        if !foreign_matches(current.as_ref(), staged.map(Vec::as_slice), staged_entry) {
             return Err(IndexStageError::Selection(
                 "foreign resource differs from pending; select its owner".into(),
             ));
@@ -244,9 +246,82 @@ impl ResourceCapture<'_> {
     }
 }
 
+fn foreign_matches(
+    current: Option<&PendingFile>,
+    staged: Option<&[u8]>,
+    entry: Option<&git::PendingEntry>,
+) -> bool {
+    matches!((current, staged, entry), (Some(file), Some(bytes), Some(entry)) if file.bytes == bytes && file.mode == entry.mode && entry.stage == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn resource_root_and_selected_owner_fail_if_they_are_links() {
+        use std::{fs, os::unix::fs::symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = source::open_root(dir.path()).unwrap();
+        let resources = RelativePath::new("_resources").unwrap();
+        let owner = PathBuf::from("_resources/240229-report");
+        let resource_path = dir.path().join(resources.as_path());
+
+        symlink(outside.path(), &resource_path).unwrap();
+        assert!(matches!(
+            validate_owner_directories(&root, &resources, std::slice::from_ref(&owner)),
+            Err(IndexStageError::Source(_))
+        ));
+        fs::remove_file(&resource_path).unwrap();
+        fs::create_dir(&resource_path).unwrap();
+        symlink(outside.path(), dir.path().join(&owner)).unwrap();
+        assert!(matches!(
+            validate_owner_directories(&root, &resources, &[owner]),
+            Err(IndexStageError::Source(_))
+        ));
+    }
+
+    #[test]
+    fn foreign_reference_requires_matching_pending_bytes_mode_and_stage() {
+        let current = PendingFile {
+            mode: 0o100644,
+            bytes: b"expected".to_vec(),
+        };
+        let entry = git::PendingEntry {
+            path: "_resources/240229-other/file.txt".into(),
+            mode: 0o100644,
+            oid: "a".repeat(40),
+            stage: 0,
+        };
+        assert!(foreign_matches(
+            Some(&current),
+            Some(b"expected"),
+            Some(&entry)
+        ));
+        assert!(!foreign_matches(
+            Some(&current),
+            Some(b"other"),
+            Some(&entry)
+        ));
+        assert!(!foreign_matches(Some(&current), None, Some(&entry)));
+        let wrong_mode = git::PendingEntry {
+            mode: 0o100755,
+            ..entry.clone()
+        };
+        assert!(!foreign_matches(
+            Some(&current),
+            Some(b"expected"),
+            Some(&wrong_mode)
+        ));
+        let unmerged = git::PendingEntry { stage: 2, ..entry };
+        assert!(!foreign_matches(
+            Some(&current),
+            Some(b"expected"),
+            Some(&unmerged)
+        ));
+    }
 
     #[test]
     fn graph_stage_cost_owner_matching_respects_components() {

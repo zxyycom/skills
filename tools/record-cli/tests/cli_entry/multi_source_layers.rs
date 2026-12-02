@@ -33,18 +33,18 @@ fn layered_source_groups_preserve_each_configuration_files_relative_paths() {
         .to_string(),
     )
     .unwrap();
-    let local = successful(&invoke(cwd, &["list", "--json"]));
+    let local = successful(&invoke(cwd, &["show", "--json"]));
     assert_eq!(local["result"]["key"], "local");
     assert_eq!(
         local["result"]["sources"][0]["result"]["entries"][0]["id"],
         "260101-b"
     );
-    let project = successful(&invoke(cwd, &["list", "--key", "project", "--json"]));
+    let project = successful(&invoke(cwd, &["show", "--key", "project", "--json"]));
     assert_eq!(
         project["result"]["sources"][0]["result"]["entries"][0]["id"],
         "260101-a"
     );
-    let replaced = successful(&invoke(cwd, &["list", "--key", "shared", "--json"]));
+    let replaced = successful(&invoke(cwd, &["show", "--key", "shared", "--json"]));
     assert_eq!(replaced["result"]["sources"].as_array().unwrap().len(), 1);
     assert_eq!(
         replaced["result"]["sources"][0]["result"]["entries"][0]["id"],

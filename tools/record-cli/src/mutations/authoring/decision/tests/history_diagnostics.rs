@@ -82,7 +82,7 @@ fn unrecorded_relation_reports_target_reason_and_explicit_confirmation() {
             .recovery
             .as_deref()
             .unwrap()
-            .contains("--keep-unrecorded-history")
+            .contains("keep_unrecorded_history: true")
     );
     assert_eq!(
         std::fs::read(collection.join("decision-index.json")).unwrap(),
@@ -143,7 +143,7 @@ fn recorded_discard_requires_specific_confirmation() {
             .recovery
             .as_deref()
             .unwrap()
-            .contains("--delete-recorded")
+            .contains("delete_recorded: true")
     );
     assert_eq!(std::fs::read(collection.join("old.md")).unwrap(), before);
 }
@@ -184,7 +184,7 @@ fn unreadable_historical_baseline_is_not_a_confirmation() {
             .recovery
             .as_deref()
             .unwrap()
-            .contains("--keep-unrecorded-history")
+            .contains("keep_unrecorded_history: true")
     );
     assert!(!collection.join("archive").exists());
 }

@@ -1,15 +1,53 @@
-use crate::resource_records::batch::{MAX_REQUEST_BYTES, REQUEST_TOO_LARGE};
+//! Bounded, single-document YAML transport for the three native record CLIs.
 use serde_json::{Map, Number, Value};
+use std::{fmt, fs, io::Read, path::Path};
 use yaml_rust2::{
     Yaml,
     parser::{Event, Parser},
     scanner::TScalarStyle,
 };
 
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+const REQUEST_TOO_LARGE: &str = "request exceeds 1 MiB";
+
 const MAX_NODES: usize = 10_000;
 const MAX_DEPTH: usize = 40;
 
-pub(super) fn document(text: &str) -> Result<Value, String> {
+pub(crate) enum ReadError {
+    Io(String),
+    Invalid(String),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(message) | Self::Invalid(message) => f.write_str(message),
+        }
+    }
+}
+
+pub(crate) fn read(file: &Path) -> Result<String, ReadError> {
+    let path_error = |e| ReadError::Io(format!("{}: {e}", file.display()));
+    if !fs::symlink_metadata(file).map_err(path_error)?.is_file() {
+        return Err(ReadError::Invalid(format!(
+            "not a regular file: {}",
+            file.display()
+        )));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(file)
+        .map_err(path_error)?
+        .take(MAX_REQUEST_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(path_error)?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(ReadError::Invalid(REQUEST_TOO_LARGE.into()));
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| ReadError::Invalid("batch request must be valid UTF-8".into()))
+}
+
+pub(crate) fn document(text: &str) -> Result<Value, String> {
     if text.len() > MAX_REQUEST_BYTES {
         return Err(REQUEST_TOO_LARGE.into());
     }
@@ -142,7 +180,7 @@ fn number(value: &str) -> Result<Number, String> {
         .ok()
         .and_then(Number::from_f64)
         .ok_or("invalid or non-finite YAML number")?;
-    // Match the existing request model: e.g. both 1.0 and 1e0 mean order 1.
+    // Request integers may be spelled with a decimal or exponent (e.g. 1.0 or 1e0).
     let float = n.as_f64().ok_or("invalid YAML number")?;
     if float.fract() == 0.0 && float.abs() <= 9_007_199_254_740_991.0 {
         Ok((float as i64).into())

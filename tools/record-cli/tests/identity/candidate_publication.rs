@@ -29,9 +29,12 @@ fn decision_candidate_queries_respect_empty_and_trusted_published_index() {
     .unwrap();
     let run = |command: &str| {
         let mut call = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"));
-        call.arg("--root")
-            .arg(dir.path())
-            .args(["--decisions-dir", "decisions", command]);
+        call.arg("--root").arg(dir.path()).args([
+            "--decisions-dir",
+            "decisions",
+            "show",
+            "--candidate",
+        ]);
         if command == "show-candidate" {
             call.arg("draft");
         }
@@ -76,68 +79,92 @@ fn decision_candidate_queries_respect_empty_and_trusted_published_index() {
 
 #[test]
 fn decision_publish_requires_ready_candidate_and_rejects_republication() {
-    let (dir, _) = fixture();
-    let base = dir.path().join("decisions");
-    let draft = include_str!("../fixtures/identity/decisions/draft.md").replace("\r\n", "\n");
-    std::fs::write(base.join("draft.md"), &draft).unwrap();
-    let index_before = std::fs::read(base.join("decision-index.json")).unwrap();
-    let run = |preflight: bool| {
-        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"));
-        cmd.arg("--root").arg(dir.path()).args([
-            "--decisions-dir",
-            "decisions",
-            "publish",
-            "draft",
-            "--alignment",
-            "aligned",
-            "--json",
-        ]);
-        if preflight {
-            cmd.arg("--preflight");
-        }
-        cmd.output().unwrap()
-    };
-    assert!(!run(true).status.success());
-    assert_eq!(
-        std::fs::read_to_string(base.join("draft.md")).unwrap(),
-        draft
-    );
-    assert_eq!(
-        std::fs::read(base.join("decision-index.json")).unwrap(),
-        index_before
-    );
-    let ready = draft.replace(
-        "## 目的\n\n## 背景\n\n## 决策",
-        "## 目的\nPurpose\n\n## 背景\nBackground\n\n## 决策\n- 采用: Choice",
-    );
-    std::fs::write(base.join("draft.md"), &ready).unwrap();
-    assert!(run(true).status.success());
-    assert_eq!(
-        std::fs::read_to_string(base.join("draft.md")).unwrap(),
-        ready
-    );
-    assert_eq!(
-        std::fs::read(base.join("decision-index.json")).unwrap(),
-        index_before
-    );
-    let published = run(false);
-    assert!(
-        published.status.success(),
-        "{}",
-        String::from_utf8_lossy(&published.stdout)
-    );
-    let result = std::fs::read(base.join("draft.md")).unwrap();
-    let index_after = std::fs::read(base.join("decision-index.json")).unwrap();
-    let parsed = index::parse_index(&index_after, &Definition).unwrap();
-    let entry = &parsed.index().entries["261106-draft"];
-    assert_eq!(entry.alignment, "aligned");
-    assert!(entry.created_at.ends_with('Z'));
-    assert!(!run(false).status.success());
-    assert_eq!(std::fs::read(base.join("draft.md")).unwrap(), result);
-    assert_eq!(
-        std::fs::read(base.join("decision-index.json")).unwrap(),
-        index_after
-    );
+    let mut domain_results = Vec::new();
+    for batched in [false, true] {
+        let (dir, _) = fixture();
+        let base = dir.path().join("decisions");
+        let draft = include_str!("../fixtures/identity/decisions/draft.md").replace("\r\n", "\n");
+        std::fs::write(base.join("draft.md"), &draft).unwrap();
+        let index_before = std::fs::read(base.join("decision-index.json")).unwrap();
+        let run = |preflight: bool| {
+            if batched {
+                return decision_batch(
+                    dir.path(),
+                    "operations: [{action: publish, selector: draft, alignment: aligned}]",
+                    if preflight { "--preflight" } else { "--apply" },
+                );
+            }
+            let mut cmd = decision_cli(dir.path(), &["publish", "draft", "--alignment", "aligned"]);
+            if preflight {
+                cmd.arg("--preflight");
+            }
+            cmd.output().unwrap()
+        };
+        let domain = |output: std::process::Output, code: i32| {
+            let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(output.status.code(), Some(code), "{json}");
+            assert_eq!(json["ok"], code == 0);
+            assert_eq!(json["command"], if batched { "batch" } else { "publish" });
+            if batched {
+                json["result"]["operations"][0].clone()
+            } else {
+                json
+            }
+        };
+        assert!(domain(run(true), 1)["error"].is_object());
+        assert_eq!(
+            std::fs::read_to_string(base.join("draft.md")).unwrap(),
+            draft
+        );
+        assert_eq!(
+            std::fs::read(base.join("decision-index.json")).unwrap(),
+            index_before
+        );
+
+        let ready = draft.replace(
+            "## 目的\n\n## 背景\n\n## 决策",
+            "## 目的\nPurpose\n\n## 背景\nBackground\n\n## 决策\n- 采用: Choice",
+        );
+        std::fs::write(base.join("draft.md"), &ready).unwrap();
+        let preview = domain(run(true), 0);
+        assert_eq!(preview["result"]["preflight"], true);
+        assert_eq!(preview["result"]["changed"], false);
+        assert_eq!(
+            preview["result"]["establishedIds"],
+            serde_json::json!(["261106-draft"])
+        );
+        assert_eq!(
+            std::fs::read_to_string(base.join("draft.md")).unwrap(),
+            ready
+        );
+        assert_eq!(
+            std::fs::read(base.join("decision-index.json")).unwrap(),
+            index_before
+        );
+
+        let published = domain(run(false), 0);
+        assert_eq!(published["result"]["committed"], true);
+        assert_eq!(
+            published["result"]["establishedIds"],
+            serde_json::json!(["261106-draft"])
+        );
+        let result = std::fs::read(base.join("draft.md")).unwrap();
+        let index_after = std::fs::read(base.join("decision-index.json")).unwrap();
+        let parsed = index::parse_index(&index_after, &Definition).unwrap();
+        let entry = &parsed.index().entries["261106-draft"];
+        assert_eq!(entry.source_path, "draft.md");
+        assert_eq!(entry.status, "active");
+        assert_eq!(entry.alignment, "aligned");
+        assert!(entry.created_at.ends_with('Z'));
+        assert!(domain(run(false), 1)["error"].is_object());
+        assert_eq!(std::fs::read(base.join("draft.md")).unwrap(), result);
+        assert_eq!(
+            std::fs::read(base.join("decision-index.json")).unwrap(),
+            index_after
+        );
+        domain_results.push((preview["result"].clone(), published["result"].clone()));
+    }
+    assert_eq!(domain_results[0], domain_results[1]);
 }
 
 #[test]
@@ -162,7 +189,7 @@ fn decision_legacy_numeric_name_candidate_can_be_discovered_and_published() {
             .output()
             .unwrap()
     };
-    let show = run(&["show-candidate", "2026-choice"]);
+    let show = run(&["show", "--candidate", "2026-choice"]);
     assert!(
         show.status.success(),
         "{}",
@@ -231,8 +258,12 @@ fn decision_new_candidates_keep_distinct_dated_and_legacy_identities() {
             .output()
             .unwrap()
     };
-    assert!(!run(&["show-candidate", "draft"]).status.success());
-    assert!(run(&["show-candidate", "261106-draft"]).status.success());
+    assert!(!run(&["show", "--candidate", "draft"]).status.success());
+    assert!(
+        run(&["show", "--candidate", "261106-draft"])
+            .status
+            .success()
+    );
     let ready = String::from_utf8(before).unwrap().replace(
         "## 目的\n\n## 背景\n\n## 决策",
         "## 目的\nPurpose\n\n## 背景\nBackground\n\n## 决策\n- 采用: Choice",

@@ -1,13 +1,15 @@
-### Case DECISION-CLI-EVOLVE-RECORDED-FLAG-001: 已记录删除确认须配合 discard
+### Case DECISION-CLI-EVOLVE-RECORDED-FLAG-001: 已记录删除确认字段只随 discard 使用
 
 Tests:
-- `test:a6ec5a4bef400102ce36865106ade68e4ef6d8ab41757e2153db216e418ae608`
+- `test:168490dc046315d5cbe90073bf01e375371c28ab8c18c9e6530b2b23458eaf85`
+- `test:bc8314e5ddc921fb4b124382bdc880213b1643a201b69018e408b62c31088054`
 
 Tags:
 - `decision-records`
 
 Contract:
-- evolve 的 delete-recorded 确认作用于 discard 所选目标，不能单独使用。
+- evolve 中 delete_recorded 的存在仅在同时指定 discard 时有效。
 
 Proves:
-- 真实原生 CLI 带 successor 但无 discard 地使用 delete-recorded，退出 2、invalid-arguments，且未创建领域目录；不承诺旧文本诊断。
+- 原生 batch 拒绝带后继但无 discard 的 true 请求，退出 2 且未创建领域目录。
+- 请求解码单元分别拒绝显式 false 与 true，不能把 false 当作缺席。

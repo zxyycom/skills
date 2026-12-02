@@ -35,16 +35,18 @@ fn decision_rename_rejects_collection_pending() {
             .iter()
             .any(|error| error.code == "decision-records.rename-pending-stage-conflict")
     );
+    let request = dir.path().join("rename.yaml");
+    std::fs::write(&request, "operations:\n  - action: rename\n    selector: original\n    to: new\n    rename_recorded_decision: true\n").unwrap();
     let cli = std::process::Command::new(env!("CARGO_BIN_EXE_decision-records"))
         .arg("--root")
         .arg(dir.path())
         .args([
             "--decisions-dir",
             "decisions",
-            "rename",
-            "original",
-            "new",
-            "--rename-recorded-decision",
+            "batch",
+            "--request-file",
+            request.to_str().unwrap(),
+            "--apply",
             "--json",
         ])
         .output()
@@ -53,14 +55,18 @@ fn decision_rename_rejects_collection_pending() {
     let response: serde_json::Value = serde_json::from_slice(&cli.stdout).unwrap();
     assert_eq!(response["ok"], false);
     assert_eq!(
-        response["diagnostics"][0]["code"],
+        response["result"]["operations"][0]["diagnostics"][0]["code"],
         "decision-records.rename-pending-stage-conflict"
     );
     assert_eq!(
-        response["diagnostics"][0]["target"],
+        response["result"]["operations"][0]["diagnostics"][0]["target"],
         "decisions/decision-index.json"
     );
-    assert!(response["diagnostics"][0]["recovery"].as_str().is_some());
+    assert!(
+        response["result"]["operations"][0]["diagnostics"][0]["recovery"]
+            .as_str()
+            .is_some()
+    );
     assert!(dir.path().join("decisions/original.md").exists());
     assert_eq!(
         std::fs::read(dir.path().join(".git/index")).unwrap(),

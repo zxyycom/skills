@@ -1,4 +1,5 @@
 use super::*;
+use crate::domains::valid_relation_summary_text;
 
 /// Line-oriented report frontmatter; body and resource readiness are separate checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +91,15 @@ fn frontmatter_end(lines: &[&str]) -> Result<usize, String> {
     Ok(end)
 }
 
+/// Title and question must be projected text and representable in the strict header.
+pub(crate) fn valid_header_text(value: &str) -> bool {
+    super::super::single_line(value) && valid_quoted_scalar(value)
+}
+
+fn valid_quoted_scalar(value: &str) -> bool {
+    !value.js_trim().is_empty() && !value.chars().any(|c| c < ' ')
+}
+
 fn scalar(line: Option<&&str>, prefix: &str) -> Result<String, String> {
     let raw = line
         .and_then(|l| l.strip_prefix(prefix))
@@ -99,7 +109,7 @@ fn scalar(line: Option<&&str>, prefix: &str) -> Result<String, String> {
     }
     let value: String =
         serde_json::from_str(raw).map_err(|_| format!("invalid quoted scalar for {prefix}"))?;
-    if value.js_trim().is_empty() || value.chars().any(|c| (c as u32) < 32) {
+    if !valid_quoted_scalar(&value) {
         return Err(format!("invalid scalar for {prefix}"));
     }
     Ok(value)
@@ -157,7 +167,7 @@ fn parse_relation(lines: &[&str], cursor: &mut usize) -> Result<Relation, String
         || !is_kebab(&target)
         || summary
             .as_ref()
-            .is_some_and(|s| s.contains(['\r', '\n']) || s.chars().count() > 40)
+            .is_some_and(|s| !valid_relation_summary_text(s))
     {
         return Err("invalid relation".into());
     }

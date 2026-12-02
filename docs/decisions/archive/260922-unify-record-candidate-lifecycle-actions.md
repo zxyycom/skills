@@ -1,7 +1,7 @@
 ---
 title: 为记录维护统一公共候选生命周期动作
 id: 260922-unify-record-candidate-lifecycle-actions
-status: active
+status: archived
 alignment: unaligned
 createdAt: 2026-09-22T14:05:18Z
 purpose: 让 Decision Records 与 Investigation Report 用同一动作词汇表达候选创建、审核、建立和删除。

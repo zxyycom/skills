@@ -1,7 +1,7 @@
 ### Case DECISION-STAGE-ADDITION-001: 单选新 ID 表达 addition 而非改名
 
 Tests:
-- `test:61d316dba451f4db3a103b26f69e1d08965cafd346032d8e837f970b14e34326`
+- `test:01b3816ffcec8cbbf786bd24060a09f08bd40823da097a002acf3647b3f89563`
 
 Tags:
 - `decision-records`
@@ -10,4 +10,4 @@ Contract:
 - 选择新 ID 表达新增而不隐式处理未选旧 ID。
 
 Proves:
-- 真实 Git 中选择新增 B 后 pending 有 B 新正文，未选 A 仍保留 HEAD 正文，尽管 A 的工作区正文已编辑。
+- 同一真实 Git all 操作暂存新增记录；未选记录即使工作区标题不同，pending 正文和索引投影仍为旧值。

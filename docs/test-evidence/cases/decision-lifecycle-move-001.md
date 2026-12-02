@@ -10,4 +10,4 @@ Contract:
 - archive/reactivate 往返保持决策身份和 createdAt，并移动相应 sourcePath。
 
 Proves:
-- 真实 CLI 归档后正文和索引指向 archive；重新激活后恢复 root 路径、active 状态和原 createdAt。
+- 真实 batch 拒绝重新激活 active 来源，正文与索引字节不变；短命令归档后正文和索引指向 archive，YAML 重新激活后恢复 root 路径、active 状态、原正文段落和原 createdAt。

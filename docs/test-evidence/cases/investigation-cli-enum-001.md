@@ -10,4 +10,4 @@ Contract:
 - 列表拒绝未知关系类型与方向。
 
 Proves:
-- 真实 IR CLI list 的 direction=sideways 和 relation-type=unknown 均返回 invalid-arguments 且未创建集合。
+- 真实 IR CLI show 列表 的 direction=sideways 和 relation-type=unknown 均返回 invalid-arguments 且未创建集合。

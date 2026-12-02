@@ -1,13 +1,14 @@
-### Case DECISION-CLI-ARGS-001: 顶层帮助公开命令
+### Case DECISION-CLI-ARGS-001: 顶层帮助公开统一命令
 
 Tests:
-- `test:420d14768d535213189f03a210a58c05df48bf71092cebc6c8fddb6a59e09ad4`
+- `test:c209ce883e90a6cb1a1c72428c8adbcfa41fed5a6a6abec08fd89e32659a7fec`
 
 Tags:
 - `decision-records`
 
 Contract:
-- 顶层帮助公开当前主要命令，不列出独立 split 命令。
+- 顶层帮助公开统一读写入口而非已被合并的旧命令；batch 帮助示出三种执行方式的入口。
 
 Proves:
-- 真实原生 CLI 顶层帮助包含 evolve、new、show-candidate，不含 split；此节点未穷举全部命令。
+- 真实原生 CLI 的顶层命令表包含 show、batch，不列出 evolve、new、show-candidate、candidates、search 或 list。
+- help batch 展示 operations 根和 --apply、--preflight；此节点不证明具体动作的完整字段。

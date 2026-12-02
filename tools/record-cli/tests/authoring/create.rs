@@ -86,50 +86,26 @@ fn investigation_unready_scaffold_is_still_created() {
 
 #[test]
 fn investigation_cli_relation_summary_counts_unicode_code_points() {
-    use std::process::Command;
     let root = tempfile::tempdir().unwrap();
-    let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_investigation-report"))
-            .args(args)
-            .args(["--root", root.path().to_str().unwrap(), "--json"])
-            .output()
-            .unwrap()
+    let run = |name: &str, date: &str, relations: serde_json::Value| {
+        super::batch(
+            env!("CARGO_BIN_EXE_investigation-report"),
+            root.path(),
+            serde_json::json!({"action":"new", "name":name, "title":"Example", "question":"Question", "tags":["test"], "formed_at":date, "relations":relations}),
+        )
     };
-    let target = run(&[
-        "new",
-        "target",
-        "--title",
-        "Target",
-        "--question",
-        "Question",
-        "--tag",
-        "test",
-        "--formed-at",
-        "2026-11-06T12:00:00Z",
-    ]);
+    let target = run("target", "2026-11-06T12:00:00Z", serde_json::json!([]));
     assert!(
         target.status.success(),
         "{}",
         String::from_utf8_lossy(&target.stderr)
     );
     let forty = "😀".repeat(40);
-    let relation = format!("target=  {forty}  ");
-    let result = run(&[
-        "new",
+    let result = run(
         "source",
-        "--title",
-        "Source",
-        "--question",
-        "Question",
-        "--tag",
-        "test",
-        "--formed-at",
         "2026-11-07T12:00:00Z",
-        "--relation",
-        "补充=target",
-        "--relation-summary",
-        &relation,
-    ]);
+        serde_json::json!([{ "type":"补充", "target":"target", "summary":format!("  {forty}  ") }]),
+    );
     assert!(
         result.status.success(),
         "stdout={} stderr={}",
@@ -142,23 +118,11 @@ fn investigation_cli_relation_summary_counts_unicode_code_points() {
     )
     .unwrap();
     assert!(text.contains(&format!("summary: \"{forty}\"")));
-    let too_long = format!("target={}", "😀".repeat(41));
-    let rejected = run(&[
-        "new",
+    let rejected = run(
         "long",
-        "--title",
-        "Long",
-        "--question",
-        "Question",
-        "--tag",
-        "test",
-        "--formed-at",
         "2026-11-07T12:00:00Z",
-        "--relation",
-        "补充=target",
-        "--relation-summary",
-        &too_long,
-    ]);
+        serde_json::json!([{ "type":"补充", "target":"target", "summary":"😀".repeat(41) }]),
+    );
     assert!(!rejected.status.success());
     let response: serde_json::Value = serde_json::from_slice(&rejected.stdout).unwrap();
     assert_eq!(response["ok"], false);
@@ -257,42 +221,26 @@ fn invalid_candidate_input_never_creates_candidate_or_collection() {
 
 #[test]
 fn decision_cli_new_summary_trims_before_single_line_and_length_validation() {
-    use std::process::Command;
     let root = tempfile::tempdir().unwrap();
-    let run = |name: &str, extra: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_decision-records"));
-        command.args([
-            "new",
-            name,
-            "--title",
-            "Title",
-            "--purpose",
-            "Purpose",
-            "--background",
-            "Background",
-            "--decision",
-            "Decision",
-            "--tag",
-            "test",
-        ]);
-        command
-            .args(extra)
-            .args(["--root", root.path().to_str().unwrap(), "--json"])
-            .output()
-            .unwrap()
+    let run = |name: &str, relations: serde_json::Value| {
+        super::batch(
+            env!("CARGO_BIN_EXE_decision-records"),
+            root.path(),
+            serde_json::json!({"action":"new", "name":name, "title":"Title", "purpose":"Purpose", "background":"Background", "decision":"Decision", "tags":["test"], "relations":relations}),
+        )
     };
-    assert!(run("target", &[]).status.success());
+    assert!(run("target", serde_json::json!([])).status.success());
     let forty = "😀".repeat(40);
     let cases = [
-        ("empty", "target=\n  ".to_owned(), true),
-        ("trimmed", format!("target=\n {forty} \n"), true),
-        ("multi", "target=one\ntwo".into(), false),
-        ("long", format!("target={}", "😀".repeat(41)), false),
+        ("empty", "\n  ".to_owned(), true),
+        ("trimmed", format!("\n {forty} \n"), true),
+        ("multi", "one\ntwo".into(), false),
+        ("long", "😀".repeat(41), false),
     ];
     for (name, summary, expected) in cases {
         let result = run(
             name,
-            &["--relation", "修订=target", "--relation-summary", &summary],
+            serde_json::json!([{ "type":"修订", "target":"target", "summary":summary }]),
         );
         assert_eq!(
             result.status.success(),

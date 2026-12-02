@@ -1,7 +1,7 @@
 ### Case INVESTIGATION-STAGE-SOURCE-PATH-MOVE-001: 同一报告移动位置时同时暂存旧路径删除与新路径新增
 
 Tests:
-- `test:f2b43c8533be87250da085e8620a8f2b17af591ce4da24693af71fdc2a99b596`
+- `test:8f714efc28aa85a3823ec87e631ca4ebe96a79756196c2e0581f6098a1f7fb44`
 
 Tags:
 - `investigation-report`

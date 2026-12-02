@@ -4,131 +4,54 @@ pub(super) fn command_names(domain: Domain) -> &'static [&'static str] {
     match domain {
         Domain::Decision => &[
             "archive",
-            "candidates",
+            "batch",
             "check",
-            "discard",
-            "evolve",
-            "list",
             "mark-aligned",
-            "new",
             "publish",
-            "reactivate",
-            "rename",
-            "search",
-            "set-relations",
             "show",
-            "show-candidate",
             "stage",
             "sync-index",
             "trace",
         ],
         Domain::Investigation => &[
-            "candidates",
+            "batch",
             "check",
-            "discard",
-            "list",
-            "new",
             "publish",
-            "rename",
-            "search",
-            "set-relations",
             "show",
-            "show-candidate",
             "stage",
             "sync-index",
             "trace",
         ],
     }
 }
+
 fn help_arguments(domain: Domain, command: &str) -> &'static str {
-    let entries = [
-        ("archive", None, "SELECTOR... [--keep-unrecorded-history]"),
-        ("candidates", None, ""),
-        ("check", Some(Domain::Investigation), "[--id ID]..."),
-        ("check", None, ""),
+    const COMMON: &[(&str, &str)] = &[
+        ("batch", "--request-file PATH [--preflight | --apply]"),
         (
-            "discard",
-            Some(Domain::Decision),
-            "SELECTOR [--delete-recorded]",
+            "show",
+            "[[--candidate] [SELECTOR] | --query TEXT] [mode options]",
         ),
-        (
-            "discard",
-            None,
-            "SELECTOR [--delete-recorded] [--delete-owned-resources]",
-        ),
-        (
-            "evolve",
-            None,
-            "--successor ALIGNMENT=SELECTOR [--successor ALIGNMENT=SELECTOR]... [--discard SELECTOR] [--delete-recorded] [--keep-unrecorded-history] [--preflight] [--source SELECTOR] [--relation TYPE=SELECTOR] [--relation-summary SELECTOR=TEXT] [--clear-relations]",
-        ),
-        (
-            "list",
-            Some(Domain::Decision),
-            "[--tag TAG]... [--status active|archived|all] [--alignment aligned|unaligned|all] [--created-from TIMESTAMP] [--created-to TIMESTAMP] [--related-to SELECTOR] [--direction both|predecessors|successors] [--relation-type TYPE] [--limit N] [--offset N] [--detail]",
-        ),
-        (
-            "list",
-            None,
-            "[--tag TAG]... [--related-to SELECTOR] [--direction both|predecessors|successors] [--relation-type TYPE] [--limit N] [--offset N] [--detail]",
-        ),
-        ("mark-aligned", None, "SELECTOR"),
-        (
-            "new",
-            Some(Domain::Decision),
-            "SELECTOR --title TEXT --purpose TEXT --background TEXT --decision TEXT [--tag TAG]... [--relation TYPE=SELECTOR]... [--relation-summary SELECTOR=TEXT]... [--preflight-alignment aligned|unaligned]",
-        ),
-        (
-            "new",
-            None,
-            "SELECTOR --title TEXT --question TEXT --tag TAG [--tag TAG]... [--relation TYPE=SELECTOR]... [--relation-summary SELECTOR=TEXT]... [--formed-at TIMESTAMP]",
-        ),
-        (
-            "publish",
-            Some(Domain::Decision),
-            "SELECTOR --alignment aligned|unaligned [--keep-unrecorded-history] [--preflight]",
-        ),
-        ("publish", None, "SELECTOR... [--preflight]"),
-        (
-            "reactivate",
-            None,
-            "SELECTOR --alignment aligned|unaligned [--preflight]",
-        ),
-        (
-            "rename",
-            None,
-            "SOURCE TARGET [recorded confirmation] [--preflight]",
-        ),
-        (
-            "search",
-            Some(Domain::Decision),
-            "TEXT [--in content|metadata] [--match all|any|phrase] [--tag TAG]... [--status active|archived|all] [--alignment aligned|unaligned|all] [--related-to SELECTOR] [--direction both|predecessors|successors] [--relation-type TYPE] [--limit N]",
-        ),
-        (
-            "search",
-            None,
-            "TEXT [--in content|metadata] [--match all|any|phrase] [--tag TAG]... [--related-to SELECTOR] [--direction both|predecessors|successors] [--relation-type TYPE] [--limit N]",
-        ),
-        (
-            "set-relations",
-            None,
-            "--source SELECTOR (--relation TYPE=SELECTOR | --clear-relations)... [--relation-summary SELECTOR=TEXT]... [--preflight]",
-        ),
-        ("show", None, "SELECTOR"),
-        ("show-candidate", None, "SELECTOR"),
-        ("stage", None, "SELECTOR... [--scope all|index|domain]"),
-        ("sync-index", None, "[--select SELECTOR]... [--preflight]"),
+        ("publish", "SELECTOR... [--preflight]"),
+        ("archive", "SELECTOR... [--keep-unrecorded-history]"),
+        ("mark-aligned", "SELECTOR"),
+        ("stage", "SELECTOR... [--scope all|index|domain]"),
+        ("sync-index", "[--select SELECTOR]... [--preflight]"),
         (
             "trace",
-            None,
             "SELECTOR [--direction both|predecessors|successors] [--depth N|all] [--max-records N]",
         ),
     ];
-    entries
-        .iter()
-        .find(|(name, required_domain, _)| {
-            *name == command && required_domain.is_none_or(|required| required == domain)
-        })
-        .map_or("", |(_, _, arguments)| *arguments)
+    match (domain, command) {
+        (Domain::Investigation, "check") => "[--id ID]...",
+        (Domain::Decision, "publish") => {
+            "SELECTOR --alignment aligned|unaligned [--keep-unrecorded-history] [--preflight]"
+        }
+        _ => COMMON
+            .iter()
+            .find(|(name, _)| *name == command)
+            .map_or("", |(_, arguments)| arguments),
+    }
 }
 
 pub(super) fn print_help(domain: Domain, topic: Option<&str>) {
@@ -141,24 +64,20 @@ pub(super) fn print_help(domain: Domain, topic: Option<&str>) {
         Domain::Investigation => "--investigations-dir",
     };
     if let Some(command) = topic {
-        let arguments = help_arguments(domain, command);
         println!(
-            "Usage: {executable} {command} {arguments} [--root PATH] [{directory} PATH] [--json]"
+            "Usage: {executable} {command} {} [--root PATH] [{directory} PATH] [--json]",
+            help_arguments(domain, command)
         );
         if domain == Domain::Investigation {
+            println!("Source: [--key KEY] conflicts with --root and --investigations-dir.");
             println!(
-                "Configuration: [--config PATH], otherwise workspace .investigation-report.json then .local/.investigation-report.local.json. Resource advisories are non-blocking."
+                "Configuration: [--config PATH], otherwise project .investigation-report.json then .local/.investigation-report.local.json. Resource advisories are non-blocking."
             );
         }
-        if domain == Domain::Investigation {
-            println!(
-                "Source option: [--key KEY] (conflicts with --root and --investigations-dir); --config also selects resource settings."
-            );
-        }
-        if command == "new" {
-            println!(
-                "Relations identify predecessors; summaries explain each selected relation. The new scaffold can be valid before its body is ready for publication."
-            );
+        match command {
+            "show" => print_show_help(domain, executable),
+            "batch" => print_batch_help(domain),
+            _ => {}
         }
     } else {
         println!(
@@ -171,4 +90,50 @@ pub(super) fn print_help(domain: Domain, topic: Option<&str>) {
             );
         }
     }
+}
+
+fn print_show_help(domain: Domain, executable: &str) {
+    println!(concat!(
+        "\nModes:\n",
+        "  show [filters]                 Published index list.\n",
+        "  show --query TEXT [filters]    Search published records; content reads current text, metadata uses index snapshots.\n",
+        "  show SELECTOR                  Published record body by full ID or unique name.\n",
+        "  show --candidate               Candidate list and readiness.\n",
+        "  show --candidate SELECTOR      Selected candidate and readiness; formal names do not participate.\n\n",
+        "List filters: --tag TAG (repeatable), --related-to SELECTOR, --direction both|predecessors|successors, ",
+        "--relation-type TYPE, --limit N, --offset N, --detail.\n",
+        "For lists and searches, supplying --direction requires --related-to SELECTOR."
+    ));
+    match domain {
+        Domain::Decision => println!(concat!(
+            "Decision list filters: --status active|archived|all (defaults to active), ",
+            "--alignment aligned|unaligned|all, --created-from TIMESTAMP, --created-to TIMESTAMP, --full-time.\n",
+            "Decision searches support --status and --alignment; content search does not accept --limit."
+        )),
+        Domain::Investigation => println!(concat!(
+            "Investigation list and search filters: --formed-from TIMESTAMP, --formed-to TIMESTAMP. ",
+            "Key selections return each source independently, including partial failures."
+        )),
+    }
+    println!(concat!(
+        "Search options: --in content|metadata, --match all|any|phrase, --tag, --related-to, ",
+        "--direction, --relation-type, --limit (where supported). Search has no offset.\n",
+        "Inspect searchInfo counts, coverage (scanComplete, resultsComplete, previewsComplete) and warnings ",
+        "before concluding no match. Published scope may not reflect all current files; ",
+        "content searches read current text without proving index freshness.\n",
+        "Details and candidates do not accept filters or pagination."
+    ));
+    println!(
+        "\nExamples:\n  {executable} show --tag evidence --limit 10\n  {executable} show --query cache --in metadata --json\n  {executable} show --candidate example"
+    );
+}
+
+fn print_batch_help(domain: Domain) {
+    let fields = match domain {
+        Domain::Decision => "      selector: example\n      alignment: aligned",
+        Domain::Investigation => "      selectors: [example]",
+    };
+    println!(
+        "\nMinimal YAML request:\n  operations:\n    - action: publish\n{fields}\n\nDefault checks the target binding and complete request without writing or reading target records; --preflight previews one supported action without writing; --apply executes in order and stops on failure without rollback. Apply and preflight are mutually exclusive. See the domain batch request reference and examples."
+    );
 }

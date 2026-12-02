@@ -15,7 +15,7 @@ fn decision_cli_requires_name_and_alignment_in_index() {
         .unwrap();
         Command::new(env!("CARGO_BIN_EXE_decision-records"))
             .args([
-                "list",
+                "show",
                 "--json",
                 "--status",
                 "all",
@@ -64,7 +64,7 @@ fn investigation_cli_json_list_and_missing_index_are_separate_outcomes() {
     let invoke = |dir: &str| {
         Command::new(env!("CARGO_BIN_EXE_investigation-report"))
             .args([
-                "list",
+                "show",
                 "--json",
                 "--root",
                 temp.path().to_str().unwrap(),
@@ -194,7 +194,7 @@ fn decision_cli_rejects_obsolete_index_definition() {
     )
     .unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_decision-records"))
-        .args(["list", "--json", "--root", root.path().to_str().unwrap()])
+        .args(["show", "--json", "--root", root.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(result.status.code(), Some(1));

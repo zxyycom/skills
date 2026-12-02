@@ -165,14 +165,9 @@ pub(super) fn capture_pending_index<D: DomainDefinition>(
     index_path: &RelativePath,
     domain: &D,
     scope: StageScope,
+    pending_input: Option<&ContentSnapshot>,
 ) -> Result<PendingIndex<D::State>, IndexStageError> {
-    let pending = match git::read_selected(root.path(), &[index_path.as_path().to_owned()]) {
-        Ok(snapshot) => snapshot,
-        Err(_) if scope == StageScope::Domain => {
-            git::read_selected(root.path(), &[]).map_err(IndexStageError::Git)?
-        }
-        Err(error) => return Err(IndexStageError::Git(error)),
-    };
+    let pending = read_index_observation(root, index_path, scope, pending_input)?;
     validate_scope(index_path, pending.membership())?;
     if let Some(entry) = pending
         .membership()
@@ -193,23 +188,79 @@ pub(super) fn capture_pending_index<D: DomainDefinition>(
     })
 }
 
+/// Domain retains prior observations if the caller-owned index cannot be opened.
+fn read_index_observation(
+    root: &Root,
+    index_path: &RelativePath,
+    scope: StageScope,
+    pending_input: Option<&ContentSnapshot>,
+) -> Result<ContentSnapshot, IndexStageError> {
+    let captured;
+    let observed = match pending_input {
+        Some(snapshot) => snapshot,
+        None => {
+            captured = git::read_selected(root.path(), &[]).map_err(IndexStageError::Git)?;
+            &captured
+        }
+    };
+    let paths = [index_path.as_path().to_owned()];
+    match observed.with_selected(root.path(), &paths) {
+        Err(_) if scope == StageScope::Domain => Ok(observed.clone()),
+        result => result.map_err(IndexStageError::Git),
+    }
+}
+
 /// Parse the selected pending index, allowing an unreadable index only in domain scope.
-pub(in crate::stage) fn validated_pending_index<D: DomainDefinition>(
+fn validated_pending_index<D: DomainDefinition>(
     pending: &ContentSnapshot,
     index_path: &RelativePath,
     domain: &D,
     scope: StageScope,
 ) -> Result<Option<ValidatedIndex<D::State>>, IndexStageError> {
-    match pending
-        .blobs()
-        .iter()
-        .find(|(path, _)| path == index_path.as_path())
-    {
-        Some((_, bytes)) => match checked_index(bytes, domain) {
+    parse_pending_index(
+        pending
+            .blobs()
+            .iter()
+            .find(|(path, _)| path == index_path.as_path())
+            .map(|(_, bytes)| bytes.as_slice()),
+        domain,
+        scope,
+    )
+}
+
+fn parse_pending_index<D: DomainDefinition>(
+    bytes: Option<&[u8]>,
+    domain: &D,
+    scope: StageScope,
+) -> Result<Option<ValidatedIndex<D::State>>, IndexStageError> {
+    match bytes {
+        Some(bytes) => match checked_index(bytes, domain) {
             Ok(index) => Ok(Some(index)),
             Err(_) if scope == StageScope::Domain => Ok(None),
             Err(error) => Err(error),
         },
         None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_pending_projection_is_ignored_only_for_domain_scope() {
+        let domain = crate::domains::decision::Definition;
+        let corrupt = Some(b"not valid JSON".as_slice());
+        assert!(
+            parse_pending_index(corrupt, &domain, StageScope::Domain)
+                .unwrap()
+                .is_none()
+        );
+        for scope in [StageScope::All, StageScope::Index] {
+            assert!(matches!(
+                parse_pending_index(corrupt, &domain, scope),
+                Err(IndexStageError::Index(_))
+            ));
+        }
     }
 }

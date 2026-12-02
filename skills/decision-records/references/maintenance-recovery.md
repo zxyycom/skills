@@ -14,7 +14,7 @@
 | 当前事实 | 下一步 |
 | --- | --- |
 | 根目录整体不存在，且项目从未记录决策 | 视为尚未初始化；按当前任务决定是否起草。 |
-| 只有合法 candidates，没有 active、archived 或正式索引 | 用 `candidates`、`show-candidate` 核对所选准备；需要候选集合结构结论时运行 `check`。经授权首次 publish 才建立索引，此时不运行 sync-index。 |
+| 只有合法 candidates，没有 active、archived 或正式索引 | 用 `show --candidate`、`show --candidate <selector>` 核对所选准备；需要候选集合结构结论时运行 `check`。经授权首次 publish 才建立索引，此时不运行 sync-index。 |
 | ID、tags、状态与位置或 Markdown 结构无效 | 按可信来源和领域契约，在授权范围内修复权威 Markdown；关键判断无法确定时保留并询问。 |
 | 已建立来源的 alignment 缺失、为 null 或非法 | 停止集合维护，按[已建立 alignment 无效](#已建立-alignment-无效)恢复；不能用生命周期操作或默认值补造状态。 |
 | 已建立来源合法，索引缺失、损坏或陈旧 | 完整核对来源后，按下节重建索引。 |
@@ -64,11 +64,11 @@ content 与 metadata 搜索都需要合法发布索引；content 只匹配发布
 <skill绝对路径>/bin/decision-records check
 ```
 
-当前目录默认是工作区根；从 skill 安装目录或其他目录调用时，为两条命令在 command 前提供相同的 `--root <workspace-root>`。项目提供维护短命令时优先使用该入口。自定义目录时，两条命令使用相同工作区内相对 `--decisions-dir`。definition 过期但来源合法时，完整同步建立新投影；不使用 `--select`，也不把旧索引作为正常 reader 或来源。已建立来源的 alignment 无效时，同步和检查均失败并保持零写入，不能只修索引。完成后按需用 `list --status all --alignment all`、`show` 或 `trace` 核对预期身份、位置、内容、非空 alignment 与关系。
+当前目录默认是工作区根；从 skill 安装目录或其他目录调用时，为两条命令在 command 前提供相同的 `--root <workspace-root>`。项目提供维护短命令时优先使用该入口。自定义目录时，两条命令使用相同工作区内相对 `--decisions-dir`。definition 过期但来源合法时，完整同步建立新投影；不使用 `--select`，也不把旧索引作为正常 reader 或来源。已建立来源的 alignment 无效时，同步和检查均失败并保持零写入，不能只修索引。完成后按需用 `show --status all --alignment all`、`show <selector>` 或 `trace` 核对预期身份、位置、内容、非空 alignment 与关系。
 
 ## 中断写入
 
-停止后续 mutation，先读取错误、诊断和实际存在的 `changed`、`committed`、`writtenPaths`、`unknownPaths`；未知不代表未写入。检查 Markdown、索引、资源及 Git pending，与可信版本逐项对账。已有文件替换和新文件独占创建不提供多文件原子事务；初始化失败可能留下部分文件。工具不承诺普遍备份或自动回滚。
+停止后续写入。若为 `batch` 中断，先按[逐项结果](batch-requests.md#校验预演和执行)区分已完成、停止和未执行的项。再按所涉对象读取错误、诊断和实际存在的 `changed`、`committed`、`writtenPaths`、`unknownPaths`；未知不代表未写入。检查 Markdown、索引及 Git pending，与可信版本逐项对账。已有文件替换和新文件独占创建不提供多文件原子事务；初始化失败可能留下部分文件。工具不承诺普遍备份或自动回滚。
 
 仅在当前授权覆盖目标与影响、且可信来源足以确定完整旧状态或新状态时恢复；不能确定时保留现场并请求判断。修复原因并重新观察后才显式重试，不因非零退出直接重做操作。stage 不提供并发 CAS，pending 不是工作区备份。
 

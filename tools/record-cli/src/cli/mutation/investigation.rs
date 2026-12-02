@@ -11,6 +11,19 @@ pub(super) fn run(
         InvestigationCommand::Stage { selectors, scope } => {
             services::stage(context, selectors, scope)
         }
+        InvestigationCommand::SyncIndex {
+            selectors,
+            preflight,
+        } => services::sync_index(context, selectors, preflight),
+        other => author(&context, other, &policy).emit(context.command, context.json),
+    }
+}
+pub(super) fn author(
+    context: &MutationContext<'_>,
+    operation: InvestigationCommand,
+    policy: &crate::resource_review::policy::Policy,
+) -> Reply {
+    match operation {
         InvestigationCommand::New {
             selector,
             title,
@@ -26,22 +39,21 @@ pub(super) fn run(
                 relations,
                 formed_at,
             };
-            author_new(context, selector, input, None)
+            authoring::new(context, selector, input, None)
         }
-        InvestigationCommand::SyncIndex {
-            selectors,
-            preflight,
-        } => services::sync_index(context, selectors, preflight),
         InvestigationCommand::Publish {
             selectors,
             preflight,
-        } => services::publish(context, selectors, preflight, &policy),
-        intent @ (InvestigationCommand::Rename { .. } | InvestigationCommand::Discard { .. }) => {
-            services::identity(context, intent)
-        }
+        } => services::publish(context, selectors, preflight, policy),
         InvestigationCommand::SetRelations { groups, preflight } => {
-            services::set_relations(context, groups, preflight)
+            authoring::investigation_relations(context, groups, preflight)
         }
-        _ => unsupported_mutation(context),
+        intent @ (InvestigationCommand::Rename { .. } | InvestigationCommand::Discard { .. }) => {
+            authoring::investigation_identity(context, intent)
+        }
+        _ => Reply::error(crate::transaction::TxError::new(
+            "not-implemented",
+            "unsupported authoring operation",
+        )),
     }
 }

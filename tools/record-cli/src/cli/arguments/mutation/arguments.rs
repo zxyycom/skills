@@ -3,6 +3,7 @@ use super::*;
 pub(super) fn parse_args(argv: &[String]) -> Result<Args, ArgumentError> {
     let flags = [
         "json",
+        "apply",
         "preflight",
         "delete-recorded",
         "delete-owned-resources",

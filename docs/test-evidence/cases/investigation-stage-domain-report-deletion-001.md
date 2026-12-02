@@ -1,7 +1,7 @@
 ### Case INVESTIGATION-STAGE-DOMAIN-REPORT-DELETION-001: stage --scope domain stages report deletion with the owner tree for a baseline-only ID
 
 Tests:
-- `test:a8e662b1b943b525eefa370760c6f635b5344e5a5d50a13b556e6d88fb27b430`
+- `test:8f714efc28aa85a3823ec87e631ca4ebe96a79756196c2e0581f6098a1f7fb44`
 
 Tags:
 - `investigation-report`

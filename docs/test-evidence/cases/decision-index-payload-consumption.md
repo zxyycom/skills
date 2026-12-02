@@ -1,7 +1,7 @@
 ### Case DR-INDEX-PAYLOAD-CONSUMPTION-001: 读取所选 pending 不依赖未选 blob
 
 Tests:
-- `test:2fbe89e6f5ed90b7e4ec69190bb45a419312d47de71bb5517c459f13df72c42a`
+- `test:c980cb35ebfa7db4c63e4b7d0c4421a8b3388c8aa3208411e1ab185aea49171a`
 
 Tags:
 - `decision-records`

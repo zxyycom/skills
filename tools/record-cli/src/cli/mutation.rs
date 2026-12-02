@@ -1,7 +1,10 @@
 use super::*;
 use crate::mutations::contract::{DecisionCommand, InvestigationCommand, ReviewPhase};
 
+mod authoring;
+mod batch;
 mod decision;
+pub(super) use authoring::Reply;
 mod investigation;
 
 struct MutationContext<'a> {
@@ -12,18 +15,6 @@ struct MutationContext<'a> {
     collection: crate::source::RelativePath,
     index_path: crate::source::RelativePath,
     index_display: String,
-}
-
-fn unsupported_mutation(context: MutationContext<'_>) -> i32 {
-    print_error(
-        context.command,
-        context.json,
-        crate::protocol::CommandError::new(
-            "not-implemented",
-            "mutation is not implemented and no files were written",
-        ),
-        1,
-    )
 }
 
 fn emit_sync_preflight<T: serde::Serialize>(
@@ -96,6 +87,9 @@ fn selected_failure_body(
 fn show_selection_diagnostics(diagnostics: &[crate::protocol::Diagnostic]) {
     for item in diagnostics {
         eprintln!("{}: {}", item.code, item.message);
+        if let Some(path) = &item.path {
+            eprintln!("  path: {path}");
+        }
         if let Some(target) = &item.target {
             eprintln!("  target: {target}");
         }
@@ -208,32 +202,6 @@ fn run_sync_transaction<T, O: crate::transaction::TransactionOperation<T>>(
     })
 }
 
-fn author_new(
-    context: MutationContext<'_>,
-    selector: String,
-    input: crate::mutations::authoring::NewInput,
-    preview: Option<crate::mutations::contract::Alignment>,
-) -> i32 {
-    let MutationContext {
-        command,
-        json,
-        root,
-        collection,
-        ..
-    } = context;
-    output_new(
-        ExecutionContext {
-            command,
-            json,
-            root: &root,
-        },
-        collection,
-        selector,
-        input,
-        preview,
-    )
-}
-
 enum ContextError {
     Source(crate::source::SourceError),
     Path(crate::source::SourceError),
@@ -254,12 +222,12 @@ fn prepare_context<'a>(
     invocation: &crate::cli::arguments::mutation::MutationInvocation,
     target: &WriteTarget,
 ) -> Result<MutationContext<'a>, ContextError> {
-    use crate::{cli::arguments::mutation::MutationCommand, source::RelativePath};
+    use crate::source::RelativePath;
     let root = crate::source::open_root(&target.root).map_err(ContextError::Source)?;
     let collection = RelativePath::new(&target.directory).map_err(ContextError::Path)?;
-    let index_name = match &invocation.command {
-        MutationCommand::Decision(_) => "decision-index.json",
-        MutationCommand::Investigation(_) => "investigation-index.json",
+    let index_name = match invocation.command.domain() {
+        Domain::Decision => "decision-index.json",
+        Domain::Investigation => "investigation-index.json",
     };
     let index_path =
         RelativePath::new(collection.as_path().join(index_name)).map_err(ContextError::Path)?;
@@ -282,12 +250,11 @@ fn prepare_context<'a>(
 fn resolve_write_target_and_policy(
     invocation: &crate::cli::arguments::mutation::MutationInvocation,
 ) -> Result<WriteSettings, crate::protocol::CommandError> {
-    use crate::cli::arguments::mutation::MutationCommand;
     let mut target = WriteTarget {
         root: std::path::PathBuf::from(&invocation.root),
         directory: invocation.directory.clone(),
     };
-    let policy = if matches!(invocation.command, MutationCommand::Investigation(_)) {
+    let policy = if invocation.command.domain() == Domain::Investigation {
         let config = super::investigation_config::load(&target.root, invocation.config.as_deref())?;
         if !invocation.explicit_location
             && let Some(mut selected) = config.select_sources(
@@ -313,31 +280,55 @@ pub(super) fn dispatch_mutation(
     invocation: crate::cli::arguments::mutation::MutationInvocation,
 ) -> i32 {
     use crate::cli::arguments::mutation::MutationCommand;
-    let settings = match resolve_write_target_and_policy(&invocation) {
-        Ok(settings) => settings,
-        Err(error) => return print_error(command, invocation.json, error, 1),
+    if let MutationCommand::Batch {
+        domain,
+        request_file,
+        mode,
+    } = &invocation.command
+    {
+        return batch::dispatch(*domain, request_file, *mode, &invocation);
+    }
+    let (context, policy) = match write_context(command, &invocation) {
+        Ok(bound) => bound,
+        Err(exit) => return exit,
     };
-    let context = match prepare_context(command, &invocation, &settings.target) {
+    match invocation.command {
+        MutationCommand::Batch { .. } => unreachable!("batch was dispatched above"),
+        MutationCommand::Decision(operation) => decision::run(context, operation),
+        MutationCommand::Investigation(operation) => {
+            investigation::run(context, operation, policy.expect("investigation policy"))
+        }
+    }
+}
+
+fn write_context<'a>(
+    command: &'a str,
+    invocation: &crate::cli::arguments::mutation::MutationInvocation,
+) -> Result<
+    (
+        MutationContext<'a>,
+        Option<crate::resource_review::policy::Policy>,
+    ),
+    i32,
+> {
+    let settings = match resolve_write_target_and_policy(invocation) {
+        Ok(settings) => settings,
+        Err(error) => return Err(print_error(command, invocation.json, error, 1)),
+    };
+    let context = match prepare_context(command, invocation, &settings.target) {
         Ok(context) => context,
         Err(error) => {
             let (code, error, exit) = match error {
                 ContextError::Source(error) => ("source-error", error, 1),
                 ContextError::Path(error) => ("invalid-path", error, 2),
             };
-            return print_error(
+            return Err(print_error(
                 command,
                 invocation.json,
                 crate::protocol::CommandError::new(code, error.to_string()),
                 exit,
-            );
+            ));
         }
     };
-    match invocation.command {
-        MutationCommand::Decision(operation) => decision::run(context, operation),
-        MutationCommand::Investigation(operation) => investigation::run(
-            context,
-            operation,
-            settings.policy.expect("investigation policy"),
-        ),
-    }
+    Ok((context, settings.policy))
 }
