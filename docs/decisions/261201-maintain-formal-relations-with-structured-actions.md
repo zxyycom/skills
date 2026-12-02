@@ -29,7 +29,7 @@ relations:
 
 ## 决策
 
-- 采用: 两域 `set-relations` action 原地替换已建立正式记录的关系及派生索引，保留状态、alignment 和 createdAt，不建立候选或归档前序；最终图须满足领域约束。生命周期变化使用对应领域事务。
+- 采用: 两域 `set-relations` action 原地替换已建立正式记录的关系及派生索引，保留其他 metadata 与正文（如 Decision 的状态、alignment 和 createdAt，或 Investigation 的 formedAt），不建立候选或归档前序；最终图须满足领域约束。生命周期变化使用对应领域事务。
 - 请求中的每个 source 唯一，并显式提供完整 relations 列表；空列表清空。target 在来源内唯一，摘要属于对应边。替换不合并旧关系，未提供摘要的边移除旧摘要。多个来源在同一个 action 中作为单一事务验证和写入。
 - 预演和正式成功均提供完整 `relationReview` 的 phase、action 及 before/after；预演零写入且不是执行凭据，正式执行重新读取验证。失败不伪造成功 review。
 - 候选初始关系在来源维护并于 publish 审核。Decision 的 evolve 支持每个后继保留原关系或提供完整 replacement；复合生命周期与拓扑闭合仍由领域负责。

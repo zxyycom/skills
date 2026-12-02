@@ -29,8 +29,8 @@ relations:
 
 ## 决策
 
-- 采用: 两域以 new、publish 和 discard action 表达不存在、候选、正式记录及删除；候选列表和详情由 show 的 candidate 模式读取。publish 也有短命令；预演通过 batch 单项 publish，正式执行重新读取。
+- 采用: 两域以 new、publish 和 discard action 表达不存在、候选、正式记录及删除；候选列表和详情由 show 的 candidate 模式读取。publish 可用短命令或 batch action，两种入口都支持预演；正式执行重新读取。
 - Decision publish 只建立显式候选并要求 alignment，按候选关系归档活动前序；reactivate 只执行 archived 到 active，复合演进由 evolve 承担。
 - discard 按稳定 ID 选择候选或正式记录；进入 HEAD 的目标须显式确认 delete_recorded，调查自有资源删除另须确认 delete_owned_resources，并保留共享引用门禁。被取代入口不保留兼容别名。
 - 结构、正文、领域条件、语义审核与授权分别判断；领域门禁失败和参数形态错误分别报告。完整关系 ID 可指向尚未建立的目标，name 按可用身份唯一解析。
-- 候选详情只准备所选候选与必要依赖；列表对单份非法内容可 warning 并跳过，显式目标、安全或可见身份冲突仍失败。合法发布索引提供正式身份与位置；只有真正缺索引时才安全发现 header 防止覆盖，坏索引必须恢复。创建成功与 readiness 分开，publish 承担最终闭合。
+- 候选详情只准备所选候选与必要依赖；列表对单份非法内容可 warning 并跳过，显式目标、安全或可见身份冲突仍失败。合法发布索引提供正式身份与位置。仅在索引确实缺失时，按领域确认是否为首次候选集合：Decision 安全读取所需 header；Investigation 只枚举目录成员确认是否已有正式来源。已有正式来源而缺索引，或索引损坏时，先显式恢复。创建成功与 readiness 分开，publish 承担最终闭合。
