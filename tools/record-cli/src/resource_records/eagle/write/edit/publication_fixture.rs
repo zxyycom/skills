@@ -104,7 +104,7 @@ impl Fixture {
     pub(super) fn new() -> Self {
         let host = Self::empty_host();
         let index = host.probe.borrow().path.join("index.json");
-        let raw=json!({"itemId":"FIXED","parent":null,"manifest":{"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}}).to_string();
+        let raw=json!({"itemId":"FIXED","parent":null,"manifest":{"schemaVersion":2,"libraryId":"fixture","resources":[],"relations":[],"currentByLineage":{},"idHighWater":0,"receipts":{},"cardPlans":{}}}).to_string();
         fs::write(
             &index,
             format!(

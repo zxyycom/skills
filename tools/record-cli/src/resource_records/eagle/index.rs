@@ -7,6 +7,7 @@ pub(super) use bridge::FixedTrial;
 pub(super) use fixed::valid_trial_seed;
 mod initialize;
 mod local;
+mod migration;
 mod publication;
 mod state;
 pub(super) use publication::reserved_slot_tag;
@@ -184,7 +185,11 @@ impl Eagle {
 
     pub(super) fn load(&self) -> Result<Loaded, String> {
         if let Some(id) = &self.fixed_index_id {
-            return self.fixed_current(id);
+            let loaded = self.fixed_current(id)?;
+            if loaded.manifest["schemaVersion"] != 2 {
+                return Err("Eagle MIGRATION_REQUIRED: fixed index schema v1 requires explicit maintenance migration".into());
+            }
+            return Ok(loaded);
         }
         if self.fixed_trial {
             return Err(
@@ -247,4 +252,4 @@ fn require_tag(item: &Item, tag: &str, message: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) const INDEX_REQUIRED: &str = "Eagle INDEX_REQUIRED: bind the current fixed index item ID via RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID; inspect historical data with maintenance initialize-index and complete the one-time migration";
+pub(super) const INDEX_REQUIRED: &str = "Eagle INDEX_REQUIRED: bind the current fixed index item ID via RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID; historical pointer diagnostics are available only in isolated maintenance-trial builds";

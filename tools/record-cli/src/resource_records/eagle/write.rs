@@ -2,6 +2,7 @@
 mod edit;
 mod object;
 mod observation;
+pub(super) use edit::baseline as migration_baseline;
 
 use self::edit::{display, exact_file, pack_targets, planning, storage_ref};
 use super::{

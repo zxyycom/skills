@@ -5,7 +5,7 @@ use super::*;
 const REGISTER: &str = "library_id: fixture
 operations:
   - {action: register, ref: R@v1, source: unique-file-name.png, title: Original, tags: [original]}
-  - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [updated]}}
+  - {action: relation-add, id: e, from: R@v1, to: evidence, type: evidence, terminal: true}
 ";
 const REGISTER_ONE: &str = "library_id: fixture
 operations:
@@ -31,7 +31,7 @@ fn rejected_registration(f: &Fixture, yaml: &str) -> (PathBuf, Value) {
     use fixture::ReplaceFixture::{RejectMissingSource, SaveWithoutReceipt};
     f.source();
     let index =
-        f.fixed(&json!({"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}));
+        f.fixed(&json!({"schemaVersion":2,"libraryId":"fixture","idHighWater":0,"currentByLineage":{},"receipts":{},"cardPlans":{},"resources":[],"relations":[]}));
     f.probe.borrow_mut().replacement = Some(RejectMissingSource);
     let first = apply(f, &mut f.reopen_fixed(), yaml);
     assert_eq!(first["operations"][0]["status"], "unknown", "{first}");
@@ -43,7 +43,7 @@ fn rejected_registration(f: &Fixture, yaml: &str) -> (PathBuf, Value) {
 fn published_registration_with_lost_receipt_is_proved_by_id_without_scanning_annotations() {
     let f = Fixture::new();
     let source = f.source();
-    f.fixed(&json!({"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}));
+    f.fixed(&json!({"schemaVersion":2,"libraryId":"fixture","idHighWater":0,"currentByLineage":{},"receipts":{},"cardPlans":{},"resources":[],"relations":[]}));
     {
         let mut p = f.probe.borrow_mut();
         p.items.push(json!({
@@ -58,7 +58,9 @@ fn published_registration_with_lost_receipt_is_proved_by_id_without_scanning_ann
     assert_eq!(output["operations"][1]["status"], "applied");
     let read = f.reopen_fixed().current().unwrap();
     let published = read.record("R").unwrap();
-    assert_eq!(published.tags, ["updated"]);
+    assert_eq!(published.tags, ["original"]);
+    assert_eq!(read.edges.len(), 1);
+    assert_eq!(read.edges[0].from, "R@v1");
     let original = published.versions[0].file.as_ref().unwrap();
     let evidence = &output["operations"][0]["evidence"]["object"];
     assert_eq!(evidence["itemId"], original.locator);

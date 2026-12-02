@@ -8,8 +8,8 @@ use super::{super::service::Companion, *};
 use std::process::{Child, Command};
 
 const REGISTER_ONLY: &str = "library_id: fixture\noperations:\n  - {action: register, ref: R@v1, source: unique-file-name.png, title: Original, tags: [original]}\n";
-const UPDATE_TAGS: &str =
-    "  - {action: metadata-update, id: R, expected: {tags: [original]}, set: {tags: [updated]}}\n";
+const ADD_EVIDENCE: &str =
+    "  - {action: relation-add, id: e, from: R@v1, to: evidence, type: evidence, terminal: true}\n";
 
 struct Mailbox {
     f: Fixture,
@@ -22,7 +22,7 @@ impl Mailbox {
     fn new() -> Self {
         let f = Fixture::new();
         let index = f
-            .fixed(&json!({"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]}));
+            .fixed(&json!({"schemaVersion":2,"libraryId":"fixture","idHighWater":0,"currentByLineage":{},"receipts":{},"cardPlans":{},"resources":[],"relations":[]}));
         let dir = f.tmp.path().join("mailbox");
         fs::create_dir(&dir).unwrap();
         let config = f.tmp.path().join("approved.json");
@@ -124,10 +124,12 @@ fn ordinary_batch_publishes_through_the_event_driven_companion_and_reads_back() 
     let fixture = Mailbox::new();
     let _host = fixture.host();
     let before = sha(&fs::read(&fixture.index).unwrap());
-    let report = fixture.apply_register(UPDATE_TAGS, fixture.writer());
+    let report = fixture.apply_register(ADD_EVIDENCE, fixture.writer());
     assert_eq!(report["status"], "applied", "{report}");
     let read = fixture.f.reopen_fixed().current().unwrap();
-    assert_eq!(read.record("R").unwrap().tags, ["updated"]);
+    assert_eq!(read.record("R").unwrap().tags, ["original"]);
+    assert_eq!(read.edges.len(), 1);
+    assert_eq!(read.edges[0].from, "R@v1");
     assert_eq!(read.revision, sha(&fs::read(&fixture.index).unwrap()));
     assert_ne!(read.revision, before);
     assert_eq!(report["operations"][1]["evidence"]["itemId"], "FIXED");
@@ -152,7 +154,7 @@ fn missing_companion_leaves_a_reusable_import_and_stops_the_batch() {
         "FIXED",
         Duration::from_millis(250),
     );
-    let report = fixture.apply_register(UPDATE_TAGS, writer);
+    let report = fixture.apply_register(ADD_EVIDENCE, writer);
     assert_eq!(report["operations"][0]["status"], "unknown", "{report}");
     assert_eq!(
         report["operations"][0]["evidence"]["unpublishedObjectIds"],
@@ -194,7 +196,7 @@ fn registration_readback_requires_complete_revision_not_only_logical_manifest() 
     ] {
         let fixture = Mailbox::new();
         fixture.f.probe.borrow_mut().replacement = Some(outcome);
-        let report = fixture.apply_register(UPDATE_TAGS, fixture.f.reopen_fixed());
+        let report = fixture.apply_register(ADD_EVIDENCE, fixture.f.reopen_fixed());
         assert_eq!(report["operations"][0]["status"], expected, "{report}");
         let read = fixture.f.reopen_fixed().current().unwrap();
         assert_eq!(

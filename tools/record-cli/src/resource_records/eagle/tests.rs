@@ -12,6 +12,7 @@ mod current;
 mod fixture;
 mod member_edges;
 mod migrated_pack;
+mod migration;
 mod query;
 mod reconcile;
 mod titles;
@@ -34,6 +35,10 @@ fn metadata(from: &str, to: &str) -> Operation {
         json!({"action":"metadata-update","id":"R","expected":{"tags":[from]},"set":{"tags":[to]}}),
     )
     .unwrap()
+}
+
+fn version_metadata(from: &str, to: &str) -> Operation {
+    serde_json::from_value(json!({"action":"metadata-update-ref","ref":"R@v1","expected":{"tags":[from]},"set":{"tags":[to]}})).unwrap()
 }
 
 #[test]
@@ -70,7 +75,7 @@ fn metadata_and_relation_edits_are_visible_on_new_adapter_without_touching_origi
     let plan = eagle.prepare(&op, Some(&f.source())).unwrap();
     eagle.commit(&op, &plan).unwrap();
     let operations = [
-        metadata("source-tag", "indexed-tag"),
+        version_metadata("source-tag", "indexed-tag"),
         serde_json::from_value(json!({
             "action":"relation-add","id":"e","from":"R@v1","to":"evidence-path",
             "type":"input","order":1,"role":"base","terminal":true
@@ -148,7 +153,7 @@ fn yaml_title_and_original_filename_remain_independent_across_title_edit() {
     );
     apply(
         &mut next,
-        "library_id: fixture\noperations:\n  - action: metadata-update\n    id: R\n    expected:\n      title: skyline-title-probe\n    set:\n      title: changed-title-probe\n",
+        "library_id: fixture\noperations:\n  - action: metadata-update\n    ref: R@v1\n    expected:\n      title: skyline-title-probe\n    set:\n      title: changed-title-probe\n",
     );
     let after = f.reopen_fixed().current().unwrap();
     assert_eq!(

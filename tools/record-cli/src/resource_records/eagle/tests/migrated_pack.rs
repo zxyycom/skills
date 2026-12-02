@@ -29,7 +29,7 @@ pub(super) fn manifest() -> Value {
 #[test]
 fn migrated_mixed_pack_detail_trace_and_fetch_keep_exact_original_identity() {
     let f = Fixture::new();
-    f.fixed(&manifest());
+    f.fixed(&write::migration_baseline(&manifest()).unwrap());
     add_original(&f, "LOCKED", LOCKED_BYTES);
     add_original(&f, "OWNED", OWNED_BYTES);
     let eagle = f.reopen_fixed();
@@ -159,7 +159,7 @@ fn current_rejects_mixed_pack_alias_collisions_cycles_bad_types_and_digests() {
 
 fn assert_rejected_field(slot: &str, field: &str, change: Value, reason: &str) {
     let f = Fixture::new();
-    let mut malformed = manifest();
+    let mut malformed = write::migration_baseline(&manifest()).unwrap();
     malformed.pointer_mut(slot).unwrap()[field] = change;
     f.fixed(&malformed);
     let error = eagle_query_probe(&f.reopen_fixed(), &["show"]).unwrap_err();

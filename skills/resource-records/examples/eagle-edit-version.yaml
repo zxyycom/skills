@@ -1,0 +1,7 @@
+# 已有版本的字段订正独立单项提交；旧值需先回读。
+library_id: demo-eagle
+operations:
+  - action: metadata-update
+    ref: demo-edit@v1
+    expected: {title: violet-title-before}
+    set: {title: amber-title-after}

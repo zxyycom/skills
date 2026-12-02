@@ -223,7 +223,8 @@ fn legacy_number_display_is_repaired_without_new_version_or_new_original() {
     fs::write(&original, bytes).unwrap();
     let note = json!({"format":OBJECT_TAG,"libraryId":"fixture","ref":"42@v1","sha256":digest,"key":"recorded-key"});
     f.probe.borrow_mut().items.push(json!({"id":"CARD","name":"42","isDeleted":false,"tags":[OBJECT_TAG],"filePath":original,"annotation":note.to_string()}));
-    let raw=json!({"itemId":"FIXED","parent":null,"manifest":{"schemaVersion":1,"libraryId":"fixture","resources":[{"id":"42","title":"Correct title","versions":[{"id":"v1","file":{"ref":"42@v1","objectId":"CARD","registrationKey":"recorded-key","sha256":digest}}]}],"relations":[]}}).to_string();
+    let old = json!({"schemaVersion":1,"libraryId":"fixture","resources":[{"id":"42","title":"Correct title","versions":[{"id":"v1","file":{"ref":"42@v1","objectId":"CARD","registrationKey":"recorded-key","sha256":digest}}]}],"relations":[]});
+    let raw=json!({"itemId":"FIXED","parent":null,"manifest":crate::resource_records::eagle::write::migration_baseline(&old).unwrap()}).to_string();
     fs::write(
         root.join("index.json"),
         format!(

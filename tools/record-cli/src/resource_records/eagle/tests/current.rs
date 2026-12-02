@@ -3,6 +3,7 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "eagle-maintenance-trial")]
 fn maintenance_resolves_an_unpointed_history_without_publishing_it() {
     let f = Fixture::new();
     let manifest = json!({"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]});

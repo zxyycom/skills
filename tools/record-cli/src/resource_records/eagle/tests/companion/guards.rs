@@ -2,19 +2,20 @@ use super::{plugin_fixture, *};
 
 #[test]
 fn fixed_index_accepts_v2_upgrade_and_refuses_downgrade_before_sdk() {
-    let f = Fixture::writable_fixed(json!([]));
+    let f = Fixture::new();
+    let v1 = json!({"schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]});
+    let path = f.fixed(&v1);
+    f.probe.borrow_mut().replacement = Some(fixture::ReplaceFixture::SaveWithoutReceipt);
+    let prior = sha(&fs::read(path).unwrap());
     let writer = f.reopen_fixed();
-    let old = writer.load().unwrap();
-    let v2 = json!({"schemaVersion":2,"libraryId":"fixture","resources":[],"relations":[],
-        "idHighWater":0,"currentByLineage":{},"cardPlans":{},"receipts":{}});
-    let mut offered = None;
-    writer.publish(&old.revision, &v2, &mut offered).unwrap();
+    assert!(writer.load().err().unwrap().contains("MIGRATION_REQUIRED"));
+    let migrated = writer.migrate_fixed_index(&prior, true).unwrap();
     let upgraded = f.reopen_fixed().load().unwrap();
-    assert_eq!(upgraded.manifest, v2);
-    assert_eq!(offered.as_deref(), Some(upgraded.revision.as_str()));
+    assert_eq!(upgraded.manifest["schemaVersion"], 2);
+    assert_eq!(migrated["revision"], upgraded.revision);
     let mut declined = None;
     let err = writer
-        .publish(&upgraded.revision, &old.manifest, &mut declined)
+        .publish(&upgraded.revision, &v1, &mut declined)
         .unwrap_err();
     assert!(err.to_string().contains("downgrade"), "{err}");
     assert!(declined.is_none());

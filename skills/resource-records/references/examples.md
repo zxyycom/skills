@@ -172,12 +172,13 @@ resource-records fetch 'demo-pack@v1/main-view' --root . --cache-dir ../cache --
 
 ## YAML 离线预检示例
 
-离线预检只需同版程序、随包 YAML 和登记的本地原件，不接触 Eagle。把三个请求复制到同一新目录：
+离线预检只需同版程序、随包 YAML 和登记的本地原件，不接触 Eagle。把四个请求复制到同一新目录：
 
 | 请求文件 | 验证什么 |
 | --- | --- |
 | [eagle-register-pack.yaml](../examples/eagle-register-pack.yaml) | 两项原件登记、一条实际输入和一个有序图包。示例假设三个资源 ID 均为首次建立，因此三个定义各自填写 `title`。 |
-| [eagle-edit.yaml](../examples/eagle-edit.yaml) | 编辑资源字段和关系角色。 |
+| [eagle-edit.yaml](../examples/eagle-edit.yaml) | 编辑关系角色。 |
+| [eagle-edit-version.yaml](../examples/eagle-edit-version.yaml) | 对已有版本的字段用整版引用独立单项订正。 |
 | [eagle-remove-relation.yaml](../examples/eagle-remove-relation.yaml) | 按 ID 解除关系；不删除原件。 |
 
 从该新目录执行以下 PowerShell，写入与登记摘要对应的两张 16×16 合成 PNG：
@@ -194,7 +195,7 @@ New-Item -ItemType Directory originals | Out-Null
 
 ### 这些 Eagle 示例只做预检
 
-这三个预检无需库绑定或插件。它们核对请求形状和登记字节，不判定目标 ID 是否已存在。对已命名 ID 追加版本不必重填标题；改名和首次建立用[各自的标题规则](batch-requests.md#eagle-资源标题)。库内能力、旧值和写后可见性须在获准目标上另验，见[写入门槛](eagle-write.md#eagle-写入启用门槛)。
+这四个预检无需库绑定或插件。它们核对请求形状和登记字节，不判定目标 ID 是否已存在。对已命名 ID 追加版本不必重填标题；改名和首次建立用[各自的标题规则](batch-requests.md#eagle-资源标题)。库内能力、旧值和写后可见性须在获准目标上另验，见[写入门槛](eagle-write.md#eagle-写入启用门槛)。
 
 ## Eagle 隔离版本登记
 

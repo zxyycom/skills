@@ -27,7 +27,7 @@ resource-records batch --request-file edit.yaml --json
 | --- | --- |
 | 首次登记，系统领号 | `action: register`，必填 `target_id: auto`、`request_id`、`source` 和 `title`（与 `source` 同属操作项）。可带操作级元数据及 `expected_sha256`。不带 `ref`；成功发布后得到新 ID 的当前 `v1`。已知首次登记引用仍可用旧式 `ref`。 |
 | 旧资料当时成立，现在要发新版 | `action: register`，必填 `successor_of`（同库确切**整版**）及库内稳定的 `request_id`。不要填结果 `ref`。省略 `target_id` 保留 ID；`auto` 领库内下一号；核准映射可给未占用的正十进制**字符串**，如 `"73"`，不带前导零。沿革内续发 `vN`，换号也不从 v1 重计。 |
-| 旧值录错，只改那一版 | `action: metadata-update`，独立单项请求用整版 `ref`、`expected` 与 `set`，不填 `request_id`，不发号或新增版本。新旧值写同一组非空字段。Eagle 有多版时，旧式裸 `id` 报歧义，不会默认命中当前版。索引标题正确、仅 Eagle 条目名称错误时，使用[名称同步入口](cli-operations.md#显式维护恢复与旧归档)，不登记资料变更。 |
+| 旧值录错，只改那一版 | `action: metadata-update`，独立单项请求用整版 `ref`、`expected` 与 `set`，不填 `request_id`，不发号或新增版本。新旧值写同一组非空字段。Eagle 已有版本的资源即使只有一版，也必须指定整版 `ref`；裸 `id` 不会猜测版本。无版本的目录或集合仍可用 `id` 编辑自身。见[独立订正示例](../examples/eagle-edit-version.yaml)。索引标题正确、仅 Eagle 条目名称错误时，使用[名称同步入口](cli-operations.md#显式维护恢复与旧归档)，不登记资料变更。 |
 
 后继从基版复制 `title/tags/collections/uses/body`，再以可选 `set` 整字段替换；列表不合并，`[]` 清空，备注可用空串，未知键和 `null` 拒绝。`uses` 是检索字段，不是项目选用。默认不切换当前版；`make_current: true` 切换同一沿革的当前版，旧引用、项目已选版本和文件名不改。
 
@@ -87,7 +87,7 @@ operations:
 | `action` | 字段及语义 |
 | --- | --- |
 | `register` | 除上述自动领号与后继登记外，旧式显式 `ref`（确切原件身份）、`source`（本地原件相对路径）；另可填 `expected_sha256`（见[锁定登记字节](#锁定登记字节)）、`title`（见[标题规则](#eagle-资源标题)）、`tags`、`collections`、`uses`、`body`，均与 `ref`、`source` 同层。内容变化应另用版本。 |
-| `metadata-update` | Eagle 可用整版 `ref`；旧式 `id` 为不带版本的资源 ID，多版时拒绝。Markdown 使用 `id`。另填 `expected`（要比对的旧值）、`set`（新值）。两者须显式填写同一组非空字段集，可选字段为 `title`、`tags`、`collections`、`uses`、`body`；`title` 的新旧值都必须非空。列表为无重复字符串，替换整个所填字段。备注用 `body` 字符串，不是 `annotation`。明确清空列表或备注时可用空列表或空字符串，不用 `null`。 |
+| `metadata-update` | Eagle 订正已有版本的资源必须使用整版 `ref`，单版和多版均不接受裸 `id`；无版本目录或集合可用 `id` 编辑自身。Markdown 使用 `id`。另填 `expected`（要比对的旧值）、`set`（新值）。两者须显式填写同一组非空字段集，可选字段为 `title`、`tags`、`collections`、`uses`、`body`；`title` 的新旧值都必须非空。列表为无重复字符串，替换整个所填字段。备注用 `body` 字符串，不是 `annotation`。明确清空列表或备注时可用空列表或空字符串，不用 `null`。 |
 | `relation-add` | `id`（关系 ID）、`from`、`to`、`type`，可选 `role`、`order`、`terminal`、`evidence`。一般端点须是确切引用；带 `terminal: true` 时，`to` 是终点描述而非进一步可展开的引用，仅静态接受于 `input`、`reference`、`evidence`。实际输入必须给 `role` 和正整数 `order`；其他类型不填 `order`。证据填可回查的实际记录定位，不从图像相似推定输入。 |
 | `relation-update` | `id`、至少一个 `to` 或 `role`；这不是重命名、改类型、改顺序或覆盖整条关系的接口。 |
 | `relation-remove` | `id`。解除关系，不删除原件；先回读确认关系身份和影响。 |

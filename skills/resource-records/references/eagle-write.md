@@ -1,6 +1,6 @@
 # Eagle 固定索引写入（Windows）
 
-本页供配置或停用写入的库维护者使用。日常查询只需[绑定固定索引](cli-operations.md#eagle-当前索引)；YAML 静态预检只读请求和原件。固定索引由插件替换；Eagle 条目展示由 CLI 调用 Eagle 内置 HTTP v2（Build 21+）处理。
+本页供配置或停用写入的库维护者使用。日常查询[绑定 v2 固定索引](cli-operations.md#eagle-当前索引)；YAML 静态预检只读请求和原件，不绑定库。固定索引由插件替换；Eagle 条目展示由 CLI 调用 Eagle 内置 HTTP v2（Build 21+）处理。固定 v1 的备份、预演和发布走[显式迁移](cli-operations.md#eagle-固定索引迁移)，不走普通批次。
 
 ## Eagle 写入启用门槛
 
@@ -8,7 +8,7 @@
 
 1. CLI 单向提交完整候选索引，插件每个请求至多执行一次替换；CLI 新进程按**同一固定条目 ID**读回完整内容，核对预期的整文件 SHA-256。
 2. 固定索引刷新失败时，查询报错，原有好缓存保持不变。
-3. 在独立隔离试验路径中，Eagle SDK 实际收到不存在的替换源并报失败；独立读端仍能按原 ID 取回旧索引，整文件 SHA-256 不变。CLI 预检拒绝不算 SDK 失败；这项验收不证明断电持久性。缺源试验使用隔离试验插件，请求发布后须在 120 秒内执行。
+3. 在独立隔离试验路径中，Eagle SDK 实际收到不存在的替换源并报失败；独立读端仍能按原 ID 取回旧索引，整文件 SHA-256 不变。CLI 预检拒绝不算 SDK 失败；这项验收不证明断电持久性。试验使用显式启用非默认 `eagle-maintenance-trial` 的构建和独立试验插件，不能用于真实库。操作见源码目录 `tools/record-cli/eagle-fixed-index-trial/README.md`；日用分发不启用试验传输。
 
 上述三项只验固定索引。启用版本登记前，还要按[隔离示例](examples.md#eagle-隔离版本登记)核对确切版本、原件及 Eagle 条目；离线夹具与 API 回读不代替客户端实看。
 
@@ -26,7 +26,7 @@
    }
    ```
 
-3. 仅在获准的 CLI 进程设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 和 `RESOURCE_RECORDS_EAGLE_SERVICE_DIR`，分别取配置的 `itemId` 和 `mailbox`。固定索引插件与隔离试验模式互斥。按 [batch 应用契约](batch-requests.md#静态预检与应用)指定同一库和请求。
+3. 仅在获准的 CLI 进程设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 和 `RESOURCE_RECORDS_EAGLE_SERVICE_DIR`，分别取配置的 `itemId` 和 `mailbox`。正式信箱与隔离试验模式互斥。业务批次按 [batch 应用契约](batch-requests.md#静态预检与应用)指定同一库和请求；v1 迁移则按[维护流程](cli-operations.md#eagle-固定索引迁移)绑定同一固定项和旧摘要。
 
 ## 写入、暂停与撤销
 

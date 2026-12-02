@@ -28,10 +28,7 @@ fn current_requires_titles_for_both_kinds_without_guessing_or_mirroring() {
                 "resources":[record],"relations":[]}));
             let eagle = f.reopen_fixed();
             let error = eagle_query_probe(&eagle, &["show", "untitled"]).unwrap_err();
-            assert!(
-                error.contains("MIGRATION_REQUIRED") && error.contains("untitled"),
-                "{error}"
-            );
+            assert!(error.contains("MIGRATION_REQUIRED"), "{error}");
             assert!(!f.tmp.path().join("stable-cache").exists());
             let inspection = eagle.initialize_current_index(false).unwrap();
             assert_eq!(inspection["untitledRecordIds"], json!(["untitled"]));
@@ -40,6 +37,7 @@ fn current_requires_titles_for_both_kinds_without_guessing_or_mirroring() {
 }
 
 #[test]
+#[cfg(feature = "eagle-maintenance-trial")]
 fn maintenance_can_inspect_untitled_history_without_enabling_daily_reads() {
     let f = Fixture::new();
     let revision = f.add_legacy(None, &json!({"schemaVersion":1,"libraryId":"fixture",
@@ -48,7 +46,7 @@ fn maintenance_can_inspect_untitled_history_without_enabling_daily_reads() {
     let eagle = f.reopen();
     let error = eagle_query_probe(&eagle, &["show"]).unwrap_err();
     assert!(
-        error.contains("INDEX_REQUIRED") && error.contains("maintenance initialize-index"),
+        error.contains("INDEX_REQUIRED") && error.contains("isolated maintenance-trial builds"),
         "{error}"
     );
     assert!(f.probe.borrow().gets.is_empty());

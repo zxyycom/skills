@@ -1,18 +1,6 @@
-# Reads of existing fields/edges are required before use; these values refer to the isolated example.
+# 离线预检关系编辑；版本字段订正须使用单项整版 ref 请求。
 library_id: demo-eagle
 operations:
-  - action: metadata-update
-    id: demo-edit
-    expected: {title: violet-title-before}
-    set: {title: amber-title-after}
-  - action: metadata-update
-    id: demo-edit
-    expected:
-      tags: [候选]
-      body: 隔离示例结果，尚未确认选用
-    set:
-      tags: [待复看]
-      body: 复看待定；保留原始调用证据
   - action: relation-update
     id: demo-edit-input
     role: 编辑底图

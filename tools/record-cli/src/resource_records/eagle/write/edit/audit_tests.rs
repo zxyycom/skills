@@ -4,6 +4,7 @@ use crate::resource_records::cli::query_probe;
 
 fn legacy(f: &Fixture, versions: Vec<Value>, relations: Value) {
     let m = json!({"schemaVersion":1,"libraryId":"fixture","resources":[{"id":"1","title":"First","versions":versions}],"relations":relations});
+    let m = crate::resource_records::eagle::write::migration_baseline(&m).unwrap();
     let payload = json!({"itemId":"FIXED","parent":null,"manifest":m}).to_string();
     let envelope = format!(
         r#"{{"format":"resource-records-fixed-index-v1","sha256":"{}","payload":{payload}}}"#,
@@ -288,10 +289,7 @@ fn migrated_parent_cannot_be_removed_or_rewritten_before_or_after_upgrade() {
             );
         }
         let before = f.reopen_fixed().load().unwrap();
-        assert_eq!(
-            before.manifest["schemaVersion"],
-            if migrated { 2 } else { 1 }
-        );
+        assert_eq!(before.manifest["schemaVersion"], 2);
         for edit in [
             "action: relation-remove, id: history",
             "action: relation-update, id: history, to: '1@v2'",

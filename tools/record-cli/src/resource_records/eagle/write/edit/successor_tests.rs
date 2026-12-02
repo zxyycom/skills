@@ -183,16 +183,7 @@ fn id_correction_never_invents_or_guesses_a_version() {
         expected: serde_json::from_value(json!({"title":"Old"})).unwrap(),
         set: serde_json::from_value(json!({"title":"Corrected"})).unwrap(),
     };
-    let single = draft(&legacy(), &op, None).unwrap().manifest;
-    assert_eq!(
-        single["resources"][0]["versions"][0]["snapshot"]["title"],
-        "Corrected"
-    );
+    assert!(draft(&legacy(), &op, None).err().unwrap().contains("exact"));
     let multiple = draft(&legacy(), &next(None, false), None).unwrap().manifest;
-    assert!(
-        draft(&multiple, &op, None)
-            .err()
-            .unwrap()
-            .contains("AMBIGUOUS_REFERENCE")
-    );
+    assert!(draft(&multiple, &op, None).err().unwrap().contains("exact"));
 }

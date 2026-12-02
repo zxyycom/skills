@@ -11,7 +11,7 @@ mod successor;
 #[cfg(test)]
 mod successor_tests;
 mod target;
-pub(super) use legacy::baseline;
+pub(in crate::resource_records::eagle) use legacy::baseline;
 pub(super) use successor::receipt_key;
 pub(super) use target::{Target, operation_ref};
 
@@ -29,7 +29,8 @@ fn draft(
     operation: &Operation,
     source: Option<(&Path, &str)>,
 ) -> Result<Draft, String> {
-    Target::from_manifest(manifest, operation)?.edit(source)
+    let migrated = baseline(manifest)?;
+    Target::from_manifest(&migrated, operation)?.edit(source)
 }
 
 fn apply_existing(

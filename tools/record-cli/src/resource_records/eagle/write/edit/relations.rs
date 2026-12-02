@@ -87,7 +87,8 @@ fn editable_relation(manifest: &Value, id: &str) -> Result<usize, String> {
     let edge = &edges[i];
     if edge["type"] == "version-parent" && edge["terminal"] != true {
         let child = ExactRef::parse(required(edge, "from")?)?;
-        if child.member.is_none() && !version(manifest, &child)?["parent"].is_null() {
+        let parent = ExactRef::parse(required(edge, "to")?)?;
+        if child.member.is_none() && parent.member.is_none() {
             return Err("Eagle PRECONDITION_FAILED: registered version parent is immutable".into());
         }
     }

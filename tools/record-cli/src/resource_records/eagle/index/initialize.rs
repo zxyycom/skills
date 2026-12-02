@@ -17,6 +17,9 @@ impl Eagle {
         if apply {
             return Err(LEGACY_WRITE_DISABLED.into());
         }
+        if !cfg!(feature = "eagle-maintenance-trial") {
+            return Err(INDEX_REQUIRED.into());
+        }
         self.inspect_historical()
     }
 
@@ -174,5 +177,41 @@ impl LegacyChain {
             return Err("Eagle BROKEN_SNAPSHOT_CHAIN: unreachable legacy revision".into());
         }
         Ok((current, &self.revisions[current]))
+    }
+}
+
+#[cfg(all(test, not(feature = "eagle-maintenance-trial")))]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    struct NoReads;
+    impl Transport for NoReads {
+        fn call(&self, _: Tool, _: Value) -> Result<Value, super::super::super::http::CallError> {
+            panic!("unbound daily initialization must not read the library")
+        }
+    }
+
+    #[test]
+    fn unbound_daily_initialization_rejects_before_reading_legacy() {
+        let eagle = Eagle {
+            library: PathBuf::from("unused"),
+            library_id: "fixture".into(),
+            transport: Box::new(NoReads),
+            index_cache: None,
+            fixed_index_id: None,
+            fixed_trial: false,
+            fixed_trial_seed: None,
+            fixed_writer: RefCell::new(None),
+            fixed_attempt: None,
+            fixture_cache_home: None,
+            read_snapshot: RefCell::new(None),
+        };
+        assert!(
+            eagle
+                .initialize_current_index(false)
+                .unwrap_err()
+                .contains("INDEX_REQUIRED")
+        );
     }
 }

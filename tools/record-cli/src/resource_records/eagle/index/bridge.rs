@@ -20,14 +20,26 @@ impl FixedTrial {
         library: &Path,
         library_id: &str,
     ) -> Result<Option<Self>, String> {
-        let Some(approved) = std::env::var_os(TRIAL_VARIABLE).map(PathBuf::from) else {
+        let approved = std::env::var_os(TRIAL_VARIABLE).map(PathBuf::from);
+        Self::from_approval(library, library_id, approved.as_deref())
+    }
+
+    fn from_approval(
+        library: &Path,
+        library_id: &str,
+        approved: Option<&Path>,
+    ) -> Result<Option<Self>, String> {
+        let Some(approved) = approved else {
             return Ok(None);
         };
+        if !cfg!(feature = "eagle-maintenance-trial") {
+            return Err("Eagle UNSUPPORTED: isolated trial requires the non-production eagle-maintenance-trial feature".into());
+        }
         let target = canonical(library, "trial target")?;
         if !cfg!(windows)
             || library_id != TRIAL_LIBRARY_ID
             || !approved.is_absolute()
-            || !same_path(&canonical(&approved, "trial authorization")?, &target)
+            || !same_path(&canonical(approved, "trial authorization")?, &target)
             || !target
                 .file_name()
                 .is_some_and(|name| name.eq_ignore_ascii_case("test.library"))
@@ -107,4 +119,31 @@ fn verify_receipt(
     } else {
         Replacement::Unconfirmed
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trial_requires_explicit_approval() {
+        assert!(
+            FixedTrial::from_approval(Path::new("unused"), "unused", None)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[cfg(not(feature = "eagle-maintenance-trial"))]
+    #[test]
+    fn production_rejects_trial_before_touching_the_library() {
+        let result = FixedTrial::from_approval(
+            Path::new("nonexistent-library"),
+            "fixed-index-trial",
+            Some(Path::new("nonexistent-library")),
+        );
+        assert!(
+            matches!(result, Err(error) if error.contains("requires the non-production eagle-maintenance-trial feature"))
+        );
+    }
 }

@@ -1,7 +1,7 @@
 use super::*;
 
 fn fixed_manifest(title: &str) -> Value {
-    json!({"schemaVersion":1,"libraryId":"fixture","resources":[{"id":"R","title":title,"tags":["before"]}],"relations":[]})
+    json!({"schemaVersion":2,"libraryId":"fixture","resources":[{"id":"R","title":title,"tags":["before"]}],"relations":[],"currentByLineage":{},"idHighWater":0,"receipts":{},"cardPlans":{}})
 }
 
 #[test]
@@ -221,6 +221,7 @@ fn fixed_trial_bootstrap_adds_one_seed_in_nonempty_fixture_without_using_a_point
 }
 
 #[test]
+#[cfg(feature = "eagle-maintenance-trial")]
 fn unbound_candidate_can_inspect_legacy_but_cannot_use_it_as_current() {
     let f = Fixture::new();
     let revision = f.add_legacy(None, &fixed_manifest("historical"));
@@ -276,6 +277,7 @@ fn fixed_writer_lock_is_shared_across_adapters_and_released_on_exit() {
 }
 
 #[test]
+#[cfg(feature = "eagle-maintenance-trial")]
 fn plain_candidate_cannot_initialize_legacy_pointer_in_empty_library() {
     let f = Fixture::new();
     let eagle = f.reopen();

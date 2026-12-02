@@ -54,7 +54,7 @@ fn show_matches_pinned_body_and_structured_fields_without_original_lookups() {
 #[test]
 fn corrected_version_trace_keeps_direct_lineage_separate_from_preview_member_inputs() {
     let f = Fixture::new();
-    f.fixed(&json!({
+    f.fixed(&write::migration_baseline(&json!({
         "schemaVersion":1,"libraryId":"fixture",
         "resources":[
             {"id":"take","title":"Recorded take","versions":[{"id":"raw"},{"id":"corrected","members":[
@@ -69,7 +69,7 @@ fn corrected_version_trace_keeps_direct_lineage_separate_from_preview_member_inp
             {"id":"frame-input","from":"take@corrected#preview-1","to":"take@raw","type":"input","role":"footage","order":1},
             {"id":"direct-preview","from":"derived-preview@v1","to":"take@corrected","type":"preview-of"}
         ]
-    }));
+    })).unwrap());
     let adapter = f.reopen_fixed();
     let trace = |args: &[&str]| eagle_query_probe(&adapter, args).unwrap();
     let ids = |result: Value| -> Vec<String> {

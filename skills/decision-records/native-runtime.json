@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "role": "decision-records",
-  "runtimeVersion": "0.2.23",
-  "sourceHash": "a89ba0d65dca5e29b719641ee7510ebd314007467fcfe8917ea14bc3ac908511",
+  "runtimeVersion": "0.2.24",
+  "sourceHash": "b2d34f7915648999a7750b033f8d2591b92e6f337829f50df97c2cea96bd6bee",
   "targets": [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc"

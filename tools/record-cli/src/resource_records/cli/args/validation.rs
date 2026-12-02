@@ -152,10 +152,7 @@ fn validate_batch(a: &Args) -> Result<(), String> {
 
 fn validate_maintenance(a: &Args) -> Result<(), String> {
     if let [action, reference] = a.positionals.as_slice() {
-        if action == "sync-name" && a.eagle && !a.apply {
-            return ExactRef::parse(reference).map(|_| ());
-        }
-        return Err("unsupported maintenance action or target".into());
+        return validate_maintenance_target(a, action, reference);
     }
     let [action] = a.positionals.as_slice() else {
         return Err("expected exactly one maintenance action; see --help".into());
@@ -164,6 +161,21 @@ fn validate_maintenance(a: &Args) -> Result<(), String> {
         ("check-index", false, false) | ("initialize-index", true, _) => Ok(()),
         ("rebuild-index", false, true) if explicit_target(a) => Ok(()),
         _ => Err("maintenance action or target is not supported; see --help".into()),
+    }
+}
+
+fn validate_maintenance_target(a: &Args, action: &str, reference: &str) -> Result<(), String> {
+    match (action, a.eagle, a.apply) {
+        ("migrate-index", true, _)
+            if crate::resource_records::byte_copy::valid_sha256(reference) =>
+        {
+            Ok(())
+        }
+        ("migrate-index", true, _) => {
+            Err("migrate-index requires the expected whole-file SHA-256".into())
+        }
+        ("sync-name", true, false) => ExactRef::parse(reference).map(|_| ()),
+        _ => Err("unsupported maintenance action or target".into()),
     }
 }
 

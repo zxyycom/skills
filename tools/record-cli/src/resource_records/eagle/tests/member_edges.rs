@@ -14,7 +14,7 @@ fn conflicting_frozen_member_edges_are_rejected_on_read_even_with_a_matching_edg
                 "type":"member","terminal":terminal}
         ]);
         let f = Fixture::new();
-        f.fixed(&index);
+        f.fixed(&write::migration_baseline(&index).unwrap());
         let error = trace_member(&f).unwrap_err();
         assert!(
             error.contains("P@v4/borrowed requires target R@v2/main"),

@@ -69,9 +69,9 @@ impl Fixture {
 
     pub(super) fn writable_fixed(resources: Value) -> Self {
         let f = Self::new();
-        f.fixed(
-            &json!({"schemaVersion":1,"libraryId":"fixture","resources":resources,"relations":[]}),
-        );
+        let old =
+            json!({"schemaVersion":1,"libraryId":"fixture","resources":resources,"relations":[]});
+        f.fixed(&write::migration_baseline(&old).unwrap());
         f.probe.borrow_mut().replacement = Some(ReplaceFixture::SaveWithoutReceipt);
         f
     }

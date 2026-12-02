@@ -39,7 +39,7 @@ impl<'a> Target<'a> {
         raw: &Value,
         operation: &'a Operation,
     ) -> Result<Self, String> {
-        let base = baseline(raw)?;
+        let base = raw.clone();
         let focus = operation_ref(&base, operation)?;
         Ok(Self {
             base,
@@ -207,9 +207,24 @@ fn correction_ref(manifest: &Value, id: &str) -> Result<Option<String>, String> 
         [] => Err(format!(
             "Eagle INVALID_REFERENCE: no exact version exists for {id}"
         )),
-        [v] => Ok(Some(format!("{id}@{}", required(v, "id")?))),
         _ => Err(format!(
-            "Eagle AMBIGUOUS_REFERENCE: supply an exact version ref for {id}"
+            "Eagle INVALID_REFERENCE: metadata update for {id} requires an exact whole-version ref (id@version); use show to find the version"
         )),
+    }
+}
+
+#[cfg(test)]
+mod correction_tests {
+    use super::*;
+
+    #[test]
+    fn bare_version_error_explains_how_to_find_exact_ref() {
+        let manifest = json!({"resources": [
+            {"id": "one", "lineageId": "one", "versions": [{"id": "v1"}]}
+        ]});
+        let error = correction_ref(&manifest, "one").unwrap_err();
+        assert!(error.contains("one"), "{error}");
+        assert!(error.contains("exact whole-version ref"), "{error}");
+        assert!(error.contains("show"), "{error}");
     }
 }

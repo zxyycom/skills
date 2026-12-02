@@ -64,7 +64,8 @@ pub(super) const HELP: &str = concat!(
     "       metadata-update: ref + expected + set corrects one version. Existing ref syntax is unchanged.\n",
     "  maintenance check-index (Markdown, read-only)\n",
     "  maintenance rebuild-index --apply (Markdown derived index only; authorized maintenance)\n",
-    "  maintenance initialize-index (Eagle; inspect the bound fixed index or historical status)\n",
+    "  maintenance initialize-index (Eagle; inspect the bound fixed index)\n",
+    "  maintenance migrate-index <expected-whole-file-sha256> [--apply] (Eagle fixed v1; default preview)\n",
     "       Ordinary mode is read-only; --apply can seed only the explicit isolated trial.\n",
     "  maintenance sync-name <id@version[/member]> (Eagle; writes only the bound item name)\n",
     "  Exact refs accept /member or #member. No query edits the library."
