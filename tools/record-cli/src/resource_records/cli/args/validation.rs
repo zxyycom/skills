@@ -10,6 +10,7 @@ const GLOBAL: &[&str] = &[
     "--library",
     "--library-id",
     "--index-cache-dir",
+    "--index-path",
 ];
 const SHOW_LIST: &[&str] = &[
     "--collection",
@@ -44,8 +45,22 @@ fn validate_command(a: &Args, seen: &HashSet<String>) -> Result<(), String> {
         "fetch" => validate_read(a),
         "batch" => validate_batch(a),
         "maintenance" => validate_maintenance(a),
+        "sync" | "restore" => validate_replica(a),
         _ => Err("unknown or missing command".into()),
     }
+}
+
+fn validate_replica(a: &Args) -> Result<(), String> {
+    if !a.eagle || !a.positionals.is_empty() {
+        return Err("sync and restore are Eagle-only and accept no positional arguments".into());
+    }
+    if a.expected_target_sha256
+        .as_deref()
+        .is_some_and(|s| !crate::resource_records::byte_copy::valid_sha256(s))
+    {
+        return Err("--expected-target-sha256 requires 64 lowercase hexadecimal characters".into());
+    }
+    Ok(())
 }
 
 fn validate_flags(a: &Args, seen: &HashSet<String>) -> Result<(), String> {
@@ -73,6 +88,7 @@ fn command_options(a: &Args) -> &'static [&'static str] {
         ],
         "fetch" => &["--cache-dir"],
         "batch" => &["--request-file", "--apply", "--preview", "--expect-plan"],
+        "sync" => &["--expected-target-sha256"],
         "maintenance" => &["--apply"],
         _ => &[],
     }
@@ -91,6 +107,9 @@ fn validate_target(a: &Args) -> Result<(), String> {
     if a.index_cache.is_some() {
         return Err("--index-cache-dir is Eagle-only".into());
     }
+    if a.index_path.is_some() {
+        return Err("--index-path is Eagle-only".into());
+    }
     Ok(())
 }
 
@@ -101,6 +120,19 @@ fn validate_eagle_target(a: &Args) -> Result<(), String> {
         return Err(
             "Eagle requires --library and --library-id, not --root or --resources-dir".into(),
         );
+    }
+    validate_index_binding(a, bound)
+}
+
+fn validate_index_binding(a: &Args, bound: bool) -> Result<(), String> {
+    match (&a.index_path, &a.index_cache) {
+        (Some(path), _) if !bound || !std::path::Path::new(path).is_absolute() => {
+            return Err("--index-path requires an absolute path and explicit Eagle binding".into());
+        }
+        (Some(_), Some(_)) => {
+            return Err("--index-path and legacy --index-cache-dir are mutually exclusive".into());
+        }
+        _ => (),
     }
     Ok(())
 }
@@ -158,7 +190,7 @@ fn validate_maintenance(a: &Args) -> Result<(), String> {
         return Err("expected exactly one maintenance action; see --help".into());
     };
     match (action.as_str(), a.eagle, a.apply) {
-        ("check-index", false, false) | ("initialize-index", true, _) => Ok(()),
+        ("check-index", false, false) | ("initialize-index", true, false) => Ok(()),
         ("rebuild-index", false, true) if explicit_target(a) => Ok(()),
         _ => Err("maintenance action or target is not supported; see --help".into()),
     }
@@ -166,12 +198,12 @@ fn validate_maintenance(a: &Args) -> Result<(), String> {
 
 fn validate_maintenance_target(a: &Args, action: &str, reference: &str) -> Result<(), String> {
     match (action, a.eagle, a.apply) {
-        ("migrate-index", true, _)
+        ("migrate-index", true, false)
             if crate::resource_records::byte_copy::valid_sha256(reference) =>
         {
             Ok(())
         }
-        ("migrate-index", true, _) => {
+        ("migrate-index", true, false) => {
             Err("migrate-index requires the expected whole-file SHA-256".into())
         }
         ("sync-name", true, false) => ExactRef::parse(reference).map(|_| ()),

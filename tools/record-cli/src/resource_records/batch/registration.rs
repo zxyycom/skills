@@ -63,7 +63,11 @@ impl SourceRoot {
             .join(relative)
             .canonicalize()
             .map_err(|e| e.to_string())?;
-        if !path.starts_with(&self.0.path) || library.is_some_and(|root| path.starts_with(root)) {
+        if !path.starts_with(&self.0.path)
+            || library.is_some_and(|root| {
+                crate::resource_records::eagle::write::local_index::within_library(&path, root)
+            })
+        {
             return Err("registration source must be beneath the physical path_root and outside the target library".into());
         }
         self.check_binding()?;
@@ -80,6 +84,43 @@ impl SourceRoot {
             relative: relative.into(),
             description: Source { path, sha256 },
         })
+    }
+
+    pub(super) fn read_body(
+        &self,
+        relative: &Path,
+        library: Option<&Path>,
+    ) -> Result<String, String> {
+        use io::Read;
+        let mut file = open_source(&self.0.directory, relative)?;
+        let path = self
+            .0
+            .path
+            .join(relative)
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        if !path.starts_with(&self.0.path)
+            || library.is_some_and(|root| {
+                crate::resource_records::eagle::write::local_index::within_library(&path, root)
+            })
+        {
+            return Err(
+                "body_file must be beneath path_root and outside the target library".into(),
+            );
+        }
+        self.check_binding()?;
+        let mut text = String::new();
+        // Use the index byte budget, not a byte approximation of the 1000-code-point rule.
+        const MAX_BYTES: u64 = 128 * 1024 * 1024;
+        file.by_ref()
+            .take(MAX_BYTES + 1)
+            .read_to_string(&mut text)
+            .map_err(|e| format!("read UTF-8 body_file: {e}"))?;
+        if text.len() as u64 > MAX_BYTES {
+            return Err("body_file exceeds the local index size limit".into());
+        }
+        self.check_binding()?;
+        Ok(text)
     }
 
     fn check_binding(&self) -> Result<Dir, String> {

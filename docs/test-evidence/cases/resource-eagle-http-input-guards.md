@@ -1,13 +1,15 @@
-### Case RESOURCE-EAGLE-HTTP-INPUT-GUARDS-001: CLI 核对替换 token 和 Windows 本地路径
+### Case RESOURCE-EAGLE-HTTP-INPUT-GUARDS-001: CLI 拒绝未经授权或输入无效的替换
 
 Tests:
-- `test:e197761f5f41aadb4fe97112c83858358ffe272acc7414bc1b2be5eff219508e`
+- `test:a9a37bc6fb80737c6235c527256e4501c969a9f169c52dad4d3be3f978c48786`
+- `test:b1908b5881952810e59cd68b6d0563b7c29bb3b48c48f36e7596c670dad267df`
 
 Tags:
 - `resource-records`
 
 Contract:
-- 替换凭据须符合最小长度和 URL-safe 字符要求；替换路径只采用有盘符的本地普通路径表示。
+- 替换只能在稳定的读写会话下发送；条目 ID、可选旧摘要和库外绝对源路径必需有效。
 
 Proves:
-- 纯字符串检查接受 32 个合法字符，拒绝短值和回车；拒绝 UNC、扩展 UNC、设备路径和备用数据流，把扩展盘符路径转换为普通盘符路径。
+- 只读会话不连接；连接后、发送前撤销时对端只收到 EOF，均分类为未调用。
+- 无效条目、畸形摘要、相对源、库内源及序列化后超过 64 KiB 的控制 JSON 都在读取会话前被拒绝；超大路径只在内存中构造，不创建文件。

@@ -1,13 +1,14 @@
 //! The fixed item carries its own integrity envelope, not a mutable pointer.
 
-use super::{
-    super::http::{IndexReplacement, Replacement},
-    *,
-};
+#[cfg(test)]
+use super::super::http::{IndexReplacement, Replacement};
+use super::*;
+#[cfg(test)]
 use crate::resource_records::byte_copy::digest_copy;
 use serde_json::value::RawValue;
 
 const FORMAT: &str = "resource-records-fixed-index-v1";
+const REPLACEMENT_DISABLED: &str = "Eagle UNSUPPORTED: historical fixed-index replacement is disabled in this build; use explicit sync with a v2 main JSON for daily publication";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,35 +63,46 @@ impl Eagle {
     }
 
     fn read_fixed(&self, id: &str) -> Result<Loaded, String> {
-        self.check_path()?;
-        let item = self
-            .by_id(id)?
-            .ok_or("Eagle INDEX_UNAVAILABLE: fixed item missing")?;
-        let mut bytes = Vec::new();
-        self.original_for_verification(&item, true)
-            .map_err(|e| format!("Eagle INDEX_UNAVAILABLE: {e}"))?
-            .take(MAX_INDEX + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| format!("Eagle INDEX_UNAVAILABLE: {e}"))?;
+        let bytes = self.read_original_bytes(id, MAX_INDEX).map_err(|e| {
+            if e.starts_with("Eagle INVALID_INDEX:") {
+                e
+            } else {
+                format!("Eagle INDEX_UNAVAILABLE: {e}")
+            }
+        })?;
         let loaded = self.decode_fixed(id, bytes)?;
-        if loaded
-            .seed_tag
+        #[cfg(test)]
+        if self
+            .fixed_trial_seed
             .as_ref()
-            .is_some_and(|tag| !item.tags.contains(tag))
-            || self
-                .fixed_trial_seed
-                .as_ref()
-                .is_some_and(|tag| loaded.seed_tag.as_ref() != Some(tag))
+            .is_some_and(|tag| loaded.seed_tag.as_ref() != Some(tag))
         {
             return Err(
                 "Eagle INDEX_CONFLICT: fixed item does not match the trial seed binding".into(),
             );
         }
-        self.check_path()?;
+        if let Some(tag) = &loaded.seed_tag {
+            self.check_path()?;
+            if !self.by_id(id)?.is_some_and(|item| item.tags.contains(tag)) {
+                return Err(
+                    "Eagle INDEX_CONFLICT: fixed item does not match the trial seed binding".into(),
+                );
+            }
+            self.check_path()?;
+        }
         Ok(loaded)
     }
 
     fn decode_fixed(&self, id: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
+        self.decode_fixed_with_parent(id, bytes)
+            .map(|(fixed, _)| fixed)
+    }
+
+    pub(in crate::resource_records::eagle) fn decode_fixed_with_parent(
+        &self,
+        id: &str,
+        bytes: Vec<u8>,
+    ) -> Result<(Loaded, Option<String>), String> {
         if bytes.len() as u64 > MAX_INDEX {
             return Err("Eagle INVALID_INDEX: fixed index exceeds size limit".into());
         }
@@ -111,15 +123,20 @@ impl Eagle {
             manifest: payload.manifest,
         };
         doc.validate(&self.library_id)?;
-        Ok(Loaded {
-            manifest: doc.manifest,
-            revision: sha(&bytes),
-            item_id: id.into(),
-            bytes,
-            seed_tag: payload.seed_tag,
-        })
+        let parent = doc.parent.as_str().map(str::to_owned);
+        Ok((
+            Loaded {
+                manifest: doc.manifest,
+                revision: sha(&bytes),
+                item_id: id.into(),
+                bytes,
+                seed_tag: payload.seed_tag,
+            },
+            parent,
+        ))
     }
 
+    #[cfg(test)]
     pub(super) fn fixed_preflight(&self, id: &str, expected: &str) -> Result<(), String> {
         self.ensure_replacement_enabled()?;
         self.hold_fixed_writer()?;
@@ -138,13 +155,33 @@ impl Eagle {
         Ok(loaded)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn fixed_preflight(&self, _: &str, _: &str) -> Result<(), String> {
+        Err(REPLACEMENT_DISABLED.into())
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn publish_fixed(
+        &self,
+        _: &str,
+        _: &str,
+        _: &Value,
+        _: &mut Option<String>,
+    ) -> Result<(), crate::resource_records::batch::CommitError> {
+        Err(crate::resource_records::batch::CommitError::NotApplied(
+            REPLACEMENT_DISABLED.into(),
+        ))
+    }
+
+    #[cfg(test)]
     fn ensure_replacement_enabled(&self) -> Result<(), String> {
         if !self.transport.can_replace_index() {
-            return Err("Eagle UNSUPPORTED: fixed index replacement is disabled without an explicitly bound companion service".into());
+            return Err(REPLACEMENT_DISABLED.into());
         }
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn publish_fixed(
         &self,
         id: &str,
@@ -170,13 +207,12 @@ impl Eagle {
             library: &self.library,
             id,
             prior: expected,
-            next: &next.revision,
-            seed,
             source: &path,
         });
         self.confirm_fixed_replacement(id, expected, &next.revision, submission)
     }
 
+    #[cfg(test)]
     fn stage_fixed(&self, next: &Loaded) -> Result<(tempfile::TempDir, PathBuf), String> {
         let stage = self.stage_dir()?;
         let path = stage.path().join("fixed-index.json");
@@ -191,16 +227,7 @@ impl Eagle {
         Ok((stage, path))
     }
 
-    fn observe_fixed_replacement(
-        &self,
-        id: &str,
-        expected: &str,
-        submission: &Replacement,
-    ) -> Result<Loaded, String> {
-        let _ = (expected, submission);
-        self.fixed_current(id)
-    }
-
+    #[cfg(test)]
     fn confirm_fixed_replacement(
         &self,
         id: &str,
@@ -209,13 +236,14 @@ impl Eagle {
         submission: Replacement,
     ) -> Result<(), crate::resource_records::batch::CommitError> {
         use crate::resource_records::batch::CommitError;
-        match self.observe_fixed_replacement(id, expected, &submission) {
+        match self.fixed_current(id) {
             Ok(observed) if observed.revision == next => Ok(()),
-            Ok(observed) if observed.revision == expected && matches!(submission, Replacement::Rejected) => {
-                Err(CommitError::NotApplied("Eagle WRITE_NOT_APPLIED: replacement rejected; verified prior index".into()))
-            }
-            Ok(observed) if observed.revision == expected && matches!(submission, Replacement::NotInvoked) => {
-                Err(CommitError::NotApplied("Eagle WRITE_NOT_APPLIED: companion did not invoke replaceFile; verified prior index".into()))
+            Ok(observed)
+                if observed.revision == expected && matches!(submission, Replacement::Rejected) =>
+            {
+                Err(CommitError::NotApplied(
+                    "Eagle WRITE_NOT_APPLIED: replacement rejected; verified prior index".into(),
+                ))
             }
             observation => Err(CommitError::Unknown(format!(
                 "Eagle WRITE_OUTCOME_UNKNOWN: fixed item {id}; reconcile before retry; expected {}; observed {}",
@@ -233,7 +261,7 @@ pub(in crate::resource_records::eagle) fn valid_trial_seed(tag: &str) -> bool {
     tag.starts_with("rr-fixed-trial-seed-resource-records-eagle-") && valid_item_id(tag)
 }
 
-pub(super) fn encode_fixed(
+pub(in crate::resource_records::eagle) fn encode_fixed(
     id: Option<&str>,
     parent: Option<&str>,
     seed: Option<&str>,

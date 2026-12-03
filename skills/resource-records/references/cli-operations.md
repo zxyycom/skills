@@ -1,36 +1,32 @@
 # Resource Records 命令契约
 
-本文负责目标绑定、查询、验真与索引维护。查阅 [`show`](#show列表筛选搜索详情)、[`trace`](#trace按方向追溯同一修订) 和 [`fetch`](#fetch取得一个确切文件)；写库请求由 [YAML batch](batch-requests.md) 定义，可复制的流程见[隔离示例](examples.md)。`resource-records` 指 [skill 入口](../SKILL.md)所述的同版程序；`--help` 列出日常与维护参数。程序、接口或适配器缺失时报告缺口，不自动安装、回退或改走其他库。
+本文负责目标绑定、查询、取件和维护入口。编辑请求见 [YAML batch](batch-requests.md)，发布和恢复见 [Eagle 副本契约](eagle-write.md)。
 
 ## 绑定目标和授权
 
 | 适配器 | 目标参数 | 权威记录及前置 |
 | --- | --- | --- |
 | Markdown（默认，也可显式指定 `--adapter markdown`） | `--root <工作区>`，默认当前目录；`--resources-dir <相对路径>`，默认 `resources`。 | 从该目录读取 `resource-index.json`，按需回读 `records/` 中的源卡。列表及关系是索引投影，不自动扫描索引未收录的卡。 |
-| Eagle | `--adapter eagle --library <库目录> --library-id <库ID>`；可加 `--index-cache-dir <库外本地目录>`。 | Eagle V4 必须已打开指定库，官方 MCP Server 插件的本机服务须可用。程序核对活跃物理路径与库记录的 ID；路径、ID 缺一不可。仅 YAML 静态预检不需要打开库。 |
+| Eagle | `--adapter eagle --library <库绝对路径> --library-id <逻辑库ID> --index-path <库外主JSON绝对路径>`。 | 离线匹配 JSON 的 `libraryId`；有 Eagle I/O 时另验活动库和服务权限。`--index-path` 不与旧 `--index-cache-dir` 合用。YAML 静态预检可不绑定。 |
 
 Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同传；示例统一用 `--root`。Markdown 的自定库 ID 是调用方为该路径声明的标识，不是源卡对库身份的独立担保。
 
-查询不修改库。Eagle 的本机索引缓存和 `fetch` 文件缓存用各自独立、互不重叠的目录，置于 Eagle `.library` 之外；`fetch` 的目录也不得与 Markdown 资源目录重叠。库写入须授权到目标、动作、对象和恢复范围；同一库只用一个写入方。隔离试跑另用独立库和缓存。
+查询不修改库。主索引、媒体输入和 `fetch` 缓存安全地置于 Eagle `.library` 之外，主索引不是缓存；`fetch` 目录不得与 Markdown 资源目录重叠。写入须授权到目标、动作、对象和恢复范围。隔离试跑另用独立索引、缓存和目标。
 
 ### Eagle 当前索引
 
-Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--apply` 除库路径与库 ID 外，还须在 CLI 进程环境设置 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID`，值为库维护方确认的 **Eagle 固定索引条目 ID**，不是库 ID 或索引修订号。未绑定时拒绝，不会发现或回退到历史指针。
+`--index-path` 绑定本机同库唯一的**可写主索引**：库外普通 JSON，父目录须已存在，内容是完整 schema v2 业务清单，不是 Eagle 固定项的外层信封。`show`、`trace`、绑定后的 `batch --preview` 和纯元数据 `batch --apply` 读这个文件，不需要 Eagle 在线或固定条目 ID。`fetch` 先从它解析确切引用；仅需要从 Eagle 读取时再连接服务。查询 JSON 的 `result.revision` 是主 JSON **原字节**的 SHA-256（含空白）。主 JSON 内的已提交业务回执可随索引版本化；本机绑定路径、凭据、工作态旁路回执和缓存分开保管。
 
-固定 ID 路径读取整份当前索引，校验库身份、索引身份和完整性后才更新库外本机副本；本次查询使用同一份已校验内容。索引缺失、身份有歧义或有限重试后仍无法刷新时明确报错，保留原来的好缓存，不以旧缓存冒充本次结果。刷新对库只读，不创建或修复索引，不扫描旧候选索引。
+`sync`、`restore` 和固定项维护另以该进程的 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 选择维护方核准的同库 **Eagle 固定条目 ID**，不是逻辑库 ID 或摘要。固定项是最后确认发布的快照；不会被日常查询自动拉取、也不是第二个编辑入口。主索引缺失或损坏先核对绑定；初装或换机从可信副本恢复请用[顶层 `restore`](eagle-write.md#显式发布与恢复)，不猜路径、不捡旧缓存或历史指针。
 
-日常加载要求索引内每条资源及集合都有[有效的正式 `title`](batch-requests.md#eagle-资源标题)。缺失或无效时报 `MIGRATION_REQUIRED` 并指出记录 ID，保留本机好副本；不以 ID、文件名或 Eagle 显示名补标题。索引准备和历史诊断交[库维护方](#显式维护恢复与旧归档)。
-
-日用加载只接受索引 schema v2：查询和需要绑定库的业务操作都不读取 v1 或隐式升版；遇到 v1 交给[显式迁移](eagle-write.md#eagle-固定索引迁移)。这不影响 v2 索引中的确切资源版本（如 `ID@v1`）。YAML 静态预检不绑定库，因此不能证明索引已经升版。v2 中的 `snapshotBasis: legacy-record` 表示资料来自可核实的旧记录，不证明历史版本当时的值；当前版不明时不猜测。[v2 业务清单 schema](eagle-version-index.schema.json)描述现行发布形状，不是历史 v2 能否读取的判据。
-
-批次应用前，由库维护方完成[隔离验收和 Windows 插件绑定](eagle-write.md)。涉及 Eagle 条目展示时，CLI 还需 Eagle 内置 HTTP v2（Build 21+）；资料变更的展示与固定索引分别核对。仅修名称的维护操作及其不同的回执边界见[显式维护](#显式维护恢复与旧归档)。
+缺有效的[正式 `title`](batch-requests.md#eagle-资源标题)时，由维护方核对可信来源，不用文件名或展示名补题。[业务清单 schema](eagle-version-index.schema.json)描述 v2 的形状，资源引用 `ID@v1` 的 `v1` 是资源版本，不是清单格式。遇到旧格式，见[固定项诊断与迁移预演](#eagle-固定索引迁移)。
 
 ## Eagle 原生条目与未登记资源
 
-1. **区分范围**：`show` 查固定索引，手工拖入的普通条目未必已登记。资源 ID／确切引用与 Eagle 原生条目 ID 是不同身份；资源集合、标签与原生文件夹、标签也分别独立。
+1. **区分范围**：`show` 查本地主索引，手工拖入的普通条目未必已登记。资源 ID／确切引用与 Eagle 原生条目 ID 是不同身份；资源集合不等于 Eagle 文件夹。
 2. **查询或操作原生字段**：使用 Eagle 官方 MCP Server 插件附带的 CLI 或 Eagle 界面，无需要求用户手工查找。先用 CLI 的 `list`、`help` 核对入口；`call` 需要 Eagle 和插件服务运行，再用 `get_app_info` 核实当前活动库是获准目标。用 `item_query`、`item_get`、`item_get_selected` 查条目和选区，`tag_get`、`folder_get` 查标签和文件夹。取得写授权后，按帮助使用 `item_add_tags`／`item_remove_tags` 和 `item_add_to_folders`／`item_remove_from_folders`；核对返回 JSON 的 `success`，进程退出码不足以证明成功。入口不可用时说明缺口。
-3. **核对同步边界**：CLI 实际导入新原件时，本次显式 `tags` 随条目写入一次；此后修改资源卡 `tags`／`collections` 不自动同步原生标签／文件夹。原生修改也不更新资源索引、版本或关系；受管内部标签、条目注释和清单交由受管流程维护。
-4. **处理未受管条目**：当前没有按原 ID 原位纳管任意原生条目的通用入口。保留原条目，交维护方确认可行路径，避免重新导入。已有导入请求中断时，按[恢复与对账](batch-requests.md#恢复与对账)核实原请求及回执；该恢复流程不是认领普通条目的方式。
+3. **核对同步边界**：本地修改资源卡不会自动更新原生字段；显式 `sync` 只从已确认快照投影[明确直接绑定的展示](eagle-write.md#已发布展示)。原生修改不更新索引、版本或关系。
+4. **处理未受管条目**：明确定义为未绑定的手工导入由 Eagle 原生管理，`sync` 不按同名或同摘要接管、不重新导入。当前无通用认领入口。[中断导入对账](batch-requests.md#恢复与对账)只找回原登记请求的媒体，不是认领手工条目的入口。
 
 ## show：列表、筛选、搜索、详情
 
@@ -48,7 +44,7 @@ Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--appl
 - 取确切引用：从 `result.hits[].ref` 读取命中的引用；需要选定文件时，用 ID 查详情，从 `result.references[]` 的 `ref`（版本）和 `members[]`（成员引用字符串）选取。Markdown 仅在源卡与索引一致时提供 `references`；`freshness: unchecked` 的候选需先回读源卡。Eagle 单文件版本也可返回 `/main` 成员；照用返回值。
 - 查询 JSON 附 `adapter`、`libraryId` 和 `revision`。Markdown 详情用 `record`、`body`、`sourcePath`、`sourceRevision`、`indexedSourceRevision` 与 `freshness` 核对源卡；Eagle 详情用 `resource`、`relations` 核对库内记录。指定确切引用的详情另含 `selected`。项目正式选用另见[组织与选择](organization.md)。
 
-查询 v2 的确切版本或成员时，`result.selected` 给出 `ref`、该版自有 `snapshot`、`parent`、`current`（未知时为 null）；单个原件或冻结别名还可回读其摘要。以所查版快照而非裸 ID 的摘要标题为准。共享媒体条目不合并不同版本；要验证客户端展示，另核对条目名称、受管注释中 `versions[]` 的确切引用、快照和当前标记。
+查询 v2 的确切版本或成员时，`result.selected` 给出 `ref`、该版自有 `snapshot`、`parent`、`current`（未知时为 null）；单个原件或冻结别名还可回读其摘要。以所查版快照而非裸 ID 的摘要标题为准。共享媒体条目不合并不同版本；Eagle 注释是[人读展示](eagle-write.md#已发布展示)，版本事实仍以索引为准。
 
 ### Eagle 图包成员与选用
 
@@ -78,17 +74,24 @@ Eagle 的 `version-parent` 表示直接沿革，不代表制作输入。对复�
 
 ## fetch：取得一个确切文件
 
-`fetch 'ID@VERSION[/MEMBER]' --cache-dir <本地目录>` 只取一个原件。单一文件版本可省略成员；多文件版本或图包选具体成员，逻辑入口不是可取件文件。Markdown 要求目标源卡与索引指纹匹配、目标有已登记 SHA-256 和唯一工作区位置；不会猜测外部保管路径。Eagle 从绑定库的记录定位对象，缓存未命中时通过 Eagle 提供的原件读取，不拿缩略图代替。
+`fetch 'ID@VERSION[/MEMBER]' --cache-dir <本地目录>` 只取一个原件，不传 `source`、不登记或导入。单一文件版本可省略成员；多文件版本或图包选具体成员，逻辑入口不是可取件文件。Markdown 要求目标源卡与索引指纹匹配、目标有已登记 SHA-256 和唯一工作区位置；不会猜测外部保管路径。Eagle 以主索引中的同库条目绑定定位原件；未命中缓存时使用插件受控原件流，不探测库目录、不回退 `file://` 或缩略图。
 
-用库外目录；CLI 验证缓存已有内容，坏缓存不覆盖。新副本验证后才发布。回执中的 `adapter`、`libraryId`、`revision`、`ref`、`path`、`sha256`、`cacheStatus` 和 `hit` 用于核对目标及副本；不要根据文件名猜下载成功。缓存命中证明这份副本的指纹匹配，不证明本次从源重新取件或原件有备份。错库、目标不明确、原件不可验真或缓存损坏时停止交付，报告具体失败；不要覆盖受损副本或改用不确定的文件。
+**缓存命中**：两种适配器都验缓存字节，坏缓存不覆盖。Markdown 用原件 SHA-256 命名缓存；Eagle 还把物理库、逻辑库 ID、条目定位和摘要纳入缓存身份，错库同哈希不复用。Eagle 未命中才开原件流，验会话、完整长度和摘要后发布缓存。登记或导入回执缺原名且需验真时，使用受控原件流的安全 basename，不用展示名代替。
+
+用回执的 `adapter`、`libraryId`、`revision`、`ref`、`path`、`sha256`、`cacheStatus` 和 `hit` 核对目标及副本。命中不证明本次重新读取原件，也不是备份证明。
 
 ## 显式维护、恢复与旧归档
 
 - **Markdown 索引**： `maintenance check-index --root <工作区>` 对照源卡和派生索引，只读。经针对该索引的维护授权，执行 `maintenance rebuild-index --root <工作区> --apply`，只是从有效源卡重建派生索引；再运行检查和详情回读。不要手改索引，也不要在普通查询失败时顺便重建。找不到可用程序或索引时，可在获准范围内直接读 Markdown；明确实际读到哪些源卡，不能等同于全索引查询或媒体验真。
-- **Eagle 固定项诊断**：库维护方用已核对的活动库、逻辑库 ID 和固定条目 ID 运行 `maintenance initialize-index`（不加 `--apply`）。这是只读检查，不刷新日用缓存；回执的 `untitledRecordIds` 指出缺少有效标题的记录。旧指针和快照的只读诊断只在显式启用非生产 Cargo feature `eagle-maintenance-trial` 的构建中提供，不是日用回退，也不发布旧指针。
-- **仅同步 Eagle 条目名称**：索引标题已正确、需要修正直接绑定的 Eagle 条目名称时，确认活动库、固定索引绑定、确切引用和本次写授权，执行 `resource-records --adapter eagle --library <库路径> --library-id <库ID> maintenance sync-name 'ID@VERSION[/MEMBER]'`。需要 Eagle 内置 HTTP v2，不需要固定索引替换插件；不接受 `--apply`。只定位直接绑定的条目；同一条目有唯一当前版时使用其标题，无当前版且历史标题不一致时拒绝。操作不读取或比较旧名称、条目注释和标签，也不以展示计划或回执作为写前条件；**可能覆盖此前手工修改的条目名称**。一次提交 `id` 和 `name`，不修改条目注释、索引或原件，也不重新验真原件；成功不证明待处理的条目注释或展示回执已恢复。失败信息区分 `WRITE_NOT_APPLIED`（请求构造或连接失败、尚未发送）、`WRITE_REJECTED`（服务明确拒绝，不据此推断回滚）和 `WRITE_OUTCOME_UNKNOWN`（发送后失联或结果不可核实）；这些标记位于错误信息，不是新的 JSON `error.code`。结果未知时名称可能已变更，先核对实际条目，不自动重发；API 成功也不代替客户端实看。真实资料变更仍使用登记或订正流程。
+- **仅同步 Eagle 条目名称**：固定副本标题已正确、只需修正直接绑定的条目名称时，确认活动库、固定项绑定、读取权限、确切引用和本次原生写授权，执行 `resource-records --adapter eagle --library <库路径> --library-id <库ID> maintenance sync-name 'ID@VERSION[/MEMBER]'`。当前入口读固定副本（不从未发布主 JSON 取标题），经 Eagle 内置 HTTP v2 修名，无须替换 capability；不接受 `--apply`。同一条目有唯一当前版时使用其标题，无当前版且历史标题不一致时拒绝。不读取或比较旧名称、注释和标签，不验真媒体字节；**可能覆盖此前手工修改的名称**，但不会改注释、索引或原件。失败信息区分 `WRITE_NOT_APPLIED`（未发送）、`WRITE_REJECTED`（明确拒绝，不证明回滚）和 `WRITE_OUTCOME_UNKNOWN`（发送后结果不可核实），不是新的 JSON `error.code`。未知先查实际条目，不自动重发；API 成功不代替客户端实看。
 - **旧 Markdown 归档**：只有项目明确固定了旧程序的归档才沿用其命令。旧版的顶层 `sync-index` 不适用于 Eagle。
+
+### Eagle 固定索引迁移
+
+1. 在核准活动库和固定条目 ID 后，运行 `maintenance initialize-index`（不加 `--apply`）检查固定项。核对 `result.libraryId`、`itemId`、整文件 `revision`；若有 `untitledRecordIds`，按可信来源补查标题。要恢复库外主索引用顶层 `restore`，而不是此诊断命令。
+2. 固定项中的业务清单若为 schema v1，用 `maintenance migrate-index <旧整文件SHA-256>` 只读预演，核对前后摘要及未能证实的 `parent`、当前版。`snapshotBasis: legacy-record` 不证明历史版本当时的值。只有支持历史迁移的配套制品才可另获授权实际迁移；不要以 `sync` 替代 v1 迁移。
+3. 无固定项 ID 的历史指针诊断仅在启用非生产 feature `eagle-maintenance-trial` 的构建中提供。此 feature 不启用旧信箱写传输。
 
 ## 机器输出
 
-建议自动化传 `--json`。读取退出码以及 stdout 的 `{version, command, ok, result, diagnostics}` 或失败 envelope 的 `error`；批次停止还必须读取逐项状态与原因。批次停止时 `ok: false`、`error.code: batch-stopped`，仍可同时有 `result`。退出码 0 表示命令成功，1 表示执行失败或停止，2 表示参数错误。帮助及程序版本是文本；协议 `version` 不是程序版本或 Markdown schemaVersion。stdout 丢失不等于没有写入，按操作的回读证据核对。
+建议自动化传 `--json`。读取退出码以及 stdout 的 `{version, command, ok, result, diagnostics}` 或失败 envelope 的 `error`。批次停止（`batch-stopped`）看逐项状态与原因；发布或恢复未完成（`replica-incomplete`）看 `result.local`、`result.index`、`result.display`，两种失败仍可能携带 `result`。退出码 0 表示命令成功，1 表示执行失败或停止，2 表示参数错误。协议 `version` 不是程序版本或索引 schemaVersion。stdout 丢失不等于没有写入，按相应操作对账。

@@ -1,1 +1,18 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Eagle 本机文件替换服务</title><p id="status">服务未启用。</p><script src="main.cjs"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Eagle 本机原件服务</title>
+<h1>本机原件服务</h1>
+<p id="status" role="status">正在核对设置…</p>
+<form id="settings">
+  <p><label>端口 <input type="number" name="port" min="1" max="65535" step="1" required disabled></label>
+    <button type="submit" id="save" disabled>保存端口</button></p>
+  <p><label>模式 <select name="mode" disabled><option value="read">只读</option>
+    <option value="read-write">读写</option></select></label></p>
+  <p><button type="button" id="start" disabled>启动当前库</button>
+    <button type="button" id="stop" disabled>停止服务</button></p>
+</form>
+<p>会话绑定库：<span id="library">—</span></p>
+<p>切换模式前须先停止服务。关闭面板或切换库后，须手动再次启动。</p>
+<script src="main.cjs"></script>
+</html>

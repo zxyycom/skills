@@ -39,6 +39,7 @@ impl Eagle {
         Err("Eagle local directory: no accessible ancestor".into())
     }
 
+    #[cfg(test)]
     pub(in crate::resource_records::eagle) fn stage_dir(
         &self,
     ) -> Result<tempfile::TempDir, String> {
@@ -52,18 +53,14 @@ impl Eagle {
 
     // An OS-held advisory lock: the empty file is not a journal or a stale
     // ownership marker. Exit releases the lock even if the process crashed.
+    #[cfg(test)]
     pub(super) fn hold_fixed_writer(&self) -> Result<(), String> {
         let mut held = self.fixed_writer.borrow_mut();
         if held.is_some() {
             return Ok(());
         }
         let dir = self.prepare_local_dir(&self.default_cache()?)?;
-        let library = self.library.to_string_lossy();
-        let key = if cfg!(windows) {
-            library.to_lowercase()
-        } else {
-            library.into_owned()
-        };
+        let key = library_identity(&self.library)?;
         let path = dir.join(format!("fixed-writer-{}.lock", sha(key.as_bytes())));
         check_mirror_target(&path)?;
         let handle = File::options()

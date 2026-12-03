@@ -1,7 +1,7 @@
 ---
 title: Eagle 固定索引使用单向替换和独立回读
 id: 261201-eagle-one-way-index-replacement
-status: active
+status: archived
 alignment: aligned
 createdAt: 2026-12-01T07:40:30Z
 purpose: 让插件只负责替换绑定条目，让登记结果由库内实际内容证明。

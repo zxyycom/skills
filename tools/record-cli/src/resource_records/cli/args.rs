@@ -17,6 +17,7 @@ pub(super) struct Args {
     pub library_id: Option<String>,
     pub eagle: bool,
     pub index_cache: Option<String>,
+    pub index_path: Option<String>,
     pub json: bool,
     pub view: Option<ListView>,
     pub positionals: Vec<String>,
@@ -39,14 +40,17 @@ pub(super) struct Args {
     pub request: Option<String>,
     pub apply: bool,
     pub preview: bool,
+    pub expected_target_sha256: Option<String>,
     pub expect_plan: Option<String>,
 }
 
 pub(super) const HELP: &str = concat!(
-    "resource-records <show|trace|fetch|batch|maintenance> [options]\n",
+    "resource-records <show|trace|fetch|batch|sync|restore|maintenance> [options]\n",
     "  --json --adapter <markdown|eagle> --library <path> --library-id <id>\n",
     "  Markdown: [--root <path>] [--resources-dir <workspace-relative path>]\n",
-    "  Eagle: --library <path> --library-id <id> [--index-cache-dir <local path>]\n",
+    "  Eagle main index: --library <absolute path> --library-id <id> --index-path <absolute library-external JSON>\n",
+    "  sync [--expected-target-sha256 <old fixed-file sha256>]  Publish the local main index to Eagle.\n",
+    "  restore  Recover the local main index from Eagle. Both commands require an explicit fixed item ID.\n",
     "  show [<id|id@version[/member]>] | [--query <text> [--body]]\n",
     "       [--collection <id> [--descendants]] [--kind <collection|resource>] [--tag <tag> ...]\n",
     "       [--slot <slot>] [--offset <n>] [--limit <n>] [--brief|--tree (Markdown)]\n",
@@ -64,9 +68,8 @@ pub(super) const HELP: &str = concat!(
     "       metadata-update: ref + expected + set corrects one version. Existing ref syntax is unchanged.\n",
     "  maintenance check-index (Markdown, read-only)\n",
     "  maintenance rebuild-index --apply (Markdown derived index only; authorized maintenance)\n",
-    "  maintenance initialize-index (Eagle; inspect the bound fixed index)\n",
-    "  maintenance migrate-index <expected-whole-file-sha256> [--apply] (Eagle fixed v1; default preview)\n",
-    "       Ordinary mode is read-only; --apply can seed only the explicit isolated trial.\n",
+    "  maintenance initialize-index (Eagle; inspect the bound fixed index, read-only)\n",
+    "  maintenance migrate-index <expected-whole-file-sha256> (Eagle fixed v1; read-only migration preview)\n",
     "  maintenance sync-name <id@version[/member]> (Eagle; writes only the bound item name)\n",
     "  Exact refs accept /member or #member. No query edits the library."
 );
@@ -172,7 +175,7 @@ fn set_value(
         *dest = Some(option_value(remaining, name)?);
         return Ok(());
     }
-    if let Some(dest) = query_value(a, name) {
+    if let Some(dest) = command_value(a, name) {
         *dest = Some(option_value(remaining, name)?);
         return Ok(());
     }
@@ -203,15 +206,17 @@ fn binding_value<'a>(a: &'a mut Args, name: &str) -> Option<&'a mut Option<Strin
         "--library" => &mut a.library,
         "--library-id" => &mut a.library_id,
         "--index-cache-dir" => &mut a.index_cache,
+        "--index-path" => &mut a.index_path,
         "--cache-dir" => &mut a.cache,
-        "--request-file" => &mut a.request,
-        "--expect-plan" => &mut a.expect_plan,
         _ => return None,
     })
 }
 
-fn query_value<'a>(a: &'a mut Args, name: &str) -> Option<&'a mut Option<String>> {
+fn command_value<'a>(a: &'a mut Args, name: &str) -> Option<&'a mut Option<String>> {
     Some(match name {
+        "--request-file" => &mut a.request,
+        "--expect-plan" => &mut a.expect_plan,
+        "--expected-target-sha256" => &mut a.expected_target_sha256,
         "--collection" => &mut a.collection,
         "--kind" => &mut a.kind,
         "--slot" => &mut a.slot,
@@ -281,7 +286,7 @@ fn set_numeric(a: &mut Args, name: &str, raw: &str) -> Result<(), String> {
 pub(super) fn is_command(command: &str) -> bool {
     matches!(
         command,
-        "show" | "trace" | "fetch" | "batch" | "maintenance"
+        "show" | "trace" | "fetch" | "batch" | "sync" | "restore" | "maintenance"
     )
 }
 
@@ -308,5 +313,49 @@ pub(super) fn parse_args(args: Vec<OsString>) -> Result<Args, ParseError> {
             json: args.json,
         }),
         None => Ok(args),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eagle_maintenance_parse_allows_inspection_but_refuses_apply() {
+        let digest = "a".repeat(64);
+        for (action, hash) in [
+            ("initialize-index", None),
+            ("migrate-index", Some(digest.as_str())),
+        ] {
+            let mut argv: Vec<OsString> = [
+                "--json",
+                "--adapter",
+                "eagle",
+                "--library",
+                "unopened.library",
+                "--library-id",
+                "demo",
+                "maintenance",
+                action,
+            ]
+            .into_iter()
+            .chain(hash)
+            .map(OsString::from)
+            .collect();
+            assert!(
+                parse_args(argv.clone()).is_ok(),
+                "{action} inspection rejected"
+            );
+            argv.push("--apply".into());
+            let error = parse_args(argv)
+                .err()
+                .expect("write mode must fail argument validation");
+            assert_eq!(error.command, "maintenance");
+            assert!(
+                error.message.contains("maintenance action"),
+                "{}",
+                error.message
+            );
+        }
     }
 }

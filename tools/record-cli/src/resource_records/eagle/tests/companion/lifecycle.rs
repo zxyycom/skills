@@ -34,9 +34,36 @@ fn trial_plugin_prevents_concurrent_submit_and_reports_missing_receipt_after_sdk
 }
 
 #[test]
-fn replacement_plugin_reports_http_boundary_and_sdk_uncertainty() {
-    plugin_fixture(
-        "eagle-replace-service.test.cjs",
-        "loopback replacement preserves boundaries and reports SDK uncertainty",
+fn original_plugin_enforces_read_only_session_and_stream_contract() {
+    let (passed, skipped) = if cfg!(windows) { (8, 0) } else { (6, 2) };
+    plugin_suite("eagle-original-service.test.cjs", passed, skipped);
+}
+
+#[test]
+fn replacement_plugin_enforces_authorization_and_sdk_outcomes() {
+    plugin_suite("eagle-write-service.test.cjs", 7, 0);
+}
+
+fn plugin_suite(file: &str, passed: usize, skipped: usize) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(file);
+    let result = std::process::Command::new("node")
+        .args(["--test", "--test-reporter=tap"])
+        .arg(fixture)
+        .output()
+        .expect("Node is required for the isolated Eagle plugin fixtures");
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    // A missing or unexpectedly skipped fixture must fail the Cargo gate.
+    assert!(
+        result.status.success()
+            && stdout
+                .lines()
+                .any(|line| line == format!("# pass {passed}"))
+            && stdout
+                .lines()
+                .any(|line| line == format!("# skipped {skipped}")),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&result.stderr)
     );
 }

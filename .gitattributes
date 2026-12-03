@@ -3,6 +3,7 @@
 scripts/**/*.ts text eol=lf
 scripts/**/*.js text eol=lf
 tools/**/*.ts text eol=lf
+docs/decisions/decision-index.json text eol=lf
 # Report publication compares this generated index with its canonical bytes.
 docs/investigations/investigation-index.json text eol=lf
 docs/task-graph/task-graph-index.json text eol=lf

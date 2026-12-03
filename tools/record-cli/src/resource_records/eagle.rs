@@ -6,6 +6,9 @@ mod projection;
 mod service;
 pub(super) mod write;
 
+#[cfg(all(test, windows))]
+pub(super) use http::set_native_fixture_port;
+
 #[cfg(test)]
 #[path = "eagle/write/edit/publication_tests.rs"]
 mod successor_publication;
@@ -28,11 +31,21 @@ use std::{
 };
 
 const OBJECT_TAG: &str = "resource-next-object-v1";
+const REGISTRATION_PREFIX: &str = "rr-registration-";
 const RECORD_TAG: &str = "resource-next-record-v1";
 const HEAD_TAG: &str = "resource-records-current-v1";
 const REVISION_TAG: &str = "resource-records-revision-v1";
 const RECORD_FORMAT: &str = "resource-next-eagle-record-v1";
 const SNAPSHOT_FORMAT: &str = "resource-next-snapshot-v1";
+
+fn is_registration_tag(tag: &str) -> bool {
+    tag.get(..REGISTRATION_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(REGISTRATION_PREFIX))
+}
+
+fn registration_marker(key: &str) -> String {
+    format!("{REGISTRATION_PREFIX}{}", sha(key.as_bytes()))
+}
 
 pub(super) enum IndexAccess {
     Current,
@@ -46,7 +59,9 @@ pub(super) struct Eagle {
     index_cache: Option<PathBuf>,
     fixed_index_id: Option<String>,
     fixed_trial: bool,
+    #[cfg(test)]
     fixed_trial_seed: Option<String>,
+    #[cfg(test)]
     fixed_writer: RefCell<Option<File>>,
     fixed_attempt: Option<write::FixedAttempt>,
     #[cfg(test)]
@@ -63,9 +78,6 @@ struct Item {
     #[serde(default)]
     tags: Vec<String>,
     annotation: Option<String>,
-    file_path: Option<PathBuf>,
-    thumbnail_path: Option<PathBuf>,
-    no_thumbnail: Option<bool>,
 }
 
 impl Eagle {
@@ -78,21 +90,24 @@ impl Eagle {
         if fixed.is_none() && matches!(access, IndexAccess::Current) {
             return Err(index::INDEX_REQUIRED.into());
         }
-        let trial = index::FixedTrial::from_environment(library, library_id)?;
-        let fixed_trial = trial.is_some();
-        let fixed_trial_seed = (fixed_trial && fixed.is_some())
-            .then(trial_seed_from_env)
-            .transpose()?;
-        let transport =
-            service::configured_transport(library, library_id, fixed.as_deref(), trial)?;
-        let mut eagle = Self::with_transport(library, library_id, transport)?;
+        index::reject_trial_mailbox()?;
+        let mut eagle = Self::build(library, library_id, Box::new(Loopback))?;
         eagle.fixed_index_id = fixed;
-        eagle.fixed_trial = fixed_trial;
-        eagle.fixed_trial_seed = fixed_trial_seed;
         Ok(eagle)
     }
 
+    #[cfg(test)]
     fn with_transport(
+        library: &Path,
+        library_id: &str,
+        transport: Box<dyn Transport>,
+    ) -> Result<Self, String> {
+        let eagle = Self::build(library, library_id, transport)?;
+        eagle.check_path()?;
+        Ok(eagle)
+    }
+
+    fn build(
         library: &Path,
         library_id: &str,
         transport: Box<dyn Transport>,
@@ -100,26 +115,23 @@ impl Eagle {
         if library_id.trim().is_empty() {
             return Err("Eagle INVALID_ARGUMENT: missing library ID".into());
         }
-        let library = canonical(library, "target library")?;
-        if !library.is_dir() || library.to_str().is_none() {
-            return Err("Eagle INVALID_ARGUMENT: target is not a directory".into());
-        }
-        let eagle = Self {
+        let library = library_binding(library)?;
+        Ok(Self {
             library,
             library_id: library_id.into(),
             transport,
             index_cache: None,
             fixed_index_id: None,
             fixed_trial: false,
+            #[cfg(test)]
             fixed_trial_seed: None,
+            #[cfg(test)]
             fixed_writer: RefCell::new(None),
             fixed_attempt: None,
             #[cfg(test)]
             fixture_cache_home: None,
             read_snapshot: RefCell::new(None),
-        };
-        eagle.check_path()?;
-        Ok(eagle)
+        })
     }
 
     fn check_path(&self) -> Result<(), String> {
@@ -133,12 +145,7 @@ impl Eagle {
                 .call(Tool::AppInfo, json!({"property":"libraryPath"}))?,
         )
         .map_err(|_| "Eagle PROTOCOL_ERROR: missing app library path")?;
-        if !info.library_path.is_absolute()
-            || !same_path(
-                &canonical(&info.library_path, "active library")?,
-                &self.library,
-            )
-        {
+        if library_identity(&info.library_path)? != library_identity(&self.library)? {
             return Err("Eagle WRONG_LIBRARY: active path differs from target".into());
         }
         Ok(())
@@ -195,58 +202,33 @@ impl Eagle {
         Ok(items.pop())
     }
 
-    // Never derive a path from an Eagle ID or open metadata/thumbnail paths.
-    fn original(&self, item: &Item, expected: &str) -> Result<File, String> {
-        self.original_for_verification(item, valid_hash(expected))
-    }
-
-    fn original_for_verification(&self, item: &Item, verify_content: bool) -> Result<File, String> {
-        self.original_with_path(item, verify_content)
-            .map(|(file, _)| file)
-    }
-
-    fn original_with_path(
-        &self,
-        item: &Item,
-        verify_content: bool,
-    ) -> Result<(File, PathBuf), String> {
-        let observed = item
-            .file_path
-            .as_deref()
-            .filter(|path| path.is_absolute())
-            .ok_or("Eagle ORIGINAL_UNVERIFIED: no absolute original path")?;
-        let file = canonical(observed, "item original")?;
-        if same_path(&file, &self.library) || !within(&file, &self.library) {
-            return Err("Eagle ORIGINAL_UNVERIFIED: original outside bound library".into());
+    // Eagle SDK owns original lookup; no path from item metadata is consumed here.
+    fn open_original(&self, id: &str) -> Result<http::Original, String> {
+        if !valid_item_id(id) {
+            return Err("Eagle INVALID_OBJECT: invalid item ID".into());
         }
-        check_thumbnail(item, observed, &file, verify_content)?;
-        if !fs::metadata(&file).is_ok_and(|meta| meta.is_file()) {
-            return Err("Eagle ORIGINAL_UNAVAILABLE: not a regular file".into());
-        }
-        let original = File::open(&file).map_err(|e| format!("Eagle ORIGINAL_UNAVAILABLE: {e}"))?;
-        Ok((original, file))
+        self.transport.original(&self.library, id)
     }
 
-    fn open_bound_object(&self, id: &str, expected: &str) -> Result<File, String> {
-        if !valid_item_id(id) || !valid_hash(expected) {
-            return Err("Eagle INVALID_OBJECT: invalid ID or expected SHA-256".into());
+    fn read_original_bytes(&self, id: &str, limit: u64) -> Result<Vec<u8>, String> {
+        let mut original = self.open_original(id)?;
+        if original.length > limit {
+            return Err("Eagle INVALID_INDEX: original exceeds size limit".into());
         }
-        self.check_path()?;
-        let item = self.by_id(id)?.ok_or("Eagle ITEM_NOT_FOUND: object")?;
-        let original = self.original(&item, expected)?;
-        self.check_path()?;
-        Ok(original)
-    }
-
-    fn verified_object(&self, id: &str, expected: &str) -> Result<File, String> {
-        use std::io::Seek;
-        let mut original = self.open_bound_object(id, expected)?;
-        verify(&mut original, expected)?;
+        let mut bytes = Vec::new();
         original
-            .rewind()
+            .read_to_end(&mut bytes)
             .map_err(|e| format!("Eagle ORIGINAL_UNAVAILABLE: {e}"))?;
-        self.check_path()?;
-        Ok(original)
+        Ok(bytes)
+    }
+
+    fn verified_object(&self, id: &str, expected: &str) -> Result<String, String> {
+        if !valid_hash(expected) {
+            return Err("Eagle INVALID_OBJECT: invalid expected SHA-256".into());
+        }
+        let mut original = self.open_original(id)?;
+        verify(&mut original, expected)?;
+        Ok(original.basename)
     }
 }
 
@@ -258,42 +240,79 @@ fn fixed_id_from_env() -> Result<Option<String>, String> {
     }
 }
 
-fn trial_seed_from_env() -> Result<String, String> {
-    let seed = std::env::var("RESOURCE_RECORDS_EAGLE_TRIAL_SEED_TAG")
-        .map_err(|_| "Eagle INVALID_ARGUMENT: bind RESOURCE_RECORDS_EAGLE_TRIAL_SEED_TAG from initialization receipt")?;
-    index::valid_trial_seed(&seed)
-        .then_some(seed)
-        .ok_or_else(|| "Eagle INVALID_ARGUMENT: invalid fixed trial seed tag".into())
-}
-
-fn check_thumbnail(
-    item: &Item,
-    observed: &Path,
-    file: &Path,
-    verify_content: bool,
-) -> Result<(), String> {
-    let Some(thumb) = &item.thumbnail_path else {
-        return Ok(());
-    };
-    let aliases = same_path(thumb, observed)
-        || fs::canonicalize(thumb).is_ok_and(|resolved| same_path(&resolved, file));
-    if aliases && (item.no_thumbnail != Some(true) || !verify_content) {
-        return Err("Eagle ORIGINAL_UNVERIFIED: original aliases thumbnail".into());
-    }
-    Ok(())
-}
-
 fn canonical(path: &Path, stage: &str) -> Result<PathBuf, String> {
     fs::canonicalize(path).map_err(|e| format!("Eagle {stage}: {e}"))
 }
 
+#[cfg(test)]
 fn same_path(a: &Path, b: &Path) -> bool {
     within(a, b) && within(b, a)
+}
+
+pub(super) fn library_binding(path: &Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+    const ERROR: &str =
+        "Eagle INVALID_ARGUMENT: library must be an unambiguous absolute local path";
+    let raw = path.to_str().ok_or(ERROR)?;
+    let raw = if cfg!(windows) {
+        raw.strip_prefix(r"\\?\").unwrap_or(raw)
+    } else {
+        raw
+    };
+    let path = Path::new(raw);
+    if !path.is_absolute()
+        || raw.chars().any(char::is_control)
+        || path.components().any(|c| c == Component::ParentDir)
+    {
+        return Err(ERROR.into());
+    }
+    #[cfg(windows)]
+    if !unambiguous_drive_path(path) {
+        return Err(ERROR.into());
+    }
+    Ok(path.components().collect())
+}
+
+#[cfg(windows)]
+fn unambiguous_drive_path(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+        && parts.all(|p| match p {
+            Component::Normal(s) => s.to_str().is_some_and(|s| {
+                !s.contains([':', '~', '*', '?', '"', '<', '>', '|']) && !s.ends_with([' ', '.'])
+            }),
+            _ => true,
+        })
+}
+
+// Offline identity is lexical: NTFS can keep separate Unicode spellings (or
+// case variants) for directories. Normalize syntax, not directory names.
+pub(super) fn library_identity(path: &Path) -> Result<String, String> {
+    let binding = library_binding(path)?;
+    let identity = binding
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "Eagle INVALID_ARGUMENT: library must be Unicode")?;
+    let identity = if cfg!(windows) {
+        // library_binding permits a Windows disk prefix only.
+        format!("{}{}", identity[..1].to_ascii_uppercase(), &identity[1..])
+    } else {
+        identity
+    };
+    Ok(identity)
 }
 
 fn within(path: &Path, root: &Path) -> bool {
     // Windows canonical paths can differ in drive/path case; compare whole
     // components, never a textual prefix ("lib.library2" is not inside lib).
+    #[cfg(windows)]
+    let normalize = |p: &Path| {
+        let name = p.to_string_lossy().replace('/', "\\").to_lowercase();
+        PathBuf::from(name.strip_prefix(r"\\?\").unwrap_or(&name))
+    };
+    #[cfg(windows)]
+    let (path, root) = (normalize(path), normalize(root));
     let mut components = path.components();
     root.components().all(|part| {
         components.next().is_some_and(|next| {

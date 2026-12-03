@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://skills.local/schemas/eagle-version-index.schema.json",
-  "title": "Eagle 固定索引内的 v2 写端发布清单",
-  "description": "适用于现行写端发布的解码后 manifest，不是固定信封、Markdown 索引或写入模板，也不判定历史索引是否可读。只描述版本、绑定及恢复字段的结构；库身份、历史证据、跨引用约束、原件字节及 Eagle 条目旧值须由同版 CLI 与插件核对。",
+  "title": "Eagle v2 本地主索引及发布清单",
+  "description": "适用于库外本地主 JSON 和从固定副本解码得到的 manifest，不是固定信封、Markdown 索引或写入模板，也不判定历史索引是否可读。只描述版本、绑定及恢复字段的结构；库身份、历史证据、跨引用约束、原件字节及 Eagle 条目旧值须由同版 CLI 与插件核对。",
   "type": "object",
   "properties": {
     "schemaVersion": {
@@ -156,8 +156,7 @@
     "relations",
     "idHighWater",
     "currentByLineage",
-    "receipts",
-    "cardPlans"
+    "receipts"
   ],
   "$defs": {
     "digest": {
@@ -261,6 +260,18 @@
           "items": {
             "type": "string"
           }
+        },
+        "import": {
+          "type": "object",
+          "properties": {
+            "itemId": { "type": "string" },
+            "registrationKey": { "type": "string" },
+            "filename": { "type": "string" },
+            "sha256": { "$ref": "#/$defs/digest" },
+            "observedRef": { "type": "string" }
+          },
+          "required": ["itemId", "registrationKey", "filename", "sha256", "observedRef"],
+          "additionalProperties": false
         }
       },
       "required": [

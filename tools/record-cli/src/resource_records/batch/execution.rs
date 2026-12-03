@@ -7,31 +7,45 @@ use super::{
 pub(super) fn stage_all(
     approved: Vec<Option<ApprovedSource>>,
 ) -> Result<Vec<Option<ReadySource>>, String> {
+    stage_at(approved, &std::env::temp_dir())
+}
+
+pub(super) fn stage_at(
+    approved: Vec<Option<ApprovedSource>>,
+    directory: &std::path::Path,
+) -> Result<Vec<Option<ReadySource>>, String> {
     approved
         .into_iter()
         .enumerate()
         .map(|(i, source)| {
             source
-                .map(prepare_source)
+                .map(|source| prepare_source(source, directory))
                 .transpose()
                 .map_err(|e| format!("operation {}: {e}", i + 1))
         })
         .collect()
 }
 
-pub(super) struct ReadySource {
+pub(in crate::resource_records) struct ReadySource {
     approved: ApprovedSource,
     staged: StagedSource,
 }
 
 impl ReadySource {
+    pub(in crate::resource_records) fn source(&self) -> &super::Source {
+        &self.staged.source
+    }
+
     pub(super) fn sha256(&self) -> &str {
         &self.staged.source.sha256
     }
 }
 
-fn prepare_source(approved: ApprovedSource) -> Result<ReadySource, String> {
-    let staged = approved.stage(&std::env::temp_dir())?;
+fn prepare_source(
+    approved: ApprovedSource,
+    directory: &std::path::Path,
+) -> Result<ReadySource, String> {
+    let staged = approved.stage(directory)?;
     Ok(ReadySource { approved, staged })
 }
 

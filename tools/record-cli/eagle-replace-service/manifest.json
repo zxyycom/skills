@@ -1,16 +1,15 @@
 {
   "id": "ZRRXFIXEDSV01",
-  "version": "0.1.0",
-  "name": "Eagle 本机文件替换服务",
-  "keywords": ["replace", "替换"],
+  "version": "0.2.0",
+  "name": "Eagle 本机原件服务",
+  "keywords": ["original", "原件", "只读"],
   "platform": "win",
   "logo": "/logo.png",
   "devTools": false,
   "main": {
-    "serviceMode": true,
     "url": "index.html",
     "width": 520,
-    "height": 180,
+    "height": 380,
     "multiple": false,
     "runAfterInstall": false
   }

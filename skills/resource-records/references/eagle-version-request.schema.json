@@ -11,6 +11,9 @@
     "path_root": {
       "$ref": "#/$defs/relative"
     },
+    "expected_index_sha256": {
+      "$ref": "#/$defs/digest"
+    },
     "operations": {
       "type": "array",
       "items": {
@@ -78,6 +81,23 @@
       },
       "uniqueItems": true
     },
+    "body_file": {
+      "$ref": "#/$defs/source",
+      "pattern": "\\.[mM][dD]$"
+    },
+    "new_metadata": {
+      "type": "object",
+      "properties": {
+        "title": { "$ref": "#/$defs/text" },
+        "tags": { "$ref": "#/$defs/values" },
+        "collections": { "$ref": "#/$defs/values" },
+        "uses": { "$ref": "#/$defs/values" },
+        "body": { "type": "string" },
+        "body_file": { "$ref": "#/$defs/body_file" }
+      },
+      "not": { "required": ["body", "body_file"] },
+      "additionalProperties": false
+    },
     "metadata": {
       "type": "object",
       "properties": {
@@ -132,6 +152,9 @@
         },
         "body": {
           "type": "string"
+        },
+        "body_file": {
+          "$ref": "#/$defs/body_file"
         }
       },
       "required": [
@@ -141,6 +164,7 @@
         "source",
         "title"
       ],
+      "not": { "required": ["body", "body_file"] },
       "additionalProperties": false
     },
     "successor": {
@@ -156,7 +180,7 @@
           "$ref": "#/$defs/version"
         },
         "set": {
-          "$ref": "#/$defs/metadata"
+          "$ref": "#/$defs/new_metadata"
         },
         "target_id": {
           "type": "string",
@@ -205,7 +229,7 @@
           "minProperties": 1
         },
         "set": {
-          "$ref": "#/$defs/metadata",
+          "$ref": "#/$defs/new_metadata",
           "type": "object",
           "minProperties": 1
         }

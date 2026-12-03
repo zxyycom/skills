@@ -1,8 +1,12 @@
 //! Plan, commit, and observe Eagle mutations. Only commit writes to Eagle.
 mod edit;
+mod local_batch;
+pub(in crate::resource_records) mod local_index;
 mod object;
 mod observation;
+pub(in crate::resource_records) mod replica;
 pub(super) use edit::baseline as migration_baseline;
+pub(in crate::resource_records) use local_batch::{apply_local, preview_local};
 
 use self::edit::{display, exact_file, pack_targets, planning, storage_ref};
 use super::{
@@ -69,17 +73,7 @@ impl WriteAdapter for Eagle {
     }
 
     fn capability(&self, operation: &Operation) -> Result<(), String> {
-        if registered_tags(operation).iter().any(|tag| {
-            [OBJECT_TAG, RECORD_TAG, HEAD_TAG, REVISION_TAG]
-                .iter()
-                .any(|known| tag.eq_ignore_ascii_case(known))
-                || index::reserved_slot_tag(tag)
-                || tag.to_ascii_lowercase().starts_with("rr-fixed-trial-seed-")
-                || object::is_registration_tag(tag)
-        }) {
-            return Err("Eagle UNSUPPORTED: registration uses a reserved storage tag".into());
-        }
-        Ok(())
+        validate_registration_tags(operation)
     }
 
     fn prepare(
@@ -264,6 +258,20 @@ impl Eagle {
 
         Ok(cards)
     }
+}
+
+fn validate_registration_tags(operation: &Operation) -> Result<(), String> {
+    if registered_tags(operation).iter().any(|tag| {
+        [OBJECT_TAG, RECORD_TAG, HEAD_TAG, REVISION_TAG]
+            .iter()
+            .any(|known| tag.eq_ignore_ascii_case(known))
+            || index::reserved_slot_tag(tag)
+            || tag.to_ascii_lowercase().starts_with("rr-fixed-trial-seed-")
+            || is_registration_tag(tag)
+    }) {
+        return Err("Eagle UNSUPPORTED: registration uses a reserved storage tag".into());
+    }
+    Ok(())
 }
 
 fn registered_tags(op: &Operation) -> &[String] {

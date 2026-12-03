@@ -2,6 +2,8 @@
 
 mod history;
 mod live;
+mod published;
+pub(in crate::resource_records::eagle) use published::{DisplayOutcome, DisplayResult};
 mod rename;
 use history::require_receipt_plan;
 
@@ -135,10 +137,8 @@ impl CardIdentity {
     }
 
     fn check_tags(&self, tags: &[String]) -> Result<bool, String> {
-        let marker = format!("rr-registration-{}", sha(self.key.as_bytes()));
-        let mut keys = tags
-            .iter()
-            .filter(|t| t.to_ascii_lowercase().starts_with("rr-registration-"));
+        let marker = registration_marker(&self.key);
+        let mut keys = tags.iter().filter(|t| is_registration_tag(t));
         // Original TS imports have the object tag and five-field note only.
         let registration = keys.next();
         let key_ok = match registration {

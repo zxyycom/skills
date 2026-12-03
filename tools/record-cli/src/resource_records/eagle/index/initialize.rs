@@ -1,4 +1,4 @@
-//! Inspect historical indexes or create one synthetic seed in the explicit trial.
+//! Read-only fixed-index inspection; historical pointer inspection requires the trial feature.
 
 use super::{super::projection::inspect_untitled_ids, publication::LEGACY_WRITE_DISABLED, *};
 use std::collections::HashMap;
@@ -11,6 +11,7 @@ impl Eagle {
         if let Some(id) = &self.fixed_index_id {
             return self.inspect_fixed(id);
         }
+        #[cfg(test)]
         if self.fixed_trial {
             return self.initialize_fixed_trial(apply);
         }
@@ -67,6 +68,7 @@ impl Eagle {
         self.check_path()
     }
 
+    #[cfg(test)]
     fn initialize_fixed_trial(&self, apply: bool) -> Result<Value, String> {
         self.check_path()?;
         let manifest = json!({"schemaVersion":2,"libraryId":self.library_id,"resources":[],"relations":[],
@@ -93,6 +95,7 @@ impl Eagle {
         self.confirm_trial_seed(&id, &revision, &tag)
     }
 
+    #[cfg(test)]
     fn confirm_trial_seed(&self, id: &str, revision: &str, tag: &str) -> Result<Value, String> {
         let loaded = self
             .fixed_current(id)

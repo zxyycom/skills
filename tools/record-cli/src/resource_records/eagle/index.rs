@@ -3,8 +3,8 @@
 use super::*;
 mod bridge;
 mod fixed;
-pub(super) use bridge::FixedTrial;
-pub(super) use fixed::valid_trial_seed;
+pub(super) use bridge::reject_trial_mailbox;
+pub(super) use fixed::encode_fixed;
 mod initialize;
 mod local;
 mod migration;
@@ -12,6 +12,10 @@ mod publication;
 mod state;
 pub(super) use publication::reserved_slot_tag;
 pub(super) use state::{decimal_id, version_current};
+
+pub(super) fn validate_manifest(manifest: &Value) -> Result<(), String> {
+    state::validate(manifest)
+}
 
 pub(super) const MAX_INDEX: u64 = 128 * 1024 * 1024;
 
@@ -122,12 +126,8 @@ impl Eagle {
     }
 
     fn document(&self, item: &Item, expected: &str) -> Result<(Document, Vec<u8>), String> {
-        let mut bytes = Vec::new();
-        self.original(item, expected)?
-            .take(MAX_INDEX + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| format!("Eagle INDEX_UNAVAILABLE: {e}"))?;
-        if bytes.len() as u64 > MAX_INDEX || sha(&bytes) != expected {
+        let bytes = self.read_original_bytes(&item.id, MAX_INDEX)?;
+        if sha(&bytes) != expected {
             return Err("Eagle FINGERPRINT_MISMATCH: index bytes or size".into());
         }
         let doc: Document =

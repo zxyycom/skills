@@ -6,22 +6,28 @@ use crate::{
     source::{self, RelativePath},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs, io,
     path::{Component, Path, PathBuf},
 };
 
+pub(super) struct CacheTarget<'a> {
+    pub directory: &'a Path,
+    pub library: &'a Path,
+    pub eagle: bool,
+}
+
 pub(super) fn run(
     adapter: &dyn ReadAdapter,
     snapshot: &Snapshot,
     target: &str,
-    cache: &Path,
-    library_dir: &Path,
+    cache: CacheTarget<'_>,
 ) -> Result<Value, String> {
     let reference = ExactRef::parse(target)?;
     let object = resolve(adapter, snapshot, reference)?;
-    let (path, hit) = cache_object(adapter, snapshot, object, cache, library_dir)?;
+    let (path, hit) = cache_object(adapter, snapshot, object, cache)?;
     Ok(json!({
         "ref":target, "path":path, "sha256":object.sha256,
         "cacheStatus":if hit {"hit"} else {"miss"}, "hit":hit
@@ -32,16 +38,10 @@ fn cache_object(
     adapter: &dyn ReadAdapter,
     snapshot: &Snapshot,
     object: &Object,
-    cache: &Path,
-    library_dir: &Path,
+    target: CacheTarget<'_>,
 ) -> Result<(PathBuf, bool), String> {
-    let cache = local_path(cache)?;
-    if overlaps(&cache, library_dir) {
-        return Err("fetch cache must be disjoint from the resource library directory".into());
-    }
-    prepare_directory(&cache, true)?;
-    let root = source::open_root(&cache).map_err(|e| e.to_string())?;
-    let name = format!("resource-records-{}", object.sha256);
+    let (cache, root) = target.open()?;
+    let name = cache_name(target.eagle, snapshot, object, target.library)?;
     let path = cache.join(&name);
     let hit = if existing(&path) {
         verify_cache(&root, &name, &object.sha256)?;
@@ -50,6 +50,47 @@ fn cache_object(
         populate(adapter, snapshot, object, &root, &name)?
     };
     Ok((path, hit))
+}
+
+impl CacheTarget<'_> {
+    fn open(&self) -> Result<(PathBuf, source::Root), String> {
+        let mut cache = local_path(self.directory)?;
+        if self.eagle {
+            cache = super::super::eagle::library_binding(&cache)?;
+        }
+        if overlaps(&cache, self.library) {
+            return Err("fetch cache must be disjoint from the resource library directory".into());
+        }
+        prepare_directory(&cache, true)?;
+        let root = source::open_root(&cache).map_err(|e| e.to_string())?;
+        if overlaps(root.path(), self.library) {
+            return Err("physical fetch cache is not disjoint from the library".into());
+        }
+        Ok((cache, root))
+    }
+}
+
+fn cache_name(
+    eagle: bool,
+    snapshot: &Snapshot,
+    object: &Object,
+    library_dir: &Path,
+) -> Result<String, String> {
+    if !eagle {
+        return Ok(format!("resource-records-{}", object.sha256));
+    }
+    let library = super::super::eagle::library_identity(library_dir)?;
+    let identity = json!([
+        "eagle-cache-v2",
+        library,
+        snapshot.library_id,
+        object.locator,
+        object.sha256
+    ]);
+    Ok(format!(
+        "resource-records-eagle-{:x}",
+        Sha256::digest(identity.to_string())
+    ))
 }
 
 fn resolve<'a>(
@@ -121,7 +162,7 @@ fn verify_cache(root: &source::Root, name: &str, sha256: &str) -> Result<(), Str
         .map_err(|e| format!("unsafe or unreadable cache file: {e}"))?;
     let mut file = cap_std::fs::File::from_std(file);
     let metadata = file.metadata().map_err(|e| e.to_string())?;
-    if !single_link(&metadata) {
+    if !single_plain_link(&metadata) {
         return Err(
             "cache file must have exactly one link; refusing a possible original alias".into(),
         );
@@ -133,11 +174,13 @@ fn verify_cache(root: &source::Root, name: &str, sha256: &str) -> Result<(), Str
     Ok(())
 }
 
-fn single_link(metadata: &cap_std::fs::Metadata) -> bool {
+pub(in crate::resource_records) fn single_plain_link(metadata: &cap_std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use cap_primitives::fs::_WindowsByHandle;
-        _WindowsByHandle::number_of_links(metadata) == Some(1)
+        const REPARSE_POINT: u32 = 0x0400;
+        metadata.file_attributes() & REPARSE_POINT == 0
+            && _WindowsByHandle::number_of_links(metadata) == Some(1)
     }
     #[cfg(not(windows))]
     {
@@ -181,7 +224,10 @@ pub(super) fn local_path(path: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub(super) fn prepare_directory(path: &Path, create: bool) -> Result<(), String> {
+pub(in crate::resource_records) fn prepare_directory(
+    path: &Path,
+    create: bool,
+) -> Result<(), String> {
     let mut current = PathBuf::new();
     for part in path.components() {
         current.push(part);
@@ -306,10 +352,15 @@ mod tests {
         let fixture = tempfile::tempdir().unwrap();
         let cache = fixture.path().join("cache");
         let library = fixture.path().join("library");
-        let (path, hit) = cache_object(&adapter, &snapshot, &object, &cache, &library).unwrap();
+        let target = || CacheTarget {
+            directory: &cache,
+            library: &library,
+            eagle: true,
+        };
+        let (path, hit) = cache_object(&adapter, &snapshot, &object, target()).unwrap();
         assert!(!hit);
         assert_eq!(fs::read(path).unwrap(), b"abc");
-        let (_, hit) = cache_object(&adapter, &snapshot, &object, &cache, &library).unwrap();
+        let (_, hit) = cache_object(&adapter, &snapshot, &object, target()).unwrap();
         assert!(hit);
         assert_eq!((adapter.opens.get(), adapter.bytes_read.get()), (1, 3));
     }

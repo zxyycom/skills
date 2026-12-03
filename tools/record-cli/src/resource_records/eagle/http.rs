@@ -1,7 +1,14 @@
-//! Loopback HTTP: existing V4 tools for originals, built-in Web API v2 for card displays.
+//! Loopback HTTP: plugin original streams, V4 tools for imports and metadata, and Web API v2.
 
 mod framing;
-use framing::{read_framed_response, read_response};
+mod original;
+mod replace;
+mod settings;
+mod web_update;
+use framing::read_response;
+pub(super) use original::Original;
+#[cfg(test)]
+pub(super) use original::fixture_original;
 
 use super::{Eagle, valid_item_id};
 use serde_json::{Value, json};
@@ -16,6 +23,26 @@ const ADDRESS: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCAL
 const WEB_ADDRESS: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 41595);
 // One deadline per tool call (connect, request, response), never a write retry.
 const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_CONTROL: usize = 64 * 1024;
+
+#[cfg(all(test, windows))]
+static NATIVE_FIXTURE_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+
+#[cfg(all(test, windows))]
+pub(in crate::resource_records) fn set_native_fixture_port(port: u16) {
+    assert!(![0, ADDRESS.port(), WEB_ADDRESS.port()].contains(&port));
+    NATIVE_FIXTURE_PORT
+        .set(port)
+        .expect("one fixture per CLI child");
+}
+
+fn native_address() -> SocketAddr {
+    #[cfg(all(test, windows))]
+    if let Some(&port) = NATIVE_FIXTURE_PORT.get() {
+        return SocketAddr::new(ADDRESS.ip(), port);
+    }
+    ADDRESS
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Tool {
@@ -40,30 +67,47 @@ impl Tool {
     }
 }
 
-// This is an adapter hook for the Plugin SDK, not an HTTP tool.
-// Rejected means the invocation has finished with an explicit failure.
+// Explicit historical maintenance fixtures, not the production transport.
+#[cfg(test)]
 pub(super) enum Replacement {
     Rejected,
-    NotInvoked,
     Unconfirmed,
 }
 
+#[cfg(test)]
 pub(super) struct IndexReplacement<'a> {
     pub(super) library: &'a Path,
     pub(super) id: &'a str,
     pub(super) prior: &'a str,
-    pub(super) next: &'a str,
-    pub(super) seed: Option<&'a str>,
     pub(super) source: &'a Path,
 }
 
 pub(super) trait Transport {
+    fn original(&self, _library: &Path, _id: &str) -> Result<Original, String> {
+        Err("Eagle ORIGINAL_UNAVAILABLE: no original-stream transport".into())
+    }
+
+    #[cfg(test)]
     fn can_replace_index(&self) -> bool {
         false
     }
 
+    #[cfg(test)]
     fn replace_index(&self, _request: IndexReplacement<'_>) -> Replacement {
         Replacement::Unconfirmed
+    }
+
+    fn replica_write_unavailable(&self) -> Option<String> {
+        Some("Eagle UNSUPPORTED: explicit replica replacement transport is not enabled".into())
+    }
+
+    fn replace_replica(
+        &self,
+        _request: super::write::replica::ReplaceRequest<'_>,
+    ) -> super::write::replica::ReplaceOutcome {
+        super::write::replica::ReplaceOutcome::NotInvoked(
+            "Eagle UNSUPPORTED: explicit replica replacement transport is not enabled".into(),
+        )
     }
 
     fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError>;
@@ -106,12 +150,48 @@ impl From<CallError> for String {
 pub(super) struct Loopback;
 
 impl Transport for Loopback {
+    fn original(&self, library: &Path, id: &str) -> Result<Original, String> {
+        original::open(library, id)
+    }
+
+    fn replica_write_unavailable(&self) -> Option<String> {
+        None // Capability is checked for the actual target immediately before sending.
+    }
+
+    fn replace_replica(
+        &self,
+        request: super::write::replica::ReplaceRequest<'_>,
+    ) -> super::write::replica::ReplaceOutcome {
+        replace::send(request)
+    }
+
     fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError> {
         let request = wire_request(tool, params).map_err(CallError::NotSent)?;
-        exchange(&request, TIMEOUT, tool, false)
+        exchange(&request, TIMEOUT, tool)
             .and_then(|(status, envelope)| response_data(tool, status, envelope))
             .map_err(|err| err.with_tool(tool))
     }
+}
+
+fn connect_companion(settings: &settings::Settings) -> io::Result<DeadlineStream> {
+    let deadline = Instant::now() + TIMEOUT;
+    let stream = TcpStream::connect_timeout(&settings.address(), TIMEOUT)?;
+    Ok(DeadlineStream { stream, deadline })
+}
+
+fn send_control(
+    stream: &mut DeadlineStream,
+    address: SocketAddr,
+    route: &str,
+    token: &str,
+    body: &str,
+) -> io::Result<()> {
+    write!(
+        stream,
+        "POST {route} HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n",
+        body.len(),
+    )?;
+    stream.write_all(body.as_bytes())
 }
 
 struct WireRequest {
@@ -119,13 +199,12 @@ struct WireRequest {
     method: &'static str,
     path: String,
     body: String,
-    authorization: Option<String>,
 }
 
 fn wire_request(tool: Tool, params: Value) -> Result<WireRequest, String> {
     let (address, method, path, body) = match tool {
         Tool::AppInfo | Tool::Get | Tool::Add => (
-            ADDRESS,
+            native_address(),
             "POST",
             "/api/tools/call".into(),
             ascii_json(&json!({"tool":tool.name(),"params":params}).to_string()),
@@ -140,27 +219,18 @@ fn wire_request(tool: Tool, params: Value) -> Result<WireRequest, String> {
                 String::new(),
             )
         }
-        Tool::WebUpdate => {
-            let id = card_id(&params)?;
-            let name = params["name"].as_str().ok_or("missing card name")?;
-            let mut body = json!({"id":id,"name":name});
-            if let Some(note) = params.get("annotation") {
-                body["annotation"] = json!(note.as_str().ok_or("invalid card annotation")?);
-            }
-            (
-                WEB_ADDRESS,
-                "POST",
-                tool.name().into(),
-                ascii_json(&body.to_string()),
-            )
-        }
+        Tool::WebUpdate => (
+            WEB_ADDRESS,
+            "POST",
+            tool.name().into(),
+            web_update::body(&params)?,
+        ),
     };
     Ok(WireRequest {
         address,
         method,
         path,
         body,
-        authorization: None,
     })
 }
 
@@ -192,77 +262,26 @@ fn exchange(
     request: &WireRequest,
     timeout: Duration,
     tool: Tool,
-    replacement: bool,
 ) -> Result<(u16, Value), CallError> {
     let WireRequest {
         address,
         method,
         path,
         body,
-        authorization,
     } = request;
     let deadline = Instant::now() + timeout;
     let stream = TcpStream::connect_timeout(address, timeout)
         .map_err(|e| CallError::NotSent(format!("connect: {e}")))?;
     let mut stream = DeadlineStream { stream, deadline };
-    // The plugin accepts HTTP/1.0. Do not negotiate chunking, redirects,
-    // proxies or compression. Connection: close is a request, not a delimiter
-    // when the response already declares its length.
-    let auth = authorization
-        .as_ref()
-        .map(|token| format!("Authorization: Bearer {token}\r\n"))
-        .unwrap_or_default();
     let headers = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\n{auth}Content-Length: {}\r\n\r\n",
+        "{method} {path} HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
         body.len()
     );
     stream
         .write_all(headers.as_bytes())
         .and_then(|()| stream.write_all(body.as_bytes()))
         .map_err(|e| CallError::Unconfirmed(format!("write HTTP request: {e}")))?;
-    if replacement {
-        read_framed_response(stream)
-    } else {
-        read_response(stream, matches!(tool, Tool::WebUpdate))
-    }
-    .map_err(CallError::Unconfirmed)
-}
-
-pub(super) struct FileReplacement<'a> {
-    pub(super) address: SocketAddr,
-    pub(super) token: &'a str,
-    pub(super) library: &'a str,
-    pub(super) id: &'a str,
-    pub(super) source: &'a str,
-    pub(super) prior: &'a str,
-}
-
-pub(super) fn replace_file(offer: FileReplacement<'_>) -> Replacement {
-    let FileReplacement {
-        address,
-        token,
-        library,
-        id,
-        source,
-        prior,
-    } = offer;
-    let request = WireRequest {
-        address,
-        method: "POST",
-        path: "/replace-file".into(),
-        body: ascii_json(
-            &json!({"library":library,"itemId":id,"filePath":source,"expectedSha256":prior})
-                .to_string(),
-        ),
-        authorization: Some(token.to_owned()),
-    };
-    match exchange(&request, TIMEOUT, Tool::WebUpdate, true) {
-        Ok((200, body)) if body["status"] == "replaced" => Replacement::Unconfirmed,
-        Ok((202, body)) if body["status"] == "unconfirmed" => Replacement::Unconfirmed,
-        Ok((status, _body)) if (400..=499).contains(&status) => Replacement::Rejected,
-        Err(CallError::NotSent(_)) => Replacement::NotInvoked,
-        _ => Replacement::Unconfirmed,
-    }
+    read_response(stream, matches!(tool, Tool::WebUpdate)).map_err(CallError::Unconfirmed)
 }
 
 struct DeadlineStream {
@@ -303,22 +322,7 @@ impl Write for DeadlineStream {
 
 fn response_data(tool: Tool, status: u16, mut envelope: Value) -> Result<Value, CallError> {
     if matches!(tool, Tool::WebUpdate) {
-        if envelope["status"] == "error"
-            && let Some(message) = envelope["message"]
-                .as_str()
-                .filter(|m| !m.trim().is_empty())
-        {
-            return Err(CallError::Rejected(message.to_owned()));
-        }
-        if status == 200 && envelope["status"] == "success" {
-            return Ok(envelope
-                .get_mut("data")
-                .map(Value::take)
-                .unwrap_or(Value::Null));
-        }
-        return Err(CallError::Unconfirmed(format!(
-            "HTTP {status}: no valid Web API update receipt"
-        )));
+        return web_update::response(status, envelope);
     }
     let ok = match tool {
         Tool::WebLibrary | Tool::WebCard => envelope["status"] == "success",
@@ -380,6 +384,10 @@ fn import_receipt(value: &Value) -> Result<&str, String> {
 #[cfg(test)]
 #[path = "tests/web_wire.rs"]
 mod web_wire;
+
+#[cfg(test)]
+#[path = "tests/published_display_wire.rs"]
+mod published_display_wire;
 
 #[cfg(test)]
 mod tests;

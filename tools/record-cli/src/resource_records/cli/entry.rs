@@ -12,26 +12,36 @@ use std::{
 fn fail(command: &str, message: &str, status: i32) -> Value {
     let (code, recovery) = if status == 2 {
         ("invalid-arguments", "查看 resource-records --help")
-    } else if message.starts_with("Eagle INDEX_REQUIRED") {
+    } else if message.starts_with("Eagle LOCAL_INDEX_REQUIRED") {
         (
             "index-required",
-            "请库维护方核对并绑定固定索引 ID；普通模式下 maintenance initialize-index 仅检查",
+            "显式恢复同库固定副本到已绑定的库外主 JSON；不要回退缓存",
         )
+    } else if message.starts_with("Eagle INDEX_REQUIRED") {
+        let recovery = if message.contains("--index-path") {
+            "用 --index-path 显式指定库外主 JSON；不要使用旧缓存或猜测路径"
+        } else {
+            "请库维护方核对并绑定固定索引 ID；普通模式下 maintenance initialize-index 仅检查"
+        };
+        ("index-required", recovery)
     } else if message.starts_with("Eagle WRONG_LIBRARY") || message.contains("library identity") {
         (
             "wrong-library",
             "核对显式库路径、库身份与活动库；不要继续写入",
         )
     } else {
-        let recovery = match command {
-            "batch" => "检查请求与绑定，查询库的当前状态；不要盲目重放",
-            "fetch" => "核对确切版本、原件和缓存；不会覆盖已有副本",
-            "maintenance" => "核对目标和索引；写入结果不明时检查条目，不要盲目重试",
-            _ => "核对目标和索引；不要用查询错误推断库已修改",
-        };
-        ("resource-error", recovery)
+        ("resource-error", command_recovery(command))
     };
     json!({"code":code,"message":message,"recovery":recovery})
+}
+
+fn command_recovery(command: &str) -> &'static str {
+    match command {
+        "batch" => "检查请求与绑定，查询库的当前状态；不要盲目重放",
+        "fetch" => "核对确切版本、原件和缓存；不会覆盖已有副本",
+        "maintenance" => "核对目标和索引；写入结果不明时检查条目，不要盲目重试",
+        _ => "核对目标和索引；不要用查询错误推断库已修改",
+    }
 }
 
 fn output(text: &str, recover: Option<&str>) -> bool {
@@ -107,6 +117,8 @@ fn output_recovery(a: &super::args::Args) -> Option<&'static str> {
         ("batch", true) => Some(
             "batch may have changed the library; check current library state before retry; do not replay blindly",
         ),
+        ("sync", _) => Some("fixed index or display may have changed; reconcile before retrying"),
+        ("restore", _) => Some("local main JSON may have been restored; inspect before retrying"),
         _ => None,
     }
 }
@@ -115,16 +127,23 @@ fn encode_result(command: &str, result: Value, ok: bool) -> String {
     let mut envelope =
         json!({"version":1,"command":command,"ok":ok,"result":result,"diagnostics":[]});
     if !ok {
-        envelope["error"] = json!({
-            "code":"batch-stopped",
-            "message":"batch stopped; consult per-operation observations",
-            "recovery":"按需保留原请求和逐项结果；先查库核实，不要盲目重放"
-        });
+        envelope["error"] = if matches!(command, "sync" | "restore") {
+            json!({"code":"replica-incomplete", "message":"inspect separate local, index, and display results", "recovery":"先核对阶段结果和未决回执，不要盲目重放"})
+        } else {
+            json!({
+                "code":"batch-stopped",
+                "message":"batch stopped; consult per-operation observations",
+                "recovery":"按需保留原请求和逐项结果；先查库核实，不要盲目重放"
+            })
+        };
     }
     envelope.to_string()
 }
 pub fn main_entry() -> i32 {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    run_argv(std::env::args_os().skip(1).collect())
+}
+
+fn run_argv(args: Vec<OsString>) -> i32 {
     if is_help(&args) {
         return status_output(HELP);
     }
@@ -136,3 +155,6 @@ pub fn main_entry() -> i32 {
         Err(e) => report_error(&e.command, e.message, e.json, 2),
     }
 }
+
+#[cfg(all(test, windows))]
+mod native_import_tests;

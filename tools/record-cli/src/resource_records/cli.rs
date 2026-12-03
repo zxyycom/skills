@@ -1,5 +1,10 @@
 use super::{
     batch,
+    eagle::write::{
+        apply_local,
+        local_index::{LocalIndex, LocalRead},
+        preview_local, replica,
+    },
     eagle::{Eagle, IndexAccess},
     markdown_write::MarkdownWrite,
     model,
@@ -12,7 +17,7 @@ use std::{
 };
 mod args;
 mod entry;
-mod fetch;
+pub(super) mod fetch;
 mod maintenance;
 mod markdown;
 mod render;
@@ -47,17 +52,19 @@ fn run(a: &Args) -> Result<Output, String> {
     match a.command.as_str() {
         "batch" => run_batch(a),
         "maintenance" => maintenance::run(a).map(Output::Json),
+        "sync" | "restore" => explicit_index_replica(a),
         "show" | "trace" | "fetch" => read(a),
         _ => Err("unsupported command".into()),
     }
 }
 
 fn read(a: &Args) -> Result<Output, String> {
-    let path = library_path(a)?;
     if a.eagle {
-        let adapter = open_eagle(a, &path, IndexAccess::Current)?;
-        query(a, &adapter, None, &path)
+        let index = bind_local_index(a)?;
+        let adapter = LocalRead::new(&index, a.command == "fetch");
+        query(a, &adapter, None, index.library_path())
     } else {
+        let path = library_path(a)?;
         let adapter = markdown::Markdown::open(&path, resources_dir(a), a.library_id.as_deref())?;
         let library_dir = adapter.records_dir()?;
         query(a, &adapter, Some(&adapter), &library_dir)
@@ -100,8 +107,11 @@ fn read_result(
             adapter,
             snapshot,
             &a.positionals[0],
-            Path::new(a.cache.as_deref().ok_or("missing cache directory")?),
-            library_dir,
+            fetch::CacheTarget {
+                directory: Path::new(a.cache.as_deref().ok_or("missing cache directory")?),
+                library: library_dir,
+                eagle: a.eagle,
+            },
         )
         .map(Output::Json),
         _ => Err("unsupported query".into()),
@@ -112,9 +122,7 @@ fn run_batch(a: &Args) -> Result<Output, String> {
     let file = Path::new(a.request.as_deref().ok_or("missing batch request file")?);
     let request = read_request(a, file)?;
     if !a.apply && !a.preview {
-        return serde_json::to_value(request.preview(file)?)
-            .map(Output::Json)
-            .map_err(|e| e.to_string());
+        return precheck_request(a, file, &request);
     }
     if a.apply {
         request.check_apply_mode(a.expect_plan.as_deref())?;
@@ -122,9 +130,42 @@ fn run_batch(a: &Args) -> Result<Output, String> {
     bound_request(a, file, &request)
 }
 
+fn precheck_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Output, String> {
+    let library = eagle_request_library(a)?;
+    let snapshot = (a.eagle && a.index_path.is_some())
+        .then(|| bind_local_index(a)?.require())
+        .transpose()?;
+    let mut result = serde_json::to_value(request.precheck(file, library.as_deref())?)
+        .map_err(|e| e.to_string())?;
+    if let Some(snapshot) = snapshot {
+        result["revision"] = json!(snapshot.projection.revision);
+        result["bodyViolations"] = json!(LocalIndex::body_violations(&snapshot.manifest));
+    }
+    Ok(Output::Json(result))
+}
+
+fn eagle_request_library(a: &Args) -> Result<Option<PathBuf>, String> {
+    if !a.eagle {
+        return Ok(None);
+    }
+    a.library
+        .as_deref()
+        .map(Path::new)
+        .map(super::eagle::library_binding)
+        .transpose()
+}
+
 fn read_request(a: &Args, file: &Path) -> Result<batch::Request, String> {
     let text = crate::request_yaml::read(file).map_err(|error| error.to_string())?;
-    let request = batch::Request::parse(&text)?;
+    let request = if a.eagle {
+        if a.apply || a.preview {
+            let _ = required_local_path(a)?;
+        }
+        let library = eagle_request_library(a)?;
+        batch::Request::parse_eagle(&text, file, library.as_deref())?
+    } else {
+        batch::Request::parse(&text)?
+    };
     if a.library_id
         .as_deref()
         .is_some_and(|id| id != request.library_id())
@@ -144,11 +185,25 @@ fn bind_batch_target(a: &Args) -> Result<batch::Target, String> {
 }
 
 fn bound_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Output, String> {
-    let target = bind_batch_target(a)?;
     if a.eagle {
-        let mut adapter = open_eagle(a, &target.library_path, IndexAccess::Current)?;
-        execute_bound(a, file, request, &target, &mut adapter)
+        let index = bind_local_index(a)?;
+        if a.preview {
+            let mut result = preview_local(&index, request, file)?;
+            add_adapter(&mut result, a);
+            return Ok(Output::Json(result));
+        }
+        let report = apply_local(&index, request, file, a.expect_plan.as_deref(), || {
+            index.open_media()
+        })?;
+        let mut result = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        add_adapter(&mut result, a);
+        Ok(if report.is_applied() {
+            Output::Json(result)
+        } else {
+            Output::BatchStopped(result)
+        })
     } else {
+        let target = bind_batch_target(a)?;
         let mut adapter = MarkdownWrite::new(
             target.library_path.clone(),
             resources_dir(a).into(),
@@ -156,6 +211,38 @@ fn bound_request(a: &Args, file: &Path, request: &batch::Request) -> Result<Outp
         );
         execute_bound(a, file, request, &target, &mut adapter)
     }
+}
+
+fn bind_local_index(a: &Args) -> Result<LocalIndex, String> {
+    let path = required_local_path(a)?;
+    let library = a.library.as_deref().ok_or("missing Eagle library path")?;
+    LocalIndex::bind(
+        Path::new(library),
+        a.library_id.as_deref().ok_or("missing Eagle library ID")?,
+        path,
+    )
+}
+
+fn required_local_path(a: &Args) -> Result<&Path, String> {
+    a.index_path.as_deref().map(Path::new).ok_or_else(|| {
+        "Eagle INDEX_REQUIRED: --index-path must explicitly bind the library-external main JSON"
+            .into()
+    })
+}
+
+fn explicit_index_replica(a: &Args) -> Result<Output, String> {
+    let index = bind_local_index(a)?;
+    let report = if a.command == "sync" {
+        replica::sync(&index, a.expected_target_sha256.as_deref())?
+    } else {
+        replica::restore(&index)?
+    };
+    let result = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+    Ok(if report.succeeded() {
+        Output::Json(result)
+    } else {
+        Output::BatchStopped(result)
+    })
 }
 
 fn execute_bound<A: batch::WriteAdapter>(
@@ -219,6 +306,9 @@ fn ensure_index_cache_is_disjoint(
 
 fn library_path(a: &Args) -> Result<PathBuf, String> {
     let path = Path::new(a.library.as_deref().or(a.root.as_deref()).unwrap_or("."));
+    if a.eagle {
+        return super::eagle::library_binding(path);
+    }
     let resolved = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !resolved.is_dir() {
         return Err(format!("not a library directory: {}", resolved.display()));

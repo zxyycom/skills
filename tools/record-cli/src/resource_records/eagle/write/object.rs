@@ -1,22 +1,55 @@
 //! Import the private verified batch source once and read back by object ID.
 
-use super::*;
-
-const REGISTRATION_TAG_PREFIX: &str = "rr-registration-";
-
 use super::super::service::ObjectNote;
 pub(super) use super::super::service::{CardIdentity, CardView};
+use super::*;
+use crate::source::{self, RelativePath, Root};
 
-pub(super) fn is_registration_tag(tag: &str) -> bool {
-    tag.get(..REGISTRATION_TAG_PREFIX.len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(REGISTRATION_TAG_PREFIX))
+#[cfg(test)]
+mod original_tests;
+mod recovery;
+pub(super) use recovery::indexed_filename;
+
+const UNSAFE: &str =
+    "Eagle INVALID_SOURCE: registration requires a regular source outside the bound library";
+
+fn source_location(source: &Path) -> Result<(Root, RelativePath), String> {
+    let parent = source.parent().ok_or(UNSAFE)?;
+    let name = RelativePath::new(source.file_name().ok_or(UNSAFE)?).map_err(|_| UNSAFE)?;
+    crate::resource_records::cli::fetch::prepare_directory(parent, false)
+        .map_err(|detail| format!("{UNSAFE}: {detail}"))?;
+    let root = source::open_root(parent).map_err(|e| format!("{UNSAFE}: {e}"))?;
+    Ok((root, name))
+}
+
+fn open_single_link_source(root: &Root, name: &RelativePath) -> Result<File, String> {
+    let file =
+        crate::source::open_resource_file(root, name).map_err(|e| format!("{UNSAFE}: {e}"))?;
+    let file = cap_std::fs::File::from_std(file);
+    let metadata = file.metadata().map_err(|e| format!("{UNSAFE}: {e}"))?;
+    if !crate::resource_records::cli::fetch::single_plain_link(&metadata) {
+        return Err(UNSAFE.into());
+    }
+    Ok(file.into_std())
 }
 
 fn registration_tag(reg: &Registration) -> String {
-    format!("{REGISTRATION_TAG_PREFIX}{}", sha(reg.key.as_bytes()))
+    registration_marker(&reg.key)
 }
 
 impl Eagle {
+    /// Native import only: never preflight, replace, or publish a fixed index.
+    pub(super) fn import_local_object(&self, reg: &Registration) -> Result<String, String> {
+        let path = self.verified_registration_source(reg)?;
+        let key_tag = registration_tag(reg);
+        let annotation = self.encode_object_note(reg)?;
+        let id = self.add_item(&path, &[OBJECT_TAG, &key_tag], &annotation)?;
+        poll(|| self.confirm_object(&id, reg, &[])).map_err(|e| {
+            format!("Eagle WRITE_UNVERIFIED: object {id}; reconcile before retry: {e}")
+        })?;
+        Ok(id)
+    }
+
     pub(super) fn bind_registration(
         &self,
         manifest: &Value,
@@ -147,13 +180,13 @@ impl Eagle {
         let Some(item) = self.by_id(id)? else {
             return Ok(None);
         };
+        recovery::check_marker(&item, reg, true)?;
         let note = self.decode_object_note(&item)?;
-        if !object_matches(&item, &note, id, reg) || !has_registration_tags(&item, reg, tags) {
+        if !object_matches(&item, &note, id, reg) || !has_registration_tags(&item, tags) {
             return Err("Eagle OBJECT_CONFLICT: registered object annotation, ID, or tags".into());
         }
-        let (mut original, path) = self.original_with_path(&item, true)?;
-        verify(&mut original, &reg.sha256)?;
-        note.verify_original_name(&path, &reg.filename)?;
+        let basename = self.verified_object(&item.id, &reg.sha256)?;
+        note.verify_original_name(Path::new(&basename), &reg.filename)?;
         self.check_path()?;
         Ok(Some(
             json!({"itemId":id,"ref":reg.reference,"sha256":reg.sha256}),
@@ -169,29 +202,14 @@ impl Eagle {
         let file = exact_file(manifest, &reg.reference)?;
         let id = required(file, "objectId")?;
         verify_file_binding(file, reg)?;
-        if reg.fresh {
+        let filename = indexed_filename(manifest, file)?;
+        if reg.fresh && filename.is_none() {
             return self
                 .confirm_object(id, reg, registered_tags(op))?
                 .ok_or("Eagle OBJECT_UNVERIFIED: import is not discoverable".into());
         }
-        self.verify_existing_object(id, reg)?;
+        self.verify_indexed_object(id, filename, reg)?;
         Ok(json!({"itemId":id,"ref":reg.reference,"sha256":reg.sha256}))
-    }
-
-    // An explicitly indexed user-owned item may not have a managed note.
-    fn verify_existing_object(&self, id: &str, reg: &Registration) -> Result<(), String> {
-        self.check_path()?;
-        let item = self.by_id(id)?.ok_or("Eagle ITEM_NOT_FOUND: object")?;
-        if item.is_deleted == Some(true) {
-            return Err("Eagle ITEM_NOT_FOUND: deleted object".into());
-        }
-        if item.tags.iter().any(|tag| tag == OBJECT_TAG)
-            && !object_matches(&item, &self.decode_object_note(&item)?, id, reg)
-        {
-            return Err("Eagle OBJECT_CONFLICT: existing object versus manifest".into());
-        }
-        verify(&mut self.original(&item, &reg.sha256)?, &reg.sha256)?;
-        self.check_path()
     }
 
     pub(super) fn import_object(
@@ -221,16 +239,22 @@ impl Eagle {
         &self,
         reg: &Registration,
     ) -> Result<PathBuf, String> {
-        let path = canonical(&reg.source, "registration source")?;
-        if within(&path, &self.library) || !path.is_file() {
-            return Err("Eagle INVALID_SOURCE: registration requires a regular source outside the bound library".into());
-        }
-        verify(
-            &mut File::open(&path).map_err(|e| format!("Eagle source: {e}"))?,
-            &reg.sha256,
-        )
-        .map_err(|e| format!("Eagle SOURCE_CHANGED: {e}"))?;
+        let (path, mut file) = self.open_registration_source(&reg.source)?;
+        verify(&mut file, &reg.sha256).map_err(|e| format!("Eagle SOURCE_CHANGED: {e}"))?;
         Ok(path)
+    }
+
+    fn open_registration_source(&self, source: &Path) -> Result<(PathBuf, File), String> {
+        let source = library_binding(source).map_err(|_| UNSAFE)?;
+        if within(&source, &self.library) {
+            return Err(UNSAFE.into());
+        }
+        let (root, name) = source_location(&source)?;
+        let path = root.path().join(name.as_path());
+        if within(&path, &self.library) || library_binding(&path)? != source {
+            return Err(UNSAFE.into());
+        }
+        Ok((path, open_single_link_source(&root, &name)?))
     }
 
     fn encode_object_note(&self, reg: &Registration) -> Result<String, String> {
@@ -255,10 +279,8 @@ fn verify_file_binding(file: &Value, reg: &Registration) -> Result<(), String> {
     Ok(())
 }
 
-fn has_registration_tags(item: &Item, reg: &Registration, tags: &[String]) -> bool {
-    item.tags.contains(&registration_tag(reg))
-        && item.tags.iter().any(|tag| tag == OBJECT_TAG)
-        && tags.iter().all(|tag| item.tags.contains(tag))
+fn has_registration_tags(item: &Item, tags: &[String]) -> bool {
+    item.tags.iter().any(|tag| tag == OBJECT_TAG) && tags.iter().all(|tag| item.tags.contains(tag))
 }
 
 fn object_matches(item: &Item, note: &ObjectNote, id: &str, reg: &Registration) -> bool {

@@ -185,13 +185,14 @@
       "261118-agent-memory-sqlite-fact-source": "sha256:a667fe624febe7984d2f935ee6e69b008d9563eef61d9531fb038ae7d17812e5",
       "261127-embed-review-checks-in-ai-ready-stages": "sha256:dc9e360f2c5f05b5f900bc88a3d3d15aeb9300fd70540586c4f5d8eb43fe368d",
       "261127-prefer-portable-markdown-unless-html-required": "sha256:118708b5c8fbd8c479990fe481b11cdd634c88b45ba2b7eb99c8244ce01ade79",
-      "261201-eagle-one-way-index-replacement": "sha256:e84a00e89a0ef0ff8f0fda62cb5fcfcdc72d976de4a59737beb64f65ce4edb43",
+      "261201-eagle-one-way-index-replacement": "sha256:646866ad3d022ba3ed8f53192c3de2e9c68a201db6c9cdee4c02ddd7ba2b16ec",
       "261201-evolve-decision-lifecycle-with-structured-actions": "sha256:dc6afc7b52536a0eb7883a792f4c44eb14791ff259f2283c395374a1b3b0d7b3",
       "261201-maintain-formal-relations-with-structured-actions": "sha256:a41541be2ba7472fea8932da3a74064b55dba1703adad1d165b12b73e0a4b1a0",
       "261201-maintain-per-successor-complete-relations": "sha256:20156d1a3943f5b9aae8c7589454cd2f6f2254eb8d57400527a337ad8d2ebcca",
       "261201-project-record-discovery-semantics-through-show-help": "sha256:24ad1e62d9d5aea81056181d4d6967b10a564a1ac2b117027af76cb0b92fa536",
       "261201-separate-candidate-scaffold-and-body-readiness": "sha256:21fc97b7c94a62683de1592a1f00016ff02f813dde0b1bfdba71c08a059cf8ef",
       "261201-unify-record-candidate-lifecycle-through-actions": "sha256:e5822b0678f785358af2ae7a5a81cd8c0b9d7ea0c6844cf96312c79177e366fa",
+      "261203-eagle-local-main-index-and-explicit-replica": "sha256:2636c1f8356f32cb0409102eb5626c3bc102423d07e851a1d0db9f03f3350b11",
       "activate-release-gate-checks-by-tag": "sha256:c149011e8923bd0524897d264597087f1ea7448ce39d2eeca47fb9b6d37ef5be",
       "aggregate-parent-task-completion": "sha256:f7e64043c31dcdc9d9b45166238e5295b1f04fa3b33dd74ee10bc918268275f9",
       "align-agent-lifecycle-with-task-slices": "sha256:4f902de0d52961fa76c9ba013d54186ad600e819d6ee93d215f3a41417e9cbc9",
@@ -4233,9 +4234,9 @@
     },
     "261201-eagle-one-way-index-replacement": {
       "name": "eagle-one-way-index-replacement",
-      "sourcePath": "261201-eagle-one-way-index-replacement.md",
+      "sourcePath": "archive/261201-eagle-one-way-index-replacement.md",
       "title": "Eagle 固定索引使用单向替换和独立回读",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-01T07:40:30Z",
       "purpose": "让插件只负责替换绑定条目，让登记结果由库内实际内容证明。",
@@ -4385,6 +4386,28 @@
           "type": "修订",
           "target": "260922-unify-record-candidate-lifecycle-actions",
           "summary": "更新输入入口并保留候选生命周期边界"
+        }
+      ]
+    },
+    "261203-eagle-local-main-index-and-explicit-replica": {
+      "name": "eagle-local-main-index-and-explicit-replica",
+      "sourcePath": "261203-eagle-local-main-index-and-explicit-replica.md",
+      "title": "Eagle 资源以库外主索引为准并显式发布固定副本",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-03T08:48:51Z",
+      "purpose": "让本地编辑、Eagle 副本发布、展示与媒体回执各有独立证据。",
+      "background": "固定索引作为日常事实源迫使本地操作连接 Eagle，旧单向替换的独立回读不能区分新传输的确认与对账。",
+      "decision": "CLI 以库外 JSON 为唯一可写主索引；固定副本由稳定会话中 SDK 严格 true 确认发布，未知先同 ID 对账。",
+      "tags": [
+        "eagle",
+        "resource-records"
+      ],
+      "relations": [
+        {
+          "type": "替代",
+          "target": "261201-eagle-one-way-index-replacement",
+          "summary": "保留单次提交与未知对账，改用严格 true 确认发布"
         }
       ]
     },

@@ -389,7 +389,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "record-cli"
-version = "0.2.25"
+version = "0.2.26"
 dependencies = [
  "cap-fs-ext",
  "cap-primitives",
@@ -405,6 +405,7 @@ dependencies = [
  "time",
  "unicode-normalization",
  "unicode-segmentation",
+ "windows-sys 0.61.2",
  "yaml-rust2",
  "zstd",
 ]

@@ -3,6 +3,7 @@ use crate::request_yaml;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod body_file;
 mod operation;
 mod semantics;
 pub use operation::{Metadata, Operation, PackMember};
@@ -12,6 +13,12 @@ mod wire;
 #[serde(deny_unknown_fields)]
 pub struct Request {
     library_id: String,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_index_sha256: Option<String>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -152,7 +159,33 @@ struct PreviewItem {
 
 impl Request {
     pub fn parse(text: &str) -> Result<Self, String> {
+        Self::parse_wire(request_yaml::document(text)?, false)
+    }
+
+    pub(in crate::resource_records) fn parse_eagle(
+        text: &str,
+        file: &Path,
+        library: Option<&Path>,
+    ) -> Result<Self, String> {
         let mut value = request_yaml::document(text)?;
+        body_file::resolve(&mut value, file, library)?;
+        Self::parse_wire(value, true)
+    }
+
+    fn parse_wire(mut value: serde_json::Value, eagle: bool) -> Result<Self, String> {
+        if let Some(guard) = value.get("expected_index_sha256") {
+            if !eagle {
+                return Err("unknown field `expected_index_sha256`".into());
+            }
+            if !guard
+                .as_str()
+                .is_some_and(crate::resource_records::byte_copy::valid_sha256)
+            {
+                return Err(
+                    "expected_index_sha256 must be 64 lowercase hexadecimal characters".into(),
+                );
+            }
+        }
         wire::normalize(&mut value)?;
         let mut request: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
         request.validate()?;
@@ -173,18 +206,25 @@ impl Request {
         &self.library_id
     }
 
-    pub(super) fn operations(&self) -> &[Operation] {
+    pub(in crate::resource_records) fn expected_index_sha256(&self) -> Option<&str> {
+        self.expected_index_sha256.as_deref()
+    }
+
+    pub(in crate::resource_records) fn operations(&self) -> &[Operation] {
         &self.operations
     }
 
-    pub(super) fn execution_operations(
+    pub(in crate::resource_records) fn execution_operations(
         &self,
         hashes: &[Option<&str>],
     ) -> Result<Vec<Operation>, String> {
         use sha2::{Digest, Sha256};
         let mut operations = self.operations.clone();
         if self.request_id.is_some() {
-            let bytes = serde_json::to_vec(&(self, hashes)).map_err(|e| e.to_string())?;
+            let mut content = self.clone();
+            // Authorization of a particular base is not part of the import identity.
+            content.expected_index_sha256 = None;
+            let bytes = serde_json::to_vec(&(&content, hashes)).map_err(|e| e.to_string())?;
             let context = format!("{:x}", Sha256::digest(bytes));
             for op in &mut operations {
                 match op {
@@ -203,8 +243,17 @@ impl Request {
         Ok(operations)
     }
 
+    #[cfg(test)]
     pub fn preview(&self, request_file: &Path) -> Result<Preview, String> {
-        let sources = self.sources(request_file, None)?;
+        self.precheck(request_file, None)
+    }
+
+    pub(in crate::resource_records) fn precheck(
+        &self,
+        request_file: &Path,
+        library: Option<&Path>,
+    ) -> Result<Preview, String> {
+        let sources = self.sources(request_file, library)?;
         Ok(Preview {
             status: "static-passed",
             library_id: self.library_id.clone(),

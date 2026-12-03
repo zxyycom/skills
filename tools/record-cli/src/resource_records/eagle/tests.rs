@@ -10,6 +10,7 @@ use crate::resource_records::{
 mod companion;
 mod current;
 mod fixture;
+pub(super) mod loopback;
 mod member_edges;
 mod migrated_pack;
 mod migration;

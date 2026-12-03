@@ -5,6 +5,8 @@ mod objects;
 mod relations;
 mod versions;
 
+pub(super) use detail::read as local_detail;
+
 use super::{index::Loaded, *};
 use crate::resource_records::projection::{
     MemberTarget, Object, ProjectedMember, ProjectedRecord, ProjectedVersion, ReadAdapter,
@@ -44,9 +46,10 @@ impl ReadAdapter for Eagle {
         {
             return Err("Eagle INVALID_OBJECT: locator not bound by this snapshot".into());
         }
-        Ok(Box::new(
-            self.open_bound_object(&object.locator, &object.sha256)?,
-        ))
+        if !valid_hash(&object.sha256) {
+            return Err("Eagle INVALID_OBJECT: invalid expected SHA-256".into());
+        }
+        Ok(Box::new(self.open_original(&object.locator)?))
     }
 
     fn verify_fetch(&self, snapshot: &Snapshot, _id: &str) -> Result<(), String> {

@@ -188,6 +188,16 @@ impl Fixture {
 }
 struct Wire(Rc<RefCell<Probe>>);
 impl Transport for Wire {
+    fn original(&self, library: &Path, id: &str) -> Result<http::Original, String> {
+        let p = self.0.borrow();
+        let item = p
+            .items
+            .iter()
+            .find(|item| item["id"] == id && p.hidden_by_id.as_deref() != Some(id))
+            .ok_or("Eagle ITEM_NOT_FOUND: fixture original")?;
+        http::Original::fixture_item(library, item)
+    }
+
     fn can_replace_index(&self) -> bool {
         true
     }

@@ -1,25 +1,42 @@
 "use strict";
-let server;
-let closing = false;
-let starting = false;
-eagle.onPluginBeforeExit(() => {
-  closing = true;
-  server?.close();
-});
-eagle.onPluginCreate(async (plugin) => {
-  if (closing || starting || server) return;
-  starting = true;
+eagle.onPluginCreate((plugin) => {
+  const form = document.querySelector("#settings");
+  const { port, mode } = form.elements;
+  const save = document.querySelector("#save");
+  const start = document.querySelector("#start");
+  const stop = document.querySelector("#stop");
   const status = document.querySelector("#status");
+  const library = document.querySelector("#library");
+  const states = {
+    loading: "正在核对设置…",
+    stopped: "服务未启动。",
+    saving: "正在保存端口…",
+    authorizing: "等待本次读写授权…",
+    starting: "正在启动服务…",
+    running: "服务运行中，仅监听本机。",
+    stopping: "服务已撤销，正在清理会话快照…"
+  };
   try {
-    server = await require(
-      require("node:path").join(plugin.path, "service.cjs")
-    ).start(eagle);
-    if (closing) server.close();
-    else status.textContent = "替换服务运行中，仅监听本机。";
+    const { createController } = require(require("node:path").join(plugin.path, "controller.cjs"));
+    const controller = createController(eagle, {
+      onChange(state, message) {
+        const modeLabel = state.mode === "read-write" ? "读写" : "只读";
+        status.textContent = message || (state.phase === "running" ? `${modeLabel}${states.running}` : states[state.phase]);
+        library.textContent = state.libraryPath ?? "—";
+        port.value = String(state.port);
+        port.disabled = mode.disabled = save.disabled = start.disabled = state.phase !== "stopped";
+        stop.disabled = !["authorizing", "starting", "running"].includes(state.phase);
+      }
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!save.disabled) void controller.savePort(port.valueAsNumber);
+    });
+    start.addEventListener("click", () => {
+      if (!start.disabled) void controller.start(mode.value);
+    });
+    stop.addEventListener("click", () => { void controller.stop(); });
   } catch {
-    if (!closing)
-      status.textContent = "替换服务未启用：令牌无效或本机端口不可用。";
-  } finally {
-    starting = false;
+    status.textContent = "无法加载服务设置或 Eagle 生命周期接口；服务未启动。";
   }
 });

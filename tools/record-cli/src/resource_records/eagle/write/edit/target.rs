@@ -48,7 +48,10 @@ impl<'a> Target<'a> {
         })
     }
 
-    pub(super) fn edit(&self, source: Option<(&Path, &str)>) -> Result<Draft, String> {
+    pub(in crate::resource_records::eagle::write) fn edit(
+        &self,
+        source: Option<(&Path, &str)>,
+    ) -> Result<Draft, String> {
         let mut manifest = self.base.clone();
         let registration =
             successor::apply(&mut manifest, self.focus.as_deref(), self.operation, source)?;

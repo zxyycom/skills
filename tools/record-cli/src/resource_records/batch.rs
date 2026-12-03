@@ -224,6 +224,65 @@ pub(super) fn apply<A: WriteAdapter>(
 
 pub(super) use planned::preview;
 
+pub(super) fn local_sources(
+    request: &Request,
+    file: &Path,
+    library: &Path,
+    stage: Option<&Path>,
+) -> Result<LocalSources, String> {
+    let approved = request.sources(file, Some(library))?;
+    match stage {
+        Some(dir) => Ok(LocalSources::Staged(execution::stage_at(approved, dir)?)),
+        None => Ok(LocalSources::Preview(
+            approved
+                .into_iter()
+                .map(|source| source.map(|s| s.description().clone()))
+                .collect(),
+        )),
+    }
+}
+
+pub(super) enum LocalSources {
+    Staged(Vec<Option<execution::ReadySource>>),
+    Preview(Vec<Option<Source>>),
+}
+
+impl LocalSources {
+    pub(super) fn get(&self, i: usize) -> Option<&Source> {
+        match self {
+            Self::Staged(sources) => sources[i].as_ref().map(execution::ReadySource::source),
+            Self::Preview(sources) => sources[i].as_ref(),
+        }
+    }
+}
+
+impl Report {
+    pub(super) fn local(request: &Request) -> Self {
+        Self::new(request)
+    }
+
+    pub(super) fn record(
+        &mut self,
+        position: usize,
+        status: ItemStatus,
+        reason: Option<String>,
+        evidence: Option<Value>,
+    ) {
+        self.operations[position].observation = Observation {
+            status,
+            reason,
+            evidence,
+        };
+    }
+
+    pub(super) fn stop(&mut self, reason: String) {
+        self.reason = Some(reason);
+    }
+    pub(super) fn local_applied(&mut self) {
+        self.status = ReportStatus::Applied;
+    }
+}
+
 pub(super) fn apply_checked<A: WriteAdapter>(
     request: &Request,
     request_file: &Path,

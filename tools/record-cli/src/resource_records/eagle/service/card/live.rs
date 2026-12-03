@@ -5,32 +5,34 @@ use super::*;
 impl Eagle {
     pub(super) fn check_web_library(&self) -> Result<(), String> {
         let info = self.transport.call(Tool::WebLibrary, json!({}))?;
-        let path = Path::new(
-            info["path"]
-                .as_str()
-                .ok_or("Eagle PROTOCOL_ERROR: missing Web API library path")?,
-        );
-        if !path.is_absolute() || !same_path(&canonical(path, "active library")?, &self.library) {
+        let path = info["path"]
+            .as_str()
+            .map(Path::new)
+            .ok_or("Eagle PROTOCOL_ERROR: missing Web API library path")?;
+        if library_identity(path)? != library_identity(&self.library)? {
             return Err("Eagle WRONG_LIBRARY: Web API active path differs from target".into());
         }
         Ok(())
     }
 
-    fn verified_card_original_path(&self, id: &CardIdentity) -> Result<PathBuf, String> {
+    fn verified_card_original_basename(&self, id: &CardIdentity) -> Result<String, String> {
         id.check()?;
         if self.fixed_index_id.as_deref() == Some(&id.item_id) {
             return Err("Eagle DISPLAY_CONFLICT: fixed index is not a media card".into());
         }
-        // v2 does not promise an original path. Keep the existing verified-original
-        // reader; do not infer a library layout or trust a path in the display plan.
+        // Legacy receipt readback verifies media. The published-display path
+        // verifies only its directly bound metadata and does not use this method.
+        // Web API v2 can omit deletion; retain the V4 metadata guard, without
+        // trusting any original path in its result.
         self.check_path()?;
-        let original_item = self.by_id(&id.item_id)?.ok_or(CONFLICT)?;
-        if original_item.is_deleted == Some(true) {
+        if self
+            .by_id(&id.item_id)?
+            .is_none_or(|item| item.is_deleted == Some(true))
+        {
             return Err(CONFLICT.into());
         }
-        let (mut original, path) = self.original_with_path(&original_item, true)?;
-        verify(&mut original, &id.sha256)?;
-        Ok(path)
+        self.check_path()?;
+        self.verified_object(&id.item_id, &id.sha256)
     }
 
     pub(super) fn read_card(
@@ -38,7 +40,7 @@ impl Eagle {
         id: &CardIdentity,
         revision: Option<&str>,
     ) -> Result<LiveCard, String> {
-        let path = self.verified_card_original_path(id)?;
+        let basename = self.verified_card_original_basename(id)?;
         if let Some(revision) = revision {
             self.require_current(revision)?;
         }
@@ -46,8 +48,8 @@ impl Eagle {
         let data = self
             .transport
             .call(Tool::WebCard, json!({"id":id.item_id}))?;
-        let item = web_item(data, &id.item_id)?;
-        let live = LiveCard::from_item(item, id, &self.library_id, &path)?;
+        let item = web_item(data, &id.item_id, false)?;
+        let live = LiveCard::from_item(item, id, &self.library_id, Path::new(&basename))?;
         self.check_web_library()?;
         Ok(live)
     }
@@ -79,7 +81,7 @@ impl LiveCard {
 
 // The id filter returns a single item; list responses use data.data + pagination.
 // Do not pick the first candidate if the server ignored or widened the filter.
-pub(super) fn web_item(mut data: Value, id: &str) -> Result<Item, String> {
+pub(super) fn web_item(mut data: Value, id: &str, require_tags: bool) -> Result<Item, String> {
     if data.get("id").is_none()
         && data["total"] == 1
         && data["offset"] == 0
@@ -87,6 +89,9 @@ pub(super) fn web_item(mut data: Value, id: &str) -> Result<Item, String> {
         && rows.len() == 1
     {
         data = rows[0].take();
+    }
+    if require_tags && !data["tags"].is_array() {
+        return Err("Eagle PROTOCOL_ERROR: missing Web API card tags".into());
     }
     let item: Item = serde_json::from_value(data)
         .map_err(|_| "Eagle PROTOCOL_ERROR: expected one Web API card")?;

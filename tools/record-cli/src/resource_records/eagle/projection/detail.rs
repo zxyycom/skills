@@ -2,7 +2,11 @@ use super::{array, resources};
 use crate::resource_records::projection::{ExactRef, Snapshot, VersionFacts};
 use serde_json::{Value, json};
 
-pub(super) fn read(manifest: &Value, snapshot: &Snapshot, target: &str) -> Result<Value, String> {
+pub(in crate::resource_records::eagle) fn read(
+    manifest: &Value,
+    snapshot: &Snapshot,
+    target: &str,
+) -> Result<Value, String> {
     let exact = target
         .contains('@')
         .then(|| ExactRef::parse(target))

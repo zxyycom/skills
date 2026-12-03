@@ -2,6 +2,20 @@
 use super::*;
 
 impl Transport for Fake {
+    fn original(&self, library: &Path, id: &str) -> Result<http::Original, String> {
+        let mut p = self.0.borrow_mut();
+        if !same_path(library, &p.path) {
+            return Err("Eagle WRONG_LIBRARY: fixture active path differs from target".into());
+        }
+        p.gets.push(json!({"ids":[id]}));
+        let item = p
+            .items
+            .iter()
+            .find(|item| item["id"] == id)
+            .ok_or("Eagle ITEM_NOT_FOUND: fixture original")?;
+        http::Original::fixture_item(library, item)
+    }
+
     fn can_replace_index(&self) -> bool {
         self.0.borrow().replacement.is_some()
     }
