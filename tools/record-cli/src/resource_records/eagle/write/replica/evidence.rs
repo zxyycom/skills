@@ -95,6 +95,15 @@ pub(super) struct Observed {
 impl Observed {
     pub fn read(local: &LocalIndex, eagle: &Eagle, item: &str) -> Result<Self, String> {
         let bytes = eagle.read_original_bytes(item, index::MAX_INDEX)?;
+        Self::decode(local, eagle, item, bytes)
+    }
+
+    pub(super) fn decode(
+        local: &LocalIndex,
+        eagle: &Eagle,
+        item: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Self, String> {
         let (fixed, parent) = eagle.decode_fixed_with_parent(item, bytes)?;
         let mut plain = serde_json::to_vec(&fixed.manifest).map_err(|e| e.to_string())?;
         plain.push(b'\n');

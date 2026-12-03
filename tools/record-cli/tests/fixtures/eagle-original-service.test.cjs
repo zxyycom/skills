@@ -71,7 +71,7 @@ test("manual read listener serves exact binary originals and cannot invoke write
   await assert.rejects(request({ ...stopped, session: { token: "A".repeat(43) } }, input(f)), { code: "ECONNREFUSED" });
   const snapshot = await begin(f);
   const { session } = snapshot;
-  assert.deepEqual(Object.keys(session).sort(), ["id", "libraryPath", "mode", "token"]);
+  assert.equal(session.libraryPath, f.library);
   assert.match(session.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(session.token.length, 43);
   assert.equal(Buffer.from(session.token, "base64url").length, 32);
@@ -81,8 +81,9 @@ test("manual read listener serves exact binary originals and cannot invoke write
   assert.equal(response.headers["content-type"], "application/octet-stream");
   assert.equal(response.headers["content-length"], "4");
   assert.equal(response.headers.connection, "close");
-  assert.equal(response.headers["content-disposition"],
-    "attachment; filename*=UTF-8''%E5%8E%9F%E4%BB%B6%20%F0%9F%93%84%20%28x%29%27!.bin");
+  const name = /^attachment; filename\*=UTF-8''([%a-z\d!#$&+.^_`|~-]+)$/i.exec(response.headers["content-disposition"]);
+  assert.ok(name, "expected an encoded UTF-8 attachment basename");
+  assert.equal(decodeURIComponent(name[1]), path.basename(filePath));
   const empty = await request(snapshot, input(f, "EMPTY"));
   assert.equal(empty.code, 200);
   assert.equal(empty.headers["content-length"], "0");
@@ -158,6 +159,7 @@ test("slow media transfer does not block an independent read and is truncated on
   const f = await sandbox(t);
   const movie = await f.put("SLOW", "video.bin", "");
   const file = await fs.open(movie, "r+");
+  // Keep the response above loopback buffering while the first client is paused.
   try { await file.truncate(32 * 1024 * 1024); } finally { await file.close(); }
   const bytes = Buffer.from("independent read");
   await f.put("A", "a.bin", bytes);
@@ -192,10 +194,13 @@ test("asynchronous SDK lookup cannot survive A to B to A; restart rotates creden
   f.eagle.item.beforeLookup = () => { lookup.resolve(); return release.promise; };
   const pending = request(first, input(f));
   const refused = assert.rejects(pending, { code: "ECONNRESET" });
-  await lookup.promise;
-  f.switchLibrary(f.other);
-  f.switchLibrary(f.library);
-  release.resolve();
+  try {
+    await Promise.race([lookup.promise, pending.then(() => assert.fail("SDK lookup did not block the response"))]);
+    f.switchLibrary(f.other);
+    f.switchLibrary(f.library);
+  } finally {
+    release.resolve();
+  }
   await refused;
   await f.controller.stop();
   assert.equal(f.controller.state().phase, "stopped");
@@ -217,12 +222,6 @@ test("port edits require a stopped service; failed save and bind leave it stoppe
   const another = await freePort();
   assert.throws(() => f.controller.savePort(another), /must be stopped/);
   await f.controller.stop();
-  f.settings.fail = true;
-  await f.controller.savePort(another);
-  assert.equal(f.controller.state().phase, "stopped");
-  assert.deepEqual(await f.settings.read(), { port: snapshot.port, session: null });
-  assert.match(f.messages.at(-1).message, /保存失败/);
-  f.settings.fail = false;
   const occupied = net.createServer();
   await new Promise((resolve, reject) => {
     occupied.once("error", reject);
@@ -230,7 +229,19 @@ test("port edits require a stopped service; failed save and bind leave it stoppe
   });
   t.after(() => { occupied.close(); });
   const { port } = occupied.address();
-  await f.controller.savePort(port);
+  const write = f.settings.write.bind(f.settings);
+  const writeFault = t.mock.method(f.settings, "write", async (next) => {
+    await write(next);
+    throw new Error("Synthetic error after committing the settings");
+  });
+  try {
+    await f.controller.savePort(port);
+  } finally {
+    writeFault.mock.restore();
+  }
+  assert.equal(f.controller.state().phase, "stopped");
+  assert.equal(f.controller.state().port, port, "save error must recover the actual saved port");
+  assert.match(f.messages.at(-1).message, /保存失败/);
   assert.deepEqual(await f.settings.read(), { port, session: null });
   await f.controller.start("read");
   assert.equal(f.controller.state().phase, "stopped");
@@ -243,7 +254,7 @@ test("port edits require a stopped service; failed save and bind leave it stoppe
   await assert.rejects(request(snapshot, input(f)), { code: "ECONNREFUSED" });
 });
 
-test("Windows session file publishes atomically, clears stale credentials, and rejects unsafe settings", {
+test("Windows session file publishes current credentials, clears stale sessions, and rejects malformed settings", {
   timeout: CASE_TIMEOUT, skip: process.platform !== "win32"
 }, async (t) => {
   const f = await sandbox(t, { realSettings: true });

@@ -1,4 +1,4 @@
-# 隔离演练第 1 步：原件和摘要见 references/examples.md；1@v1 只是在空夹具中的预期。
+# 隔离演练第 1 步：合成原件见 references/eagle-examples.md；1@v1 只是在空夹具中的预期。
 library_id: demo-eagle
 path_root: originals
 operations:

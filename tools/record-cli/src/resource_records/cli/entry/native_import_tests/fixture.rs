@@ -156,20 +156,6 @@ impl Fixture {
         file
     }
 
-    pub fn only_import_receipt(&self) -> Value {
-        let matches = fs::read_dir(self.root.path())
-            .unwrap()
-            .map(|entry| entry.unwrap())
-            .filter(|entry| {
-                let name = entry.file_name();
-                let name = name.to_str().unwrap();
-                name.starts_with("main.json.rr-import-") && name.ends_with(".json")
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(matches.len(), 1);
-        serde_json::from_slice(&fs::read(matches[0].path()).unwrap()).unwrap()
-    }
-
     pub fn start_batch(&self, request: &Path) -> Process {
         let root = self.root.path();
         let library = root.join("A.library");
@@ -245,17 +231,18 @@ impl Process {
 
     pub fn result(mut self, code: i32) -> Value {
         use std::io::Read;
-        let mut stdout = self.0.stdout.take().unwrap();
-        let mut stderr = self.0.stderr.take().unwrap();
-        let output = thread::spawn(move || {
-            let mut out = Vec::new();
-            let mut err = Vec::new();
-            stdout.read_to_end(&mut out).unwrap();
-            stderr.read_to_end(&mut err).unwrap();
-            (out, err)
-        });
+        fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+            thread::spawn(move || {
+                let mut bytes = Vec::new();
+                pipe.read_to_end(&mut bytes).unwrap();
+                bytes
+            })
+        }
+        let stdout = drain(self.0.stdout.take().unwrap());
+        let stderr = drain(self.0.stderr.take().unwrap());
         let status = self.wait();
-        let (out, err) = output.join().unwrap();
+        let out = stdout.join().unwrap();
+        let err = stderr.join().unwrap();
         let text = String::from_utf8(out).unwrap();
         assert_eq!(
             status.code(),
@@ -265,6 +252,7 @@ impl Process {
         );
         assert!(err.is_empty(), "CLI must keep its JSON result on stdout");
         let mut lines = text.lines().filter(|line| !line.is_empty());
+        // This line belongs to the libtest launcher, not the CLI protocol.
         assert_eq!(lines.next(), Some("running 1 test"), "{text}");
         let envelope: Value = serde_json::from_str(lines.next().expect("CLI JSON")).unwrap();
         assert_eq!(lines.next(), None, "{text}");

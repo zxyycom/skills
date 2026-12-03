@@ -59,6 +59,7 @@ pub(super) struct Target {
     pub(super) writes: Vec<String>,
     pub(super) display: Option<(PathBuf, Value)>,
     pub(super) display_calls: Vec<Tool>,
+    pub(super) replacement_unavailable: bool,
     pub(super) guard: Option<String>,
 }
 
@@ -112,11 +113,8 @@ impl Transport for Sdk {
         assert_eq!(offer.library.file_name().unwrap(), "not-opened.library");
         let mut target = self.shared.borrow_mut();
         target.guard = offer.expected_sha256.map(str::to_owned);
-        if offer
-            .expected_sha256
-            .is_some_and(|old| old != sha(&target.bytes))
-        {
-            return ReplaceOutcome::NotInvoked("fixed file digest differs".into());
+        if target.replacement_unavailable {
+            return ReplaceOutcome::NotInvoked("fixture: replacement not invoked".into());
         }
         target.writes.push(offer.item_id.into());
         target.bytes = fs::read(offer.source).unwrap();

@@ -281,12 +281,14 @@ impl BatchInput<'_> {
             return commit(lock, base, first);
         }
         claims.acquire(self.index, &first)?;
+        let Candidate { steps, manifest } = first;
         drop(lock);
-        let effects = claims.perform(&first, media);
+        drop((base, manifest));
+        let effects = claims.perform(&steps, media);
         let lock = reacquire(self.index, effects)?;
         let (base, final_plan) = self.plan(&lock, claims)?;
-        first
-            .check_media_facts(&final_plan)
+        final_plan
+            .check_media_facts(&steps)
             .map_err(Failure::batch)?;
         commit(lock, base, final_plan)
     }

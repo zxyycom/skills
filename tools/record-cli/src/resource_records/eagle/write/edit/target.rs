@@ -6,14 +6,14 @@ use crate::resource_records::eagle::index::decimal_id as number;
 /// The pre-edit manifest and the operation's resolved version, when applicable.
 pub(in crate::resource_records::eagle::write) struct Target<'a> {
     operation: &'a Operation,
-    pub(in crate::resource_records::eagle::write) base: Value,
+    pub(in crate::resource_records::eagle::write) base: &'a Value,
     pub(in crate::resource_records::eagle::write) focus: Option<String>,
 }
 
 impl<'a> Target<'a> {
     pub(in crate::resource_records::eagle::write) fn restore(
         eagle: &Eagle,
-        loaded: &Loaded,
+        loaded: &'a Loaded,
         operation: &'a Operation,
         plan: &Plan,
     ) -> Result<Draft, String> {
@@ -36,11 +36,10 @@ impl<'a> Target<'a> {
     }
 
     pub(in crate::resource_records::eagle::write) fn from_manifest(
-        raw: &Value,
+        base: &'a Value,
         operation: &'a Operation,
     ) -> Result<Self, String> {
-        let base = raw.clone();
-        let focus = operation_ref(&base, operation)?;
+        let focus = operation_ref(base, operation)?;
         Ok(Self {
             base,
             focus,
@@ -71,7 +70,7 @@ impl<'a> Target<'a> {
         let mut edit = self.edit(source)?;
         self.prepare_registration(eagle, loaded, &mut edit, pending)?;
         self.verify_candidate(eagle, loaded, &edit.manifest)?;
-        let cards = display::plan(eagle, &self.base, &edit.manifest, self.focus.as_deref())?;
+        let cards = display::plan(eagle, self.base, &edit.manifest, self.focus.as_deref())?;
         Ok((edit, cards))
     }
 

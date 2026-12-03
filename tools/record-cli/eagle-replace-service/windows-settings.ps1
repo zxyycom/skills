@@ -1,3 +1,4 @@
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory = $true)][ValidateSet('read', 'write')][string] $Action,
     [Parameter(Mandatory = $true)][string] $LocalAppData
@@ -53,6 +54,8 @@ Assert-PlainPath $LocalAppData
 $parent = Join-Path $LocalAppData 'resource-records'
 $folder = Join-Path $parent 'eagle-replace-http'
 $settings = Join-Path $folder 'settings.json'
+if ($Action -eq 'write' -and -not $PSCmdlet.ShouldProcess($settings, 'Publish private settings snapshot')) { return }
+
 $parentAttrs = Get-PlainAttributes $parent
 if ($null -eq $parentAttrs) {
     if ($Action -eq 'read') { return }
@@ -89,13 +92,23 @@ try {
     $outputFile = [IO.FileStream]::new($temporary, 'CreateNew', 'Write', 'None', 4096, 'None', (New-PrivateAcl $false))
     $ownedTemp = $true
     try {
-        [Console]::OpenStandardInput().CopyTo($outputFile)
+        $stream = [Console]::OpenStandardInput()
+        $buffer = [byte[]]::new(4096)
+        while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            if ($outputFile.Length + $count -gt 65536) { throw 'Settings size is invalid.' }
+            $outputFile.Write($buffer, 0, $count)
+        }
+        if ($outputFile.Length -eq 0) { throw 'Settings size is invalid.' }
         $outputFile.Flush($true)
     } finally { $outputFile.Dispose() }
     Assert-PlainPath $temporary
     Assert-PrivateAcl ([IO.FileInfo]::new($temporary))
     if ($null -eq $existing) { [IO.File]::Move($temporary, $settings) }
     else { [IO.File]::Replace($temporary, $settings, [NullString]::Value) }
-} finally {
-    if ($ownedTemp -and [IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+} catch {
+    if ($ownedTemp) {
+        try { [IO.File]::Delete($temporary) }
+        catch { [Console]::Error.WriteLine('Unable to remove unpublished private settings snapshot.') }
+    }
+    throw
 }

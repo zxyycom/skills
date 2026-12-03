@@ -33,7 +33,11 @@ pub(in crate::resource_records::eagle) fn post(
     if reader.read_line(&mut line).unwrap() == 0 {
         return None;
     }
-    assert_eq!(line, format!("POST {path} HTTP/1.0\r\n"));
+    let mut request = line.trim_end_matches("\r\n").split(' ');
+    assert_eq!(request.next(), Some("POST"));
+    assert_eq!(request.next(), Some(path));
+    assert!(matches!(request.next(), Some("HTTP/1.0" | "HTTP/1.1")));
+    assert_eq!(request.next(), None);
     let mut headers = Vec::new();
     loop {
         line.clear();
@@ -43,13 +47,21 @@ pub(in crate::resource_records::eagle) fn post(
         }
         headers.push(line.trim_end().to_owned());
     }
-    let size = headers
-        .iter()
-        .find_map(|h| h.strip_prefix("Content-Length: "))
-        .unwrap()
-        .parse()
-        .unwrap();
+    let size = header(&headers, "Content-Length").unwrap().parse().unwrap();
     let mut bytes = vec![0; size];
     reader.read_exact(&mut bytes).unwrap();
     Some((headers, serde_json::from_slice(&bytes).unwrap()))
+}
+
+pub(in crate::resource_records::eagle) fn header<'a>(
+    headers: &'a [String],
+    name: &str,
+) -> Option<&'a str> {
+    let mut matches = headers.iter().filter_map(|line| {
+        let (key, value) = line.split_once(':').expect("valid header field");
+        key.eq_ignore_ascii_case(name).then_some(value.trim())
+    });
+    let value = matches.next();
+    assert!(matches.next().is_none(), "duplicate {name} header");
+    value
 }

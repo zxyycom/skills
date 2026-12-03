@@ -3,7 +3,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { timingSafeEqual } = require("node:crypto");
 const { pipeline } = require("node:stream/promises");
-const { localPath } = require("./paths.cjs");
+const { localPath, windowsName } = require("./paths.cjs");
 const { openOriginal, exactChunks, safeSize } = require("./files.cjs");
 const { prepareReplacement } = require("./replace.cjs");
 
@@ -80,9 +80,7 @@ function replacementFields(data) {
 }
 
 function disposition(name) {
-  const stem = name.split(".", 1)[0].trimEnd();
-  requireThat(name.trim() && name.length <= 255 && !/[<>:"/\\|?*\p{Cc}]|[. ]$/u.test(name) &&
-    !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$/i.test(stem), 404);
+  requireThat(name.trim() && name.length <= 255 && windowsName(name), 404);
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return `attachment; filename*=UTF-8''${encoded}`;
 }
@@ -124,25 +122,25 @@ async function sendOriginal(res, opened, signal, check) {
 async function sendReplacement(res, item, target, check) {
   const prepared = await prepareReplacement(item, target, check);
   requireThat(prepared, 409);
-  let enteredSdk = false;
+  let applied = false;
   try {
-    let result;
-    try {
-      check();
-      enteredSdk = true;
-      result = await prepared.invoke();
-    } finally {
-      try { await prepared.file.close(); } catch {
-        // The SDK result stands independently of handle cleanup.
-      }
-    }
     check();
-    if (result === true) reply(res, 200, { status: "applied" });
+    try {
+      applied = (await prepared.invoke()) === true;
+    } catch {
+      // The SDK was entered. Failure does not prove the original was unchanged.
+    }
+  } finally {
+    // Handle cleanup changes neither whether the SDK ran nor its result.
+    await prepared.file.close().catch(() => {});
+  }
+  try {
+    check();
+    if (applied) reply(res, 200, { status: "applied" });
     else reply(res, 502, { status: "unknown" });
-  } catch (error) {
-    if (!enteredSdk) throw error;
-    if (res.destroyed || res.headersSent) res.destroy();
-    else reply(res, 502, { status: "unknown" });
+  } catch {
+    // After entry, never send a pre-SDK refusal or a receipt for a revoked session.
+    res.destroy();
   }
 }
 
@@ -153,7 +151,7 @@ async function serve(eagle, port, session, lifecycle) {
   const sockets = new Set();
   function checkSession(res, signal) {
     requireThat(active() && !abort.signal.aborted && !signal.aborted && !res.destroyed, 409);
-    if (localPath(eagle.library.path) !== session.libraryPath) {
+    if (localPath(eagle.library?.path) !== session.libraryPath) {
       invalidate();
       throw new Rejected(409);
     }

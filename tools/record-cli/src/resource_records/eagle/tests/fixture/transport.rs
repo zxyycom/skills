@@ -50,16 +50,6 @@ impl Transport for Fake {
                 fs::copy(source, path).unwrap();
                 http::Replacement::Unconfirmed
             }
-            ReplaceFixture::SaveWithTrailingNewline => {
-                let mut bytes = fs::read(source).unwrap();
-                bytes.push(b'\n');
-                fs::write(path, bytes).unwrap();
-                http::Replacement::Unconfirmed
-            }
-            ReplaceFixture::SaveWithDifferentObject => {
-                save_with_different_object(&mut p, source, &path);
-                http::Replacement::Unconfirmed
-            }
             ReplaceFixture::RejectMissingSource => {
                 let missing = source.with_file_name("missing-fixture.json");
                 assert_eq!(
@@ -188,35 +178,4 @@ fn update_card(p: &mut Plugin, params: Value) -> Result<Value, http::CallError> 
     } else {
         Ok(reply)
     }
-}
-
-fn save_with_different_object(p: &mut Plugin, source: &Path, target: &Path) {
-    let envelope: Value = serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
-    let mut payload = envelope["payload"].clone();
-    let file = &mut payload["manifest"]["resources"][0]["versions"][0]["file"];
-    let original_id = file["objectId"].as_str().unwrap();
-    let mut substitute = p
-        .items
-        .iter()
-        .find(|item| item["id"] == original_id)
-        .unwrap()
-        .clone();
-    let original = substitute["filePath"].as_str().unwrap();
-    let copied = target.with_file_name("SUBSTITUTE.media");
-    fs::copy(original, &copied).unwrap();
-    substitute["id"] = json!("SUBSTITUTE");
-    substitute["filePath"] = json!(copied);
-    substitute["thumbnailPath"] = json!(copied);
-    p.items.push(substitute);
-    file["objectId"] = json!("SUBSTITUTE");
-    file["itemId"] = json!("SUBSTITUTE");
-    let raw = payload.to_string();
-    let hash = sha(raw.as_bytes());
-    fs::write(
-        target,
-        format!(
-            r#"{{"format":"resource-records-fixed-index-v1","sha256":"{hash}","payload":{raw}}}"#
-        ),
-    )
-    .unwrap();
 }

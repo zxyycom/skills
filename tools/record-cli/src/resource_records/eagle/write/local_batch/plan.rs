@@ -37,7 +37,7 @@ impl StepInput<'_> {
         hash: &str,
     ) -> Result<(Value, String), String> {
         let summary = edit::planning::summary(
-            &target.base,
+            target.base,
             manifest,
             self.op,
             target.focus.as_deref(),
@@ -234,12 +234,12 @@ impl Candidate {
         let target = edit::Target::from_manifest(&self.manifest, op)?;
         let mut draft = target.edit(source.map(|s| (s.path.as_path(), s.sha256.as_str())))?;
         let old_pending =
-            edit::intent::check(&target.base, op, semantic_hash, target.focus.as_deref())
+            edit::intent::check(target.base, op, semantic_hash, target.focus.as_deref())
                 .map_err(|e| e.to_string())?
                 .is_some();
-        input.bind_registration(&target.base, &mut draft, semantic_hash)?;
+        input.bind_registration(target.base, &mut draft, semantic_hash)?;
         let (summary, plan_digest) = input.summarize(&target, &draft.manifest, semantic_hash)?;
-        let indexed = IndexedRegistration::from_draft(&target.base, &draft)?;
+        let indexed = IndexedRegistration::from_draft(target.base, &draft)?;
         let import = draft.registration.filter(|reg| reg.fresh);
         let media_facts = self
             .step_media(
@@ -254,8 +254,7 @@ impl Candidate {
         let receipt = json!({"requestHash":semantic_hash,"planDigest":plan_digest,"summary":summary,"cardIds":[]});
         input.record_receipt(&mut draft.manifest, receipt, target.focus.as_deref());
         edit::intent::clear(&mut draft.manifest, op);
-        self.manifest = draft.manifest;
-        Ok(Step {
+        let step = Step {
             summary,
             plan_digest,
             replayed: false,
@@ -265,7 +264,9 @@ impl Candidate {
             old_pending,
             media_facts,
             replayed_import: None,
-        })
+        };
+        self.manifest = draft.manifest;
+        Ok(step)
     }
 
     fn step_media<'a>(
@@ -304,8 +305,8 @@ impl Candidate {
         })
     }
 
-    pub(super) fn check_media_facts(&self, after: &Self) -> Result<(), String> {
-        if self.steps.iter().zip(&after.steps).any(|(before, after)| {
+    pub(super) fn check_media_facts(&self, before: &[Step]) -> Result<(), String> {
+        if before.iter().zip(&self.steps).any(|(before, after)| {
             before.media_facts != after.media_facts || before.indexed != after.indexed
         }) {
             return Err("Eagle STALE_INDEX: media bindings changed outside the edit lock".into());

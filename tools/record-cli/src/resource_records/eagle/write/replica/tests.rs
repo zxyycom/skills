@@ -26,9 +26,24 @@ fn sdk_true_is_not_followed_by_original_reads_and_failed_display_can_be_retried(
     assert_eq!(output["index"]["status"], "published");
     assert_eq!(output["display"]["items"][0]["status"], "failed");
     assert!(!report.succeeded());
-    let report = f.sync(&eagle, ITEM, None);
+    target.borrow_mut().display = Some((
+        f.library.clone(),
+        json!({"id":"MEDIA-A","name":"manual","tags":[],"annotation":"old"}),
+    ));
+    target.borrow_mut().replacement_unavailable = true;
+    let unrelated_guard = sha(b"not the current target");
+    let report = f.sync(&eagle, ITEM, Some(&unrelated_guard));
     assert!(matches!(report.index, IndexStage::Unchanged { .. }));
-    assert!(matches!(report.display, DisplayStage::Incomplete { .. }));
+    assert!(report.succeeded(), "{report:?}");
+    assert_eq!(
+        target.borrow().display.as_ref().unwrap().1["annotation"],
+        "text"
+    );
+    assert_eq!(
+        target.borrow().guard,
+        None,
+        "display retry attempted replacement"
+    );
     assert!(target.borrow().reads.is_empty());
     assert_eq!(target.borrow().writes, [ITEM]);
     assert_eq!(f.local.require().unwrap().projection.revision, revision);
@@ -46,16 +61,12 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
         IndexStage::Unknown { .. }
     ));
     let candidate_bytes = target.borrow().bytes.clone();
-    let third = index::encode_fixed(Some(ITEM), None, None, &manifest(2, "third", "", false));
-    target.borrow_mut().bytes = third;
+    let undecodable_bytes = b"not JSON: synthetic third readback";
+    target.borrow_mut().bytes = undecodable_bytes.to_vec();
     f.seed(&manifest(3, "next local", "", false));
     let alias =
         LocalIndex::bind(&f.library, "demo", &f.root.path().join("unrelated.json")).unwrap();
     let alias_journal = Journal::in_root(&alias, ITEM, f.root.path()).unwrap();
-    assert_eq!(
-        fs::read(alias_journal.candidate(&sha(&candidate_bytes))).unwrap(),
-        candidate_bytes
-    );
     let report = Sync {
         local: &alias,
         eagle: &eagle,
@@ -63,7 +74,10 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
     }
     .run(alias_journal)
     .unwrap();
-    assert!(matches!(report.index, IndexStage::Unknown { .. }));
+    assert!(
+        matches!(report.index, IndexStage::Unknown { candidate_sha256, detail }
+        if candidate_sha256 == sha(&candidate_bytes) && detail.contains(&sha(undecodable_bytes)))
+    );
     assert!(matches!(report.display, DisplayStage::NotAttempted));
     assert!(f.journal("FIXED-B").pending().unwrap().is_none());
     let different_library =
@@ -98,11 +112,10 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
 fn digest_guard_is_the_supplied_fixed_file_value_and_a_rejection_is_not_unknown() {
     let f = Fixture::new();
     let revision = f.seed(&manifest(2, "local", "", false));
-    let old = index::encode_fixed(Some(ITEM), None, None, &manifest(1, "old", "", false));
-    let expected = sha(&old);
+    let expected = sha(b"previously verified fixed bytes");
     let sdk = Sdk::owned(
         RefCell::new(Target {
-            bytes: b"external edit".to_vec(),
+            replacement_unavailable: true,
             ..Default::default()
         }),
         false,
@@ -208,7 +221,6 @@ fn slow_sync_releases_edit_lock_and_waiting_sync_snapshots_the_latest_main() {
         "newest"
     );
     assert_eq!(second["payload"]["parent"], sha(&first_bytes));
-    assert_eq!(f.journal(ITEM).confirmed().unwrap().high_water, 5);
     assert_eq!(
         f.local.require().unwrap().manifest["resources"][0]["title"],
         "newest"

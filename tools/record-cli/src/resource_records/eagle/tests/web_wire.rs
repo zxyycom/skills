@@ -23,22 +23,13 @@ fn card_display_uses_builtin_web_routes_and_distinguishes_native_response_envelo
         ),
         (addr, "GET", "/api/v2/item/get?id=CARD-1", "")
     );
-    let update = wire_request(
-        Tool::WebUpdate,
-        json!({"id":"CARD-1","name":"新标题","annotation":"两版","folders":["keep"]}),
-    )
-    .unwrap();
+    let update = wire_request(Tool::WebUpdate, json!({"id":"CARD-1","name":"新标题"})).unwrap();
     assert_eq!(
         (update.address, update.method, update.path.as_str()),
         (addr, "POST", "/api/v2/item/update")
     );
     assert_eq!(
         serde_json::from_str::<Value>(&update.body).unwrap(),
-        json!({"id":"CARD-1","name":"新标题","annotation":"两版"})
-    );
-    let rename = wire_request(Tool::WebUpdate, json!({"id":"CARD-1","name":"新标题"})).unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&rename.body).unwrap(),
         json!({"id":"CARD-1","name":"新标题"})
     );
     let item = json!({"id":"CARD-1","name":"新标题"});
@@ -48,17 +39,14 @@ fn card_display_uses_builtin_web_routes_and_distinguishes_native_response_envelo
     );
     assert!(response_data(Tool::WebCard, 200, json!({"success":true,"data":item})).is_err());
     assert!(response_data(Tool::WebUpdate, 200, json!({"status":"success"})).is_ok());
-    let body = r#"{"status":"error","message":"not found"}"#;
-    let reply = format!(
-        "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    let (status, envelope) = read_response(reply.as_bytes(), true).unwrap();
     assert!(matches!(
-        response_data(Tool::WebUpdate, status, envelope),
+        response_data(
+            Tool::WebUpdate,
+            404,
+            json!({"status":"error","message":"not found"})
+        ),
         Err(CallError::Rejected(_))
     ));
-    assert!(read_response(&reply.as_bytes()[..reply.len() - 1], true).is_err());
     assert!(matches!(
         response_data(
             Tool::WebUpdate,

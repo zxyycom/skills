@@ -2,7 +2,7 @@
 const fs = require("node:fs/promises");
 const { constants } = require("node:fs");
 const path = require("node:path");
-const { inside, localPath, plainPath, samePath } = require("./paths.cjs");
+const { localPath, plainPath, possiblySamePath } = require("./paths.cjs");
 
 function identifiableFile(stat) {
   return stat.isFile() && stat.nlink === 1n && stat.ino !== 0n;
@@ -13,10 +13,7 @@ function sameFile(left, right) {
 }
 
 async function openPlain(filePath, check, library) {
-  const [realFile, realLibrary] = await plainPath(...(library ? [filePath, library] : [filePath]));
-  if (realLibrary && !realFile.startsWith(realLibrary.endsWith(path.sep) ? realLibrary : `${realLibrary}${path.sep}`)) {
-    throw new Error("Original escapes the resolved library");
-  }
+  await plainPath(...(library ? [filePath, library] : [filePath]));
   const before = await fs.lstat(filePath, { bigint: true });
   if (!identifiableFile(before)) throw new Error("Expected a regular file with a single link");
   check();
@@ -24,19 +21,19 @@ async function openPlain(filePath, check, library) {
   try {
     const identity = await file.stat({ bigint: true });
     if (!sameFile(before, identity)) throw new Error("File identity changed while opening");
-    const opened = { file, filePath, realFile, identity };
+    const opened = { file, filePath, identity };
     await recheckFile(opened, check);
     return opened;
   } catch (error) {
-    await file.close();
+    await file.close().catch(() => {});
     throw error;
   }
 }
 
-async function recheckFile({ filePath, realFile, identity }, check) {
-  const [resolved] = await plainPath(filePath);
+async function recheckFile({ filePath, identity }, check) {
+  await plainPath(filePath);
   const current = await fs.lstat(filePath, { bigint: true });
-  if (resolved !== realFile || !sameFile(identity, current) || identity.size !== current.size ||
+  if (!sameFile(identity, current) || identity.size !== current.size ||
     identity.mtimeNs !== current.mtimeNs || identity.ctimeNs !== current.ctimeNs) {
     throw new Error("File changed during validation");
   }
@@ -47,13 +44,15 @@ function isAuxiliaryPath(item, original) {
   const thumbnail = localPath(item.thumbnailPath);
   const metadata = localPath(item.metadataFilePath);
   // Eagle uses the original itself for previews of items without a separate thumbnail.
-  return (thumbnail && samePath(original, thumbnail) && item.noThumbnail !== true) ||
-    (metadata && samePath(original, metadata));
+  return (thumbnail && possiblySamePath(original, thumbnail) && item.noThumbnail !== true) ||
+    (metadata && possiblySamePath(original, metadata));
 }
 
 function openOriginal(item, library, check) {
   const original = localPath(item.filePath);
-  if (!original || !inside(original, library)) throw new Error("Original is outside the library");
+  // Allow only the captured spelling; openPlain verifies reparse points and real spelling.
+  const boundary = library.endsWith(path.sep) ? library : `${library}${path.sep}`;
+  if (!original || original === library || !original.startsWith(boundary)) throw new Error("Original is outside the library");
   if (isAuxiliaryPath(item, original)) throw new Error("Expected an original");
   return openPlain(original, check, library);
 }

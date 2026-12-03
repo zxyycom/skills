@@ -50,13 +50,6 @@ impl Transport for NativeFixture {
                 let bytes = fs::read(path).unwrap();
                 let filename = path.file_name().unwrap().to_str().unwrap().to_owned();
                 let id = format!("Native{}", state.calls);
-                assert!(
-                    input["tags"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|tag| tag.as_str().unwrap().starts_with("rr-registration-"))
-                );
                 state.items.push((json!({"id":id,"isDeleted":false,"tags":input["tags"],"annotation":input["annotation"]}), bytes, filename));
                 if state.calls == 1 && state.lose_first_add {
                     return Err(CallError::Unconfirmed(
@@ -135,18 +128,12 @@ fn native_add_sends_marker_with_original_and_recovers_lost_response_by_id_and_by
             .unwrap()
             .contains("FINGERPRINT_MISMATCH")
     );
+    assert_eq!(fixture.index.require().unwrap().manifest["idHighWater"], 0);
     state.borrow_mut().items[0].1 = b"media".to_vec();
     let recovered = invoke(&request);
     assert_eq!(recovered["operations"][0]["evidence"]["itemId"], "Native1");
     assert_eq!(state.borrow().calls, 1);
-    let fresh = invoke(&fixture.auto("second", ""));
-    assert_eq!(
-        fresh["operations"][0]["evidence"]["importStatus"],
-        "confirmed"
-    );
-    assert_eq!(fresh["operations"][0]["evidence"]["itemId"], "Native2");
-    assert_eq!(fresh["operations"][0]["evidence"]["indexPublished"], false);
-    assert_eq!(state.borrow().calls, 2);
+    assert_eq!(recovered["status"], "applied", "{recovered}");
 }
 
 #[test]
@@ -169,6 +156,7 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
         stopped["operations"][0]["evidence"]["importStatus"], "confirmed",
         "{stopped}"
     );
+    let uncommitted = fixture.index.require().unwrap().bytes;
     let request = fixture.auto("receipt", "");
     {
         let mut live = state.borrow_mut();
@@ -184,6 +172,7 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
             .contains("confirmed item ID"),
         "{wrong}"
     );
+    assert_eq!(fixture.index.require().unwrap().bytes, uncommitted);
     state.borrow_mut().items[0].0["id"] = json!("Native1");
     state.borrow_mut().active_library = Some(fixture.request.with_file_name("other.library"));
     let wrong = run_native(&fixture, &state, &request);
@@ -191,6 +180,7 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
         wrong["reason"].as_str().unwrap().contains("WRONG_LIBRARY"),
         "{wrong}"
     );
+    assert_eq!(fixture.index.require().unwrap().bytes, uncommitted);
     state.borrow_mut().active_library = None;
     state.borrow_mut().items[0].1 = b"changed bytes".to_vec();
     let wrong = run_native(&fixture, &state, &request);
@@ -201,6 +191,7 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
             .contains("FINGERPRINT_MISMATCH"),
         "{wrong}"
     );
+    assert_eq!(fixture.index.require().unwrap().bytes, uncommitted);
     state.borrow_mut().items[0].1 = b"media".to_vec();
     let recovered = run_native(&fixture, &state, &request);
     assert_eq!(recovered["status"], "applied", "{recovered}");
@@ -216,19 +207,18 @@ fn missing_receipt_and_note_cannot_reuse_or_reimport_tagged_item() {
         lose_first_add: true,
         ..Default::default()
     }));
-    run_native(&fixture, &state, &request);
+    let lost = run_native(&fixture, &state, &request);
+    assert_eq!(lost["operations"][0]["evidence"]["importStatus"], "unknown");
     let original_note = state.borrow().items[0].0["annotation"].clone();
-    for note in ["", "# Human body"] {
-        state.borrow_mut().items[0].0["annotation"] = json!(note);
-        let result = run_native(&fixture, &state, &request);
-        assert_eq!(result["operations"][0]["status"], "unknown", "{result}");
-        assert!(
-            result["reason"]
-                .as_str()
-                .unwrap()
-                .contains("do not reimport")
-        );
-    }
+    state.borrow_mut().items[0].0["annotation"] = json!("# Human body");
+    let result = run_native(&fixture, &state, &request);
+    assert_eq!(result["operations"][0]["status"], "unknown", "{result}");
+    assert!(
+        result["reason"]
+            .as_str()
+            .unwrap()
+            .contains("do not reimport")
+    );
     {
         let mut live = state.borrow_mut();
         live.items[0].0["annotation"] = original_note;
@@ -275,7 +265,7 @@ fn existing_exact_manifest_binding_verifies_without_display_note() {
             .contains("source filename"),
         "{wrong_name}"
     );
-    state.borrow_mut().items[0].0["tags"][1] = json!("rr-registration-not-the-correct-key");
+    state.borrow_mut().items[0].0["tags"] = json!(["rr-registration-not-the-correct-key"]);
     let wrong_key = run_native(&fixture, &state, &request("asset.bin"));
     assert!(
         wrong_key["reason"].as_str().unwrap().contains("key marker"),

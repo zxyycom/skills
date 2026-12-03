@@ -19,12 +19,8 @@ async function freePort() {
 function memorySettings(port) {
   let value = { port, session: null };
   return {
-    fail: false,
     async read() { return structuredClone(value); },
-    async write(next) {
-      if (this.fail) throw new Error("Synthetic settings failure");
-      value = structuredClone(next);
-    }
+    async write(next) { value = structuredClone(next); }
   };
 }
 
@@ -73,7 +69,15 @@ async function createFixture(root, { realSettings = process.platform === "win32"
   });
   const controller = newPanel();
   await controller.ready;
-  if (realSettings) await controller.savePort(port);
+  if (realSettings) {
+    if (controller.state().phase !== "stopped") {
+      throw new Error(`Fixture cannot read private Windows settings: ${messages.at(-1)?.message}`);
+    }
+    await controller.savePort(port);
+    if (controller.state().port !== port) {
+      throw new Error(`Fixture cannot save its loopback port: ${messages.at(-1)?.message}`);
+    }
+  }
   return {
     library, other, localAppData, settingsPath, settings, controller, eagle, items, calls, messages, newPanel,
     switchLibrary(target) { eagle.library.path = target; events.switch(target); },

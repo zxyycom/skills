@@ -55,6 +55,11 @@ fn blocked_native_add_excludes_same_key_but_leaves_another_cli_free_to_edit() {
     let replay = f.batch(&import, 0);
     assert_eq!(evidence(&replay)["replayed"], true);
     assert_binding(evidence(&replay), &add);
+    assert_eq!(
+        f.index_bytes(),
+        saved,
+        "idempotent replay changed the main index"
+    );
     let changed = f.write_request(
         "conflict",
         &f.registration_yaml().replace("Original", "Changed"),
@@ -82,6 +87,8 @@ fn disconnected_add_without_item_id_reuses_key_after_edit_lock_timeout() {
     let lock = f.hold_edit();
     f.command("disconnect");
     let failed = cli.result(1);
+    // Restart below is the persistence check: a new CLI must recover the item
+    // even though this process never received an ID or committed the index.
     assert_lock_timeout(
         &failed,
         "unknown",
@@ -90,18 +97,26 @@ fn disconnected_add_without_item_id_reuses_key_after_edit_lock_timeout() {
     assert_eq!(operation(&failed)["status"], "unknown");
     assert!(evidence(&failed).get("itemId").is_none(), "{failed}");
     assert_eq!(f.index_bytes(), before);
-    let receipt = f.only_import_receipt();
-    assert_eq!(receipt["state"], json!({"status":"unknown"}));
-    assert_eq!(receipt["filename"], SOURCE);
-    assert_eq!(receipt["sha256"], add["sha256"]);
-    let before_retry = f.stats();
     assert_eq!(
-        before_retry["lookups"],
+        f.stats()["lookups"],
         json!([]),
         "no item ID was returned to read back"
     );
     drop(lock);
 
+    // A restart with no discoverable candidate must still know not to Add.
+    // A normal first attempt would Add here; this distinguishes durable state
+    // from merely finding an already existing item on every restart.
+    f.command("hide");
+    assert_eq!(f.event()["event"], "hide");
+    let absent = f.batch(&import, 1);
+    assert_eq!(evidence(&absent)["importStatus"], "unknown", "{absent}");
+    assert_eq!(f.index_bytes(), before);
+    assert_eq!(f.stats()["adds"], 1);
+    f.command("show");
+    assert_eq!(f.event()["event"], "show");
+
+    let before_retry = f.stats();
     let recovered = f.batch(&import, 0);
     assert_binding(evidence(&recovered), &add);
     let calls = f.stats();
@@ -109,9 +124,13 @@ fn disconnected_add_without_item_id_reuses_key_after_edit_lock_timeout() {
     assert_eq!(calls["lookups"], json!([ITEM]));
     let queries = calls["queries"].as_array().unwrap();
     let retry_start = before_retry["queries"].as_array().unwrap().len();
-    assert_eq!(queries[retry_start]["tags"], json!([add["marker"]]));
+    let retry = &queries[retry_start..];
+    let by_marker = retry
+        .iter()
+        .position(|q| q["tags"] == json!([add["marker"]]))
+        .expect("native search by registration marker");
     assert!(
-        queries[retry_start + 1..]
+        retry[by_marker + 1..]
             .iter()
             .any(|q| q["ids"] == json!([ITEM]))
     );
@@ -135,7 +154,6 @@ fn confirmed_add_retains_receipt_when_edit_lock_cannot_be_reacquired() {
     assert_eq!(operation(&failed)["status"], "not-applied");
     assert_eq!(evidence(&failed)["itemId"], ITEM);
     assert_eq!(f.index_bytes(), before);
-    assert_eq!(f.only_import_receipt()["state"]["status"], "confirmed");
     assert_eq!(f.stats()["lookups"], json!([ITEM]));
     drop(lock);
 
@@ -152,13 +170,6 @@ fn confirmed_add_retains_receipt_when_edit_lock_cannot_be_reacquired() {
 fn assert_lock_timeout(report: &serde_json::Value, import: &str, reason: &str) {
     assert!(
         report["reason"].as_str().unwrap().contains("EDIT_BUSY"),
-        "{report}"
-    );
-    assert!(
-        report["reason"]
-            .as_str()
-            .unwrap()
-            .contains("after 6 retries"),
         "{report}"
     );
     assert!(

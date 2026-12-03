@@ -50,24 +50,17 @@ fn auto_handoff_uses_observed_and_published_refs() {
 }
 
 #[test]
-fn auto_handoff_preserves_note_when_evidence_disagrees() {
-    let (fixture, eagle, _temp) = Fixture::new();
-    let (snapshot, note, tags) = competed_import();
+fn auto_handoff_rejects_mismatched_identity_evidence() {
+    let (snapshot, note, _) = competed_import();
     let check = |scenario: &str, snapshot: &Value, raw: &str| {
-        fixture.add("A", raw, tags.clone());
-        let results = eagle.sync_published_display(snapshot, "FIXED").unwrap();
-        let result = outcome_for(&results, "A");
-        assert_eq!(result["status"], "failed", "{scenario}");
+        let live = serde_json::from_value(json!({"id":"A","annotation":raw})).unwrap();
+        let file = &snapshot["resources"][0]["versions"][0]["file"];
+        let binding = identity::from_binding("A", file).unwrap();
+        let error = identity::check_handoff(snapshot, &live, &[&binding]).unwrap_err();
         assert!(
-            result["detail"]
-                .as_str()
-                .unwrap()
-                .contains("DISPLAY_IDENTITY_UNPRESERVED"),
-            "{scenario}: {result}"
+            error.contains("DISPLAY_IDENTITY_UNPRESERVED"),
+            "{scenario}: {error}"
         );
-        let state = fixture.0.borrow();
-        assert!(state.attempts.is_empty(), "{scenario}");
-        assert_eq!(state.items["A"]["annotation"], raw, "{scenario}");
     };
     let raw = note.to_string();
     for (field, wrong) in [

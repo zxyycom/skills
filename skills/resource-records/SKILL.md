@@ -4,15 +4,15 @@ description: >-
   从 Markdown 记录或 Eagle 库查找资源、追溯版本和素材关系、取回验真文件，
   或用 YAML 请求登记及编辑资源。
 metadata:
-  version: "27"
+  version: "28"
 ---
 
 # Resource Records
 
-先确认目标工作区或库和本次授权。使用同版包的 `bin/resource-records`（Windows 为 `bin/resource-records.exe`）；先核对 `--version` 和 `--help`。第一次使用，从[隔离示例](references/examples.md)跑通；连接现有数据时，按[目标绑定](references/cli-operations.md#绑定目标和授权)选择 Markdown 或 Eagle。
+先确认目标工作区或库和本次授权。以下是同版包的原生 `bin/resource-records`（Windows 为 `bin/resource-records.exe`）用法；先核对 `--version` 和 `--help`。若经项目 wrapper 调用，先看该入口允许哪些命令和如何绑定。查询已有记录时直接按[目标绑定](references/cli-operations.md#绑定目标和授权)选择 Markdown 或 Eagle；只想学习请求写法时用[隔离示例](references/examples.md)，不需要先建库、导入或发布。
 
 - **Markdown**：用工作区索引找候选、回读源卡核对详情。源卡可描述可变目录或文档入口；`batch` 只改已有资源卡的标签。
-- **Eagle**：绑定[库外主索引](references/cli-operations.md#eagle-当前索引)，可离线查询和编辑元数据；导入、取原件和发布按[所需权限](references/eagle-write.md#eagle-写入启用门槛)操作。若程序帮助没有 `--index-path` 及顶层 `sync`、`restore`，改读该程序同版说明。
+- **Eagle**：绑定[库外主索引](references/cli-operations.md#eagle-当前索引)，可离线查询和编辑元数据；需要 Eagle 的导入、取原件和发布走 [Windows 配套服务与授权](references/eagle-write.md#eagle-写入启用门槛)。若程序帮助没有 `--index-path` 及顶层 `sync`、`restore`，改读该程序同版说明。
 
 | 要回答的问题 | 入口 | 核对结果 |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 //! Per-key OS locks span media work; durable receipts survive any local commit failure.
-use super::{Candidate, Failure, LocalIndex, LocalSnapshot, Media, Registration};
+use super::{Candidate, Failure, LocalIndex, LocalSnapshot, Media, Registration, plan::Step};
 use crate::resource_records::eagle::write::{
     digest_value,
     local_index::{atomic_write, lock_handle, read_file},
@@ -7,7 +7,7 @@ use crate::resource_records::eagle::write::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs::{self, File, TryLockError},
     path::{Path, PathBuf},
 };
@@ -33,7 +33,7 @@ struct Receipt {
     state: ImportState,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
 pub(super) enum ImportState {
     Prepared,
@@ -101,8 +101,8 @@ impl Claims {
         )
     }
 
-    pub(super) fn perform(&mut self, plan: &Candidate, media: &impl Media) -> Result<(), Failure> {
-        for (i, step) in plan.steps.iter().enumerate() {
+    pub(super) fn perform(&mut self, steps: &[Step], media: &impl Media) -> Result<(), Failure> {
+        for (i, step) in steps.iter().enumerate() {
             let at = |reason| Failure {
                 position: i,
                 reason,
@@ -130,35 +130,16 @@ impl Claim {
         let (lock, path) = claim_paths(index, &reg.key)?;
         let held = lock_handle(&lock)?;
         try_claim(&held)?;
-        let mut receipt = match read_receipt(&path, index)? {
-            Some(receipt) => {
-                receipt.check(reg)?;
-                receipt
-            }
-            None => Receipt {
-                library_id: index.library_id().to_owned(),
-                registration_key: reg.key.clone(),
-                reference: reg.reference.clone(),
-                filename: reg.filename.clone(),
-                sha256: reg.sha256.clone(),
-                request_hash: reg.request_hash.clone(),
-                state: ImportState::Prepared,
-            },
-        };
-        if matches!(receipt.state, ImportState::Prepared) {
-            // No Add was attempted under this receipt. Use the current plan
-            // reference, except that a matching legacy intent may be in doubt.
-            receipt.reference.clone_from(&reg.reference);
-            if old_pending {
-                receipt.state = ImportState::Unknown;
-            }
-        }
+        let prior = read_receipt(&path, index)?;
+        let (receipt, changed) = Receipt::for_import(prior, index.library_id(), reg, old_pending)?;
         let claim = Self {
             _held: held,
             path,
             receipt,
         };
-        claim.persist()?;
+        if changed {
+            claim.persist()?;
+        }
         Ok(claim)
     }
 
@@ -192,7 +173,12 @@ impl Claim {
                     .into(),
             ),
             None => {
-                self.set(ImportState::Unknown)?;
+                self.receipt.state = ImportState::Unknown;
+                if let Err(error) = self.persist() {
+                    // The write-ahead guard failed; Add has not been attempted.
+                    self.receipt.state = ImportState::Prepared;
+                    return Err(error);
+                }
                 media.import(reg)
             }
         }
@@ -202,11 +188,9 @@ impl Claim {
         if !crate::resource_records::eagle::valid_item_id(&item_id) {
             return Err("Eagle IMPORT_UNCONFIRMED: invalid Eagle item ID".into());
         }
-        self.set(ImportState::Confirmed { item_id })
-    }
-
-    fn set(&mut self, state: ImportState) -> Result<(), String> {
-        self.receipt.state = state;
+        // A verified import is observable even if writing its receipt fails.
+        // The prior on-disk Unknown still requires reconciliation on retry.
+        self.receipt.state = ImportState::Confirmed { item_id };
         self.persist()
     }
 
@@ -217,6 +201,45 @@ impl Claim {
 }
 
 impl Receipt {
+    fn for_import(
+        prior: Option<Self>,
+        library_id: &str,
+        reg: &Registration,
+        old_pending: bool,
+    ) -> Result<(Self, bool), String> {
+        let (mut receipt, mut changed) = match prior {
+            Some(receipt) => {
+                receipt.check(reg)?;
+                (receipt, false)
+            }
+            None => (
+                Self {
+                    library_id: library_id.to_owned(),
+                    registration_key: reg.key.clone(),
+                    reference: reg.reference.clone(),
+                    filename: reg.filename.clone(),
+                    sha256: reg.sha256.clone(),
+                    request_hash: reg.request_hash.clone(),
+                    state: ImportState::Prepared,
+                },
+                true,
+            ),
+        };
+        // Only a prepared receipt can adopt a newly allocated reference.
+        // A matching legacy intent may already have attempted the Add.
+        if matches!(receipt.state, ImportState::Prepared) {
+            if receipt.reference != reg.reference {
+                receipt.reference.clone_from(&reg.reference);
+                changed = true;
+            }
+            if old_pending {
+                receipt.state = ImportState::Unknown;
+                changed = true;
+            }
+        }
+        Ok((receipt, changed))
+    }
+
     fn check(&self, reg: &Registration) -> Result<(), String> {
         if self.registration_key != reg.key
             || self.filename != reg.filename
@@ -232,22 +255,36 @@ impl Receipt {
         Ok(())
     }
 
-    fn is_unsettled(&self, current: Option<&LocalSnapshot>) -> bool {
+    fn is_unsettled(&self, committed: &HashSet<ImportIdentity<'_>>) -> bool {
         match &self.state {
             ImportState::Prepared => false,
             ImportState::Unknown => true,
-            ImportState::Confirmed { item_id } => current.is_none_or(|snapshot| {
-                !crate::resource_records::eagle::projection::array(&snapshot.manifest, "resources")
-                    .iter()
-                    .flat_map(crate::resource_records::eagle::projection::files)
-                    .any(|file| {
-                        file["registrationKey"] == self.registration_key
-                            && file["objectId"] == *item_id
-                            && file["sha256"] == self.sha256
-                            && file["filename"] == self.filename
-                    })
+            ImportState::Confirmed { item_id } => !committed.contains(&ImportIdentity {
+                key: &self.registration_key,
+                item_id,
+                sha256: &self.sha256,
+                filename: &self.filename,
             }),
         }
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct ImportIdentity<'a> {
+    key: &'a str,
+    item_id: &'a str,
+    sha256: &'a str,
+    filename: &'a str,
+}
+
+impl<'a> ImportIdentity<'a> {
+    fn from_file(file: &'a Value) -> Option<Self> {
+        Some(Self {
+            key: file["registrationKey"].as_str()?,
+            item_id: file["objectId"].as_str()?,
+            sha256: file["sha256"].as_str()?,
+            filename: file["filename"].as_str()?,
+        })
     }
 }
 
@@ -304,6 +341,13 @@ pub(in crate::resource_records::eagle::write) fn has_unsettled_imports(
     }) {
         return Ok(true);
     }
+    use crate::resource_records::eagle::projection::{array, files};
+    let committed = current
+        .into_iter()
+        .flat_map(|snapshot| array(&snapshot.manifest, "resources"))
+        .flat_map(files)
+        .filter_map(ImportIdentity::from_file)
+        .collect();
     let prefix = index.sidecar("import-");
     let prefix = prefix
         .file_name()
@@ -312,7 +356,7 @@ pub(in crate::resource_records::eagle::write) fn has_unsettled_imports(
     for entry in fs::read_dir(index.stage_root()).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         if is_receipt_name(&entry.file_name(), &prefix)
-            && entry_unsettled(index, current, &entry.path())?
+            && entry_unsettled(index, &committed, &entry.path())?
         {
             return Ok(true);
         }
@@ -333,13 +377,13 @@ fn is_receipt_name(name: &std::ffi::OsStr, prefix: &str) -> bool {
 
 fn entry_unsettled(
     index: &LocalIndex,
-    current: Option<&LocalSnapshot>,
+    committed: &HashSet<ImportIdentity<'_>>,
     path: &Path,
 ) -> Result<bool, String> {
     let held = lock_handle(&path.with_extension("lock"))?;
     match held.try_lock() {
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(e)) => Err(format!("Eagle import key lock: {e}")),
-        Ok(()) => Ok(read_receipt(path, index)?.is_some_and(|row| row.is_unsettled(current))),
+        Ok(()) => Ok(read_receipt(path, index)?.is_some_and(|row| row.is_unsettled(committed))),
     }
 }

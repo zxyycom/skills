@@ -35,14 +35,16 @@ Investigation 的[来源配置与帮助](../../skills/investigation-report/refer
 
 决策与调查的参数位于 [`src/cli/arguments/`](src/cli/arguments/)，输出映射位于 [`src/cli/output/`](src/cli/output/)；同步索引及生命周期实现位于 `src/mutations/`。
 
-资源命令从 [`src/resource_records/cli.rs`](src/resource_records/cli.rs) 分派。CLI 负责主索引、媒体登记回执、固定副本发布／恢复与原生展示；[Windows 原件服务](eagle-replace-service/README.md)负责按活动库授权读取原件与替换条目文件。客户端的结果判断见[发布与恢复契约](../../skills/resource-records/references/eagle-write.md#显式发布与恢复)。
+资源命令从 [`src/resource_records/cli.rs`](src/resource_records/cli.rs) 分派。CLI 负责主索引、媒体登记回执、固定副本发布／恢复与原生展示；需要原件读取或固定项替换时使用按活动库授权的 [Windows 原件服务](eagle-replace-service/README.md)。使用旧信箱包时只读其[配套协议](eagle-fixed-index-service/README.md)。客户端的结果判断见[发布与恢复契约](../../skills/resource-records/references/eagle-write.md#显式发布与恢复)。
 
 ## 交付与验证边界
 
-正式支持 Linux x64 Ubuntu 22.04 / glibc 2.35 和 Windows x64 MSVC；平台与发布证明以实际 revision、构建、资产和测试结果为准。源码包与原生二进制分别发布并绑定身份；[源码分发](../../docs/tooling-distribution.md)与[发布操作](../../docs/tooling-delivery.md)承接交付。离线 fixture 不证明正式发布、线上更新或真实用户安装。
+原生二进制的发布平台为 Linux x64 Ubuntu 22.04 / glibc 2.35 和 Windows x64 MSVC；这不意味着 Linux 能操作需要 Windows 原件服务的 Eagle 路径。平台与发布证明以实际 revision、构建、资产和测试结果为准。源码包与原生二进制分别发布并绑定身份；[源码分发](../../docs/tooling-distribution.md)与[发布操作](../../docs/tooling-delivery.md)承接交付。离线 fixture 不证明正式发布、线上更新或真实用户安装。
 
 ### 隔离试跑与来源
 
 构建与只读校验分别使用上文的 Cargo 构建、`bun run check:resource-records-cli`；后者检查生成内容一致性，不生成候选包。`bun run sync:resource-records-cli` 是写入生成物的同步入口，其原生运行时描述符取自 Git 暂存区，执行前须确认授权和冻结输入。源码、描述符与二进制须对应同一来源，见[源码分发](../../docs/tooling-distribution.md#源码入口与使用者)。
 
-隔离试跑使用已验真、版本匹配的包与程序，按 [Eagle 隔离示例](../../skills/resource-records/references/eagle-examples.md#eagle-隔离版本登记)绑定专用库和库外缓存；分别记录离线检查、索引和 Eagle 条目回读及客户端实看。这些入口不自动生成隔离候选包；正式交付走[发布操作](../../docs/tooling-delivery.md)。
+隔离试跑使用已验真、同一源码快照的包与程序。工作树 `Cargo.toml` 的版本是待构建源码版本；若与包内 `native-runtime.json` 不同，不要将新 EXE 与旧描述符拼包，也不将源码版本当成安装或发布版本。
+
+按 [Eagle 隔离示例](../../skills/resource-records/references/eagle-examples.md)选择无绑定静态预检或已授权的隔离库应用。注明使用 SDK 替身还是真实 Eagle；本地索引回读、固定项发布回执、条目 API 回读和客户端实看分别记录，只报告实际取得的证据。这些入口不自动生成隔离候选包；正式交付走[发布操作](../../docs/tooling-delivery.md)。

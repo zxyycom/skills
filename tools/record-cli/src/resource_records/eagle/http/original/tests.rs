@@ -1,4 +1,5 @@
 use super::*;
+use crate::resource_records::eagle::tests::loopback;
 use std::{
     cell::Cell,
     io::Write,
@@ -28,38 +29,28 @@ struct Server {
 }
 
 impl Server {
-    fn start(headers: String, body: &'static [u8]) -> Self {
+    fn start(response_head: String, body: &'static [u8]) -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, arrived) = channel();
         let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(4)))
-                .unwrap();
-            let mut reader = BufReader::new(&mut stream);
-            let request = String::from_utf8(
-                crate::resource_records::eagle::http::framing::read_header(&mut reader).unwrap(),
-            )
-            .unwrap();
-            assert!(request.starts_with("POST /v1/original HTTP/1.0\r\n"));
-            assert!(request.contains(&format!("\r\nHost: 127.0.0.1:{port}\r\n")));
-            assert!(request.contains(&format!("\r\nAuthorization: Bearer {TOKEN}\r\n")));
-            assert!(!request.contains("Origin:"));
-            let length: usize = request
-                .lines()
-                .find_map(|line| line.strip_prefix("Content-Length: "))
-                .unwrap()
-                .parse()
-                .unwrap();
-            let mut bytes = vec![0; length];
-            reader.read_exact(&mut bytes).unwrap();
+            let mut stream = loopback::accept(&listener);
+            let (headers, body_value) =
+                loopback::post(&mut stream, "/v1/original").expect("original request");
+            let host = format!("127.0.0.1:{port}");
+            let bearer = format!("Bearer {TOKEN}");
+            assert_eq!(loopback::header(&headers, "Host"), Some(host.as_str()));
             assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+                loopback::header(&headers, "Authorization"),
+                Some(bearer.as_str())
+            );
+            assert_eq!(loopback::header(&headers, "Origin"), None);
+            assert_eq!(
+                body_value,
                 json!({"libraryPath":target(),"itemId":"ITEM-1"})
             );
             tx.send(()).unwrap();
-            stream.write_all(headers.as_bytes()).unwrap();
+            stream.write_all(response_head.as_bytes()).unwrap();
             let _ = stream.write_all(body);
         });
         Self {
@@ -99,6 +90,7 @@ fn posts_only_bound_identity_and_streams_utf8_basename_and_exact_bytes() {
     let server = Server::start(response(3, FILE), b"abc");
     let mut original = server.open(Default::default()).unwrap();
     assert_eq!(original.basename, "原件 💡.png");
+    assert_eq!(original.length, 3);
     let mut bytes = Vec::new();
     original.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"abc");
@@ -135,11 +127,14 @@ fn malformed_headers_wrong_library_and_unknown_settings_are_refused() {
             "Content-Length: 0\r\ncontent-length: 0",
         ),
         response(0, FILE).replace("Content-Length: 0", "Transfer-Encoding: chunked"),
+        response(0, FILE).replace("application/octet-stream", "application/json"),
+        response(0, FILE).replace("Connection: close", "Content-Encoding: gzip"),
         response(0, FILE).replace("200 OK", "302 Found"),
     ] {
-        let server = Server::start(head, b"");
-        assert!(server.open(Default::default()).is_err());
-        server.finish();
+        assert!(
+            headers::original_headers(head.strip_suffix("\r\n").unwrap().as_bytes()).is_err(),
+            "{head:?}"
+        );
     }
     let settings = fixture_settings(1, 1).unwrap();
     assert!(

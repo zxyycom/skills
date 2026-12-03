@@ -176,7 +176,7 @@ impl<'a> Planner<'a> {
     fn propose(&self, applying: bool) -> Result<Plan, PrepareError> {
         let target = super::Target::from_manifest(&self.loaded.manifest, self.op)?;
         let focus = target.focus.as_deref();
-        let pending = super::intent::check(&target.base, self.op, &self.hash, focus)?;
+        let pending = super::intent::check(target.base, self.op, &self.hash, focus)?;
         let source = self.source.map(|s| (s.path.as_path(), s.sha256.as_str()));
         let (draft, cards) = target.plan(self.eagle, &self.loaded, source, pending.is_some())?;
         check_candidate(
@@ -185,8 +185,8 @@ impl<'a> Planner<'a> {
             applying && self.eagle.fixed_trial,
             pending.is_some(),
         )?;
-        let summary = summary(&target.base, &draft.manifest, self.op, focus, &cards)?;
-        let prior = super::intent::digest_prior(&target.base, &self.loaded.revision, pending)?;
+        let summary = summary(target.base, &draft.manifest, self.op, focus, &cards)?;
+        let prior = super::intent::digest_prior(target.base, &self.loaded.revision, pending)?;
         self.authorize(draft, cards, summary, prior)
             .map_err(Into::into)
     }

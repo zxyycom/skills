@@ -35,8 +35,6 @@ pub(super) enum UpdateResult {
 #[derive(Clone, Copy)]
 pub(super) enum ReplaceFixture {
     SaveWithoutReceipt,
-    SaveWithTrailingNewline,
-    SaveWithDifferentObject,
     RejectMissingSource,
     RejectAfterDamage,
     Unconfirmed,

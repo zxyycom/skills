@@ -121,12 +121,14 @@ async function verify(root) {
     };
 
     await f.controller.start("read");
+    assert.equal((await f.settings.read()).session?.mode, "read", f.messages.at(-1)?.message);
     const readOnly = await cli(f, main, ["sync"], 1);
     assert.equal(readOnly.index.status, "notInvoked");
     assert.match(readOnly.index.detail, /read-only/);
     assert.deepEqual(f.calls.lookups, []);
     await f.controller.stop();
     await f.controller.start("read-write");
+    assert.equal((await f.settings.read()).session?.mode, "read-write", f.messages.at(-1)?.message);
 
     const mismatch = await cli(f, main, ["sync", "--expected-target-sha256", "0".repeat(64)], 1);
     assert.equal(mismatch.index.status, "notInvoked");
@@ -194,8 +196,8 @@ async function verify(root) {
     assert.deepEqual(f.calls.lookups, Array(5).fill(fixedId));
     assert.equal(f.calls.writes, 2);
   } finally {
-    await f.controller.stop();
-    await web.stop();
+    try { await f.controller.stop(); }
+    finally { await web.stop(); }
   }
 }
 

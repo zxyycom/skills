@@ -9,10 +9,10 @@ pub(super) const REQUEST_HASH: &str =
 
 #[derive(Clone, Copy)]
 pub(super) enum Behavior {
-    RejectOver(usize),
+    Reject,
     NotSent,
     SaveThenDisconnect,
-    TruncateAt(usize),
+    DropLastCharacter,
 }
 
 #[derive(Default)]
@@ -83,10 +83,8 @@ impl Native {
         let behavior = self.behaviors.get(id).copied();
         match behavior {
             Some(Behavior::NotSent) => return Err(CallError::NotSent("not connected".into())),
-            Some(Behavior::RejectOver(limit))
-                if params["annotation"].as_str().unwrap().chars().count() > limit =>
-            {
-                return Err(CallError::Rejected("annotation too large".into()));
+            Some(Behavior::Reject) => {
+                return Err(CallError::Rejected("fixture: update rejected".into()));
             }
             _ => {}
         }
@@ -98,15 +96,10 @@ impl Native {
             Some(Behavior::SaveThenDisconnect) => {
                 Err(CallError::Unconfirmed("disconnected".into()))
             }
-            Some(Behavior::TruncateAt(limit)) => {
-                item["annotation"] = json!(
-                    params["annotation"]
-                        .as_str()
-                        .unwrap()
-                        .chars()
-                        .take(limit)
-                        .collect::<String>()
-                );
+            Some(Behavior::DropLastCharacter) => {
+                let mut stored = params["annotation"].as_str().unwrap().to_owned();
+                stored.pop().expect("fixture annotation has a tail");
+                item["annotation"] = json!(stored);
                 Ok(params) // Echoed response, distinct from independent readback.
             }
             _ => Ok(params),

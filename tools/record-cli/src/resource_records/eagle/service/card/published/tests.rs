@@ -86,8 +86,7 @@ fn single_display_is_exact_and_never_adopts_unbound_or_alias_items() {
 
 #[test]
 fn shared_display_orders_exact_versions_and_omits_ambiguous_fields() {
-    let (fixture, eagle, _temp) = Fixture::new();
-    fixture.add("A", "hand edited", json!(["manual"]));
+    // A limit on each version must not cap their combined annotation.
     let long = "😀".repeat(1000);
     let repeated = "正文\n----- 不能转义 -----\n";
     let mut old = version("v2", "早期", json!(["old"]), repeated, binding("A", "1@v2"));
@@ -114,42 +113,25 @@ fn shared_display_orders_exact_versions_and_omits_ambiguous_fields() {
         "2",
         vec![version("v1", "后继", json!(["now"]), &long, different)],
     );
+    let patch = |snapshot: Value| {
+        let cards = cards(&snapshot).unwrap();
+        json!(cards["A"].patch(vec![]))
+    };
     let unique = manifest(vec![second.clone(), first.clone()], json!({"2":"2@v1"}));
     assert_eq!(
-        outcome_for(
-            &eagle.sync_published_display(&unique, "FIXED").unwrap(),
-            "A"
-        )["status"],
-        "succeeded"
+        patch(unique),
+        json!({"name":"后继","tags":["now"],"annotation":format!(
+            "----- 后继（2@v1，当前） -----\n{long}\n\n----- 另一版（1@v10） -----\n{repeated}\n\n----- 早期（1@v2） -----\n{repeated}"
+        )})
     );
-    {
-        let state = fixture.0.borrow();
-        assert_eq!(
-            state.attempts[0],
-            json!({"id":"A","name":"后继","tags":["now"],"annotation":format!(
-                "----- 后继（2@v1，当前） -----\n{long}\n\n----- 另一版（1@v10） -----\n{repeated}\n\n----- 早期（1@v2） -----\n{repeated}"
-            )})
-        );
-    }
     for heads in [json!({"1":"1@v2","2":"2@v1"}), json!({})] {
-        fixture.add("A", "hand edited", json!(["not selected"]));
         let ambiguous = manifest(vec![first.clone(), second.clone()], heads);
         assert_eq!(
-            outcome_for(
-                &eagle.sync_published_display(&ambiguous, "FIXED").unwrap(),
-                "A"
-            ),
-            json!({"itemId":"A","status":"succeeded","nameTags":"skippedAmbiguous"})
-        );
-        let state = fixture.0.borrow();
-        assert_eq!(
-            state.attempts.last().unwrap(),
-            &json!({"id":"A","annotation":format!(
+            patch(ambiguous),
+            json!({"annotation":format!(
                 "----- 另一版（1@v10） -----\n{repeated}\n\n----- 早期（1@v2） -----\n{repeated}\n\n----- 后继（2@v1） -----\n{long}"
             )})
         );
-        assert_eq!(state.items["A"]["name"], "hand edited");
-        assert_eq!(state.items["A"]["tags"], json!(["not selected"]));
     }
 }
 
@@ -240,9 +222,7 @@ use failure_fixture::*;
 #[test]
 fn display_conflicts_and_partial_native_failures_are_reported_per_item() {
     let (fixture, eagle, _temp) = Fixture::new();
-    let long = "💡".repeat(1000);
-    let snapshot = partial_failures_snapshot(&fixture, &long);
-    let before = snapshot.clone();
+    let snapshot = partial_failures_snapshot(&fixture);
     let results = eagle.sync_published_display(&snapshot, "FIXED").unwrap();
     for id in ["AMBIGUOUS", "DELETED", "FIXED", "NOT-SENT", "REJECTED"] {
         assert_eq!(outcome_for(&results, id)["status"], "failed", "{id}");
@@ -251,8 +231,7 @@ fn display_conflicts_and_partial_native_failures_are_reported_per_item() {
         assert_eq!(outcome_for(&results, id)["status"], "unknown", "{id}");
     }
     assert_eq!(outcome_for(&results, "ZZ-OK")["status"], "succeeded");
-    assert_eq!(snapshot, before);
-    assert_partial_writes(&fixture, &long);
+    assert_partial_writes(&fixture);
     fixture.0.borrow_mut().behaviors.clear();
     let retried = eagle.sync_published_display(&snapshot, "FIXED").unwrap();
     for id in ["LOST", "NOT-SENT", "REJECTED", "TRUNCATED", "ZZ-OK"] {
@@ -260,18 +239,16 @@ fn display_conflicts_and_partial_native_failures_are_reported_per_item() {
     }
     let state = fixture.0.borrow();
     for id in ["REJECTED", "TRUNCATED"] {
-        assert_eq!(
-            state.items[id]["annotation"],
-            capacity_annotation(id, &long)
-        );
+        assert_eq!(state.items[id]["annotation"], "exact body");
     }
     assert_eq!(
         state.attempts[5..]
             .iter()
             .map(|p| p["id"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["NOT-SENT", "REJECTED", "TRUNCATED"]
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from(["NOT-SENT", "REJECTED", "TRUNCATED"])
     );
+    assert_eq!(state.attempts.len(), 8);
 }
 
 #[test]

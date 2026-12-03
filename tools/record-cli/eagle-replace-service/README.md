@@ -33,6 +33,6 @@
 
 ## 隔离验证
 
-从子仓根运行 `node --test tools/record-cli/tests/fixtures/eagle-original-service.test.cjs tools/record-cli/tests/fixtures/eagle-write-service.test.cjs`。测试用[合成 SDK](../tests/fixtures/eagle-original-sdk.cjs)提供隔离库、切库事件、授权对话框和替换结果，与面板共用会话控制器。
+从子仓根运行 `node --test tools/record-cli/tests/fixtures/eagle-original-service.test.cjs tools/record-cli/tests/fixtures/eagle-write-service.test.cjs`。测试用[合成 SDK](../tests/fixtures/eagle-original-sdk.cjs)提供隔离库、切库事件、授权对话框和替换结果，与面板共用会话控制器。Windows 测试环境须允许临时目录中的 ACL 设置、重解析点夹具和 loopback 监听；测试不读取用户实际插件配置。
 
 此测试覆盖本机 loopback 和 SDK 替身，不证明真实 Eagle 已加载插件或真实库读写成功。

@@ -1,6 +1,6 @@
 # 资源记录示例
 
-用同版 `resource-records` 核对 `--version`、`--help`。无需 Eagle 的查询、取件和改标签练习见下文；Eagle 的请求预检、领号、订正和后继演练见 [Eagle 隔离示例](eagle-examples.md)。
+用同版原生 `resource-records` 核对 `--version`、`--help`。无需 Eagle 的查询、取件和改标签练习见下文；Eagle 的合成原件和请求预检见 [YAML 离线预检示例](eagle-examples.md#yaml-离线预检示例)，领号、订正及后继见 [Eagle 隔离版本登记](eagle-examples.md#eagle-隔离版本登记)。
 
 ## Markdown 从零到取件及改标签
 

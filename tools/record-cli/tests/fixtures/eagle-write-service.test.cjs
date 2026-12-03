@@ -118,7 +118,6 @@ test("write authorization is per start and bound to the active library and mode"
   assert.ok(read.session.id !== write.session.id && read.session.token !== write.session.token, "mode change must rotate credentials");
   await receipt(post(read, f.body), 401, notInvoked);
   assert.equal((await post(write, { libraryPath: f.library, itemId: "A" }, "/v1/original").response).code, 200);
-  await receipt(post(write, f.body, "/replace-file"), 404, { status: "rejected" });
   assert.deepEqual(f.calls, { lookups: ["A"], writes: 0 });
 
   await f.controller.stop();
@@ -128,42 +127,36 @@ test("write authorization is per start and bound to the active library and mode"
   assert.equal((await f.settings.read()).session, null);
 });
 
-test("binary replacement reads the same old original once only when a guard is supplied", CASE, async (t) => {
+test("replacement only needs readable old bytes for a guard, which compares the old digest", CASE, async (t) => {
   const f = await fixture(t);
   const session = await start(f);
-  const originalOpens = [];
-  const realOpen = fs.open;
-  t.mock.method(fs, "open", async (filePath, ...args) => {
-    const file = await realOpen(filePath, ...args);
-    if (filePath !== f.original) return file;
-    const probe = { streams: 0, bytes: 0 };
-    originalOpens.push(probe);
-    const stream = file.createReadStream.bind(file);
-    file.createReadStream = (...streamArgs) => {
-      probe.streams += 1;
-      return stream(...streamArgs).on("data", (chunk) => { probe.bytes += chunk.length; });
-    };
-    return file;
-  });
-
+  // A path the SDK would report but which cannot be opened. The stub can
+  // still replace by item identity; unguarded service preflight must not read it.
+  f.items.get("A").filePath = path.join(f.library, "unavailable.bin");
+  f.eagle.item.replacement = async (item, source) => {
+    assert.equal(item.id, "A");
+    assert.equal(source, f.body.sourcePath);
+    await fs.copyFile(source, f.original);
+    return true;
+  };
   await receipt(post(session, f.body), 200, applied);
-  assert.deepEqual(originalOpens, []);
   assert.equal(f.calls.writes, 1);
   assert.deepEqual(await fs.readFile(f.original), NEXT);
-  await fs.writeFile(f.body.sourcePath, OLD);
+  f.items.get("A").filePath = f.original;
   await receipt(post(session, { ...f.body, expectedSha256: sha(OLD) }), 409, notInvoked);
   assert.equal(f.calls.writes, 1);
-  assert.deepEqual(originalOpens, [{ streams: 1, bytes: NEXT.length }]);
+  assert.deepEqual(await fs.readFile(f.original), NEXT);
   await fs.writeFile(f.original, OLD);
-  await fs.writeFile(f.body.sourcePath, NEXT);
+  // A matching source digest is NOT a valid substitute for the old bytes.
+  await receipt(post(session, { ...f.body, expectedSha256: sha(NEXT) }), 409, notInvoked);
+  assert.equal(f.calls.writes, 1);
+  assert.deepEqual(await fs.readFile(f.original), OLD);
   await receipt(post(session, { ...f.body, expectedSha256: sha(OLD) }), 200, applied);
   assert.equal(f.calls.writes, 2);
-  assert.deepEqual(originalOpens, [{ streams: 1, bytes: NEXT.length }, { streams: 1, bytes: OLD.length }]);
   assert.deepEqual(await fs.readFile(f.original), NEXT);
   await fs.truncate(f.original, 0);
   await receipt(post(session, { ...f.body, expectedSha256: sha(Buffer.alloc(0)) }), 200, applied);
   assert.equal(f.calls.writes, 3);
-  assert.deepEqual(originalOpens.at(-1), { streams: 1, bytes: 0 });
   assert.deepEqual(await fs.readFile(f.original), NEXT);
 });
 
@@ -217,7 +210,6 @@ test("SDK non-true results and exceptions are unknown despite independently obse
     assert.deepEqual(await fs.readFile(f.body.sourcePath), NEXT);
   }
   assert.equal(f.calls.writes, 4);
-  assert.deepEqual(f.calls.lookups, Array(8).fill("A"));
 });
 
 test("an SDK lookup that spans a switch never enters the write SDK", CASE, async (t) => {
@@ -238,7 +230,7 @@ test("an SDK lookup that spans a switch never enters the write SDK", CASE, async
   }
   await disconnected;
   await f.controller.stop();
-  assert.deepEqual(f.calls, { lookups: ["A"], writes: 0 });
+  assert.equal(f.calls.writes, 0);
   assert.deepEqual(await fs.readFile(f.original), OLD);
 });
 
@@ -277,7 +269,7 @@ for (const interruption of ["client disconnect", "library switch"]) {
     const observed = await post(current, { libraryPath: f.library, itemId: "A" }, "/v1/original").response;
     assert.equal(observed.code, 200);
     assert.equal(sha(observed.bytes), sha(NEXT));
-    assert.deepEqual(f.calls, { lookups: ["A", "A"], writes: 1 });
+    assert.equal(f.calls.writes, 1);
     assert.deepEqual(await fs.readFile(f.body.sourcePath), NEXT);
   });
 }

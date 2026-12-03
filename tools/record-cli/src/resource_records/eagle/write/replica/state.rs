@@ -146,6 +146,8 @@ impl Journal {
     pub fn check_publish(&self, local: &Mark, expected: Option<&str>) -> Result<(), String> {
         self.check_rollback(local)?;
         if let (Some(current), Some(expected)) = (self.confirmed(), expected)
+            // Display-only sync has no replacement target to guard.
+            && current.manifest_sha256 != local.manifest_sha256
             && current.target_sha256 != expected
         {
             return Err("Eagle INDEX_CONFLICT: requested old Eagle digest differs from the confirmed replica; restore or investigate the target before publishing".into());

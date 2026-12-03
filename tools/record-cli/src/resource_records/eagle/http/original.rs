@@ -90,25 +90,6 @@ pub(super) fn open(library: &Path, id: &str) -> Result<Original, String> {
     open_with(library, id, read).map_err(unavailable)
 }
 
-#[cfg(test)]
-pub(in crate::resource_records::eagle) fn fixture_original(
-    library: &Path,
-    id: &str,
-    port: u16,
-) -> Result<Original, String> {
-    let encoded = json!({"port":port,"session":{
-        "id":"00000000-0000-4000-8000-000000000001",
-        "token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA",
-        "libraryPath":library,"mode":"read"
-    }})
-    .to_string();
-    open_with(
-        library,
-        id,
-        Box::new(move || Settings::parse(encoded.as_bytes())),
-    )
-}
-
 fn unavailable(detail: String) -> String {
     format!("Eagle ORIGINAL_UNAVAILABLE: {detail}")
 }

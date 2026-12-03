@@ -14,8 +14,13 @@ function fields(value, expected) {
 }
 
 function parse(bytes) {
-  if (!bytes.length) return { port: DEFAULT_PORT, session: null };
-  const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  let data;
+  try {
+    data = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
+  } catch {
+    // JSON.parse errors can include part of the settings document.
+    throw new Error("Invalid settings JSON");
+  }
   if (!fields(data, ["port", "session"]) || !validPort(data.port)) throw new Error("Invalid settings");
   if (data.session !== null && !validSession(data.session)) throw new Error("Invalid session");
   return data;
@@ -33,7 +38,7 @@ function matchesString(value, pattern) {
 
 function run(action, root, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn(powershell, [...psArgs("windows-settings.ps1"), action, root], {
+    const child = spawn(powershell, [...psArgs("windows-settings.ps1"), "-Action", action, "-LocalAppData", root], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"]
     });
@@ -64,7 +69,10 @@ function windowsSettings(localAppData = process.env.LOCALAPPDATA) {
   const root = localPath(localAppData);
   if (process.platform !== "win32" || !root) throw new Error("Windows settings path unavailable");
   return {
-    async read() { return parse(await run("read", root)); },
+    async read() {
+      const bytes = await run("read", root);
+      return bytes.length ? parse(bytes) : { port: DEFAULT_PORT, session: null };
+    },
     async write(settings) {
       const bytes = Buffer.from(JSON.stringify(settings) + "\n");
       if (bytes.length > MAX_BYTES) throw new Error("Settings too large");

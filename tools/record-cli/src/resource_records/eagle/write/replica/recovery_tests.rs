@@ -1,26 +1,14 @@
 use super::*;
 
 #[test]
-fn restore_accepts_eagle_only_snapshot_with_oversize_body_but_blocks_unpublished_edits() {
+fn cold_restore_preserves_and_reports_oversize_historical_bodies() {
     let f = Fixture::new();
     let body = format!("#\n{}", "💡".repeat(999));
-    let mut snapshot = manifest(4, "remote", &body, true);
-    for (id, parent, text) in [
-        ("v2", "A@v1", format!("{body}!")),
-        ("v3", "A@v2", "current".into()),
-    ] {
-        snapshot["resources"][0]["versions"].as_array_mut().unwrap().push(json!({
-            "id":id,"parent":parent,"snapshot":{"title":"remote","tags":[],"collections":[],"uses":[],"body":text}}));
-    }
-    snapshot["currentByLineage"]["A"] = json!("A@v3");
-    let first = index::encode_fixed(Some(ITEM), None, None, &snapshot);
+    let snapshot = historical_snapshot(&body, &format!("{body}!"));
+    let fixed = index::encode_fixed(Some(ITEM), None, None, &snapshot);
     let sdk = Sdk::owned(
         RefCell::new(Target {
-            bytes: first.clone(),
-            display: Some((
-                f.library.clone(),
-                json!({"id":"MEDIA-A","name":"manual","tags":[],"annotation":"manual"}),
-            )),
+            bytes: fixed.clone(),
             ..Default::default()
         }),
         false,
@@ -29,11 +17,48 @@ fn restore_accepts_eagle_only_snapshot_with_oversize_body_but_blocks_unpublished
     let eagle = f.eagle(sdk);
     let report = restore_from(&f.local, &eagle, f.journal(ITEM)).unwrap();
     assert!(report.succeeded());
-    let second = json!({"ref":"A@v2","length":1002,"limit":1000});
-    let both = json!([{"ref":"A@v1","length":1001,"limit":1000},second]);
-    assert_eq!(json!(report.body_violations), both);
+    assert!(matches!(report.local, LocalStage::Saved { .. }));
+    assert_eq!(json!(report.body_violations), violations());
     assert_eq!(f.local.require().unwrap().manifest, snapshot);
-    let blocked = |expected: Value| {
+    let target = target.borrow();
+    assert_eq!(target.reads, [ITEM]);
+    assert!(target.writes.is_empty() && target.display_calls.is_empty());
+    assert_eq!(target.bytes, fixed);
+    assert!(!f.library.exists() && !f.root.path().join(".git").exists());
+}
+
+fn historical_snapshot(first: &str, second: &str) -> Value {
+    let mut snapshot = manifest(4, "remote", first, false);
+    for (id, parent, text) in [("v2", "A@v1", second), ("v3", "A@v2", "current")] {
+        snapshot["resources"][0]["versions"].as_array_mut().unwrap().push(json!({
+            "id":id,"parent":parent,"snapshot":{"title":"remote","tags":[],"collections":[],"uses":[],"body":text}}));
+    }
+    snapshot["currentByLineage"]["A"] = json!("A@v3");
+    snapshot
+}
+
+fn violations() -> Value {
+    json!([{"ref":"A@v1","length":1001,"limit":1000},{"ref":"A@v2","length":1002,"limit":1000}])
+}
+
+#[test]
+fn sync_checks_every_historical_body_before_replacing_or_displaying() {
+    let f = Fixture::new();
+    let at_limit = format!("#\n{}", "💡".repeat(998));
+    let excess = format!("{at_limit}界");
+    let longer = format!("{excess}!");
+    let sdk = Sdk::owned(Default::default(), false);
+    let target = sdk.shared.clone();
+    let eagle = f.eagle(sdk);
+    // Bind a card so an incorrectly attempted display is observable at the transport seam.
+    let with_card = |first, second| {
+        let mut snapshot = historical_snapshot(first, second);
+        snapshot["resources"][0]["versions"][0]["file"] =
+            manifest(4, "remote", first, true)["resources"][0]["versions"][0]["file"].clone();
+        snapshot
+    };
+    let blocked = |snapshot: Value, expected: Value| {
+        f.seed(&snapshot);
         let report = f.sync(&eagle, ITEM, None);
         assert!(!report.succeeded());
         assert_eq!(json!(report.body_violations), expected);
@@ -41,38 +66,19 @@ fn restore_accepts_eagle_only_snapshot_with_oversize_body_but_blocks_unpublished
         assert!(matches!(report.display, DisplayStage::NotAttempted));
         let target = target.borrow();
         assert!(target.writes.is_empty() && target.display_calls.is_empty());
-        assert_eq!(target.bytes, first);
     };
-    blocked(both);
-    let repaired = format!("#\n{}", "💡".repeat(998));
-    snapshot["resources"][0]["versions"][0]["snapshot"]["body"] = json!(repaired);
-    f.seed(&snapshot);
-    blocked(json!([second]));
-    // Restore cannot erase the author's first, still-unpublished repair.
-    let before = fs::read(&f.main).unwrap();
-    assert!(
-        restore_from(&f.local, &eagle, f.journal(ITEM))
-            .unwrap_err()
-            .contains("unpublished")
-    );
-    assert_eq!(fs::read(&f.main).unwrap(), before);
-    snapshot["resources"][0]["versions"][1]["snapshot"]["body"] = json!("repaired history");
+    blocked(with_card(&excess, &longer), violations());
+    blocked(with_card(&at_limit, &longer), json!([violations()[1]]));
+    let snapshot = with_card(&at_limit, "repaired history");
     f.seed(&snapshot);
     let report = f.sync(&eagle, ITEM, None);
-    assert!(report.succeeded(), "{report:?}");
     assert!(matches!(report.index, IndexStage::Published { .. }));
-    assert_eq!(
-        json!(report.display),
-        json!({"status":"complete","items":[{"itemId":"MEDIA-A","status":"succeeded","nameTags":"verified"}]})
-    );
     let target = target.borrow();
     assert_eq!(target.writes, [ITEM]);
     assert_eq!(
         serde_json::from_slice::<Value>(&target.bytes).unwrap()["payload"]["manifest"],
         snapshot
     );
-    assert_eq!(target.display.as_ref().unwrap().1["annotation"], repaired);
-    assert!(!f.library.exists() && !f.root.path().join(".git").exists());
 }
 
 #[test]

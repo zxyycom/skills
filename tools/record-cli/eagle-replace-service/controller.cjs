@@ -67,7 +67,15 @@ function createController(eagle, { settings = windowsSettings(), onChange = () =
         port = next;
         show("stopped", "端口已保存，服务未启动。");
       } catch {
-        show("stopped", "端口保存失败；保留原端口，服务未启动。");
+        // A failed helper can have already committed its atomic rename.
+        try {
+          const saved = await settings.read();
+          if (saved.session !== null) throw new Error("Unexpected session while stopped");
+          port = saved.port;
+          show("stopped", "端口保存失败；已回读当前端口，服务未启动。");
+        } catch {
+          show("blocked", "端口保存失败且无法回读。请检查设置，再重新打开面板。");
+        }
       }
     })();
     return work;
@@ -76,7 +84,7 @@ function createController(eagle, { settings = windowsSettings(), onChange = () =
   function start(mode) {
     if (phase !== "stopped" || exited) throw new Error("Service must be stopped");
     if (mode !== "read" && mode !== "read-write") throw new Error("Invalid session mode");
-    const libraryPath = localPath(eagle.library.path);
+    const libraryPath = localPath(eagle.library?.path);
     if (!libraryPath) {
       show("stopped", "请先打开一个本地 Eagle 库。");
       return;
@@ -85,7 +93,7 @@ function createController(eagle, { settings = windowsSettings(), onChange = () =
     current = attempt;
     show(mode === "read-write" ? "authorizing" : "starting");
     function requireCurrent() {
-      if (current !== attempt || exited || localPath(eagle.library.path) !== libraryPath) throw new Error("Library changed");
+      if (current !== attempt || exited || localPath(eagle.library?.path) !== libraryPath) throw new Error("Library changed");
     }
     work = (async () => {
       try {
@@ -134,7 +142,7 @@ function createController(eagle, { settings = windowsSettings(), onChange = () =
     current = undefined;
     try {
       if (attempt.publishing) await settings.write({ port, session: null });
-      show("stopped", error.code === "EADDRINUSE"
+      show("stopped", error?.code === "EADDRINUSE"
         ? "端口已被占用。服务未启动，请在停止时改用其他端口。"
         : "无法启动服务。请检查活动库、端口和安全设置。");
     } catch {

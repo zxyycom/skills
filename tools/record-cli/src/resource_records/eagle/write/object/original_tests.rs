@@ -1,14 +1,8 @@
-//! Import/reuse reads the original HTTP bytes, never the metadata path.
+//! Import/reuse verifies original bytes from the transport, never the metadata path.
 
 use super::*;
-use crate::resource_records::eagle::http::{CallError, Original, Tool, fixture_original};
-use crate::resource_records::eagle::tests::loopback;
-use std::{
-    cell::Cell,
-    io::Write,
-    net::{Ipv4Addr, TcpListener},
-    rc::Rc,
-};
+use crate::resource_records::eagle::http::{CallError, Original, Tool};
+use std::{cell::Cell, io::Cursor, rc::Rc};
 
 const ITEM: &str = "IMPORTED-1";
 const BYTES: &[u8] = b"\x00\xffsynthetic original";
@@ -16,8 +10,10 @@ const BYTES: &[u8] = b"\x00\xffsynthetic original";
 struct Metadata {
     path: PathBuf,
     item: Value,
-    port: u16,
+    basename: String,
+    bytes: Vec<u8>,
     imports: Rc<Cell<u32>>,
+    reads: Rc<Cell<u32>>,
 }
 
 impl Transport for Metadata {
@@ -32,8 +28,6 @@ impl Transport for Metadata {
             }
             Tool::Add => {
                 self.imports.set(self.imports.get() + 1);
-                assert_eq!(params["items"][0]["annotation"], self.item["annotation"]);
-                assert_eq!(params["items"][0]["tags"], self.item["tags"]);
                 Ok(json!([{"success":true,"itemId":ITEM}]))
             }
             _ => panic!("unexpected tool: {tool:?}"),
@@ -43,7 +37,12 @@ impl Transport for Metadata {
     fn original(&self, library: &Path, id: &str) -> Result<Original, String> {
         assert_eq!(library, self.path);
         assert_eq!(id, ITEM);
-        fixture_original(library, id, self.port)
+        self.reads.set(self.reads.get() + 1);
+        Ok(Original::fixture(
+            self.basename.clone(),
+            self.bytes.len() as u64,
+            Cursor::new(self.bytes.clone()),
+        ))
     }
 }
 
@@ -115,41 +114,28 @@ fn check(
         },
         name_in_note,
     );
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let imports = Rc::new(Cell::new(0));
+    let reads = Rc::new(Cell::new(0));
     let metadata = Metadata {
         path: library_binding(&library).unwrap(),
         item: json!({"id":ITEM,"isDeleted":false,"tags":[OBJECT_TAG,registration_tag(&reg)],
             "filePath":"file:///never-open-this-fixture-path",
             "annotation":serde_json::to_string(&note).unwrap()}),
-        port: listener.local_addr().unwrap().port(),
+        basename: stream_name.into(),
+        bytes: stream_bytes.to_owned(),
         imports: imports.clone(),
+        reads: reads.clone(),
     };
-    let binding = metadata.path.clone();
     let eagle = Eagle::with_transport(&library, "fixture", Box::new(metadata)).unwrap();
     if stage_inside_library {
         let error = eagle.import_local_object(&reg).unwrap_err();
         assert_eq!(imports.get(), 0);
-        listener.set_nonblocking(true).unwrap();
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            io::ErrorKind::WouldBlock
-        );
+        assert_eq!(reads.get(), 0);
         return Err(error);
     }
-    thread::scope(|scope| {
-        let server = scope.spawn(move || {
-            let mut socket = loopback::accept(&listener);
-            let (_, body) = loopback::post(&mut socket, "/v1/original").expect("original request");
-            assert_eq!(body, json!({"itemId":ITEM,"libraryPath":binding}));
-            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename*=UTF-8''{stream_name}\r\nConnection: close\r\n\r\n", stream_bytes.len()).unwrap();
-            socket.write_all(stream_bytes).unwrap();
-        });
-        let (result, expected_imports) = action.invoke(&eagle, &reg);
-        server.join().unwrap();
-        assert_eq!(imports.get(), expected_imports);
-        result
-    })
+    let (result, expected_imports) = action.invoke(&eagle, &reg);
+    assert_eq!(imports.get(), expected_imports);
+    result
 }
 
 #[test]

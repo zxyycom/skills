@@ -78,8 +78,14 @@ fn serve(reply: Option<String>) -> Server {
             assert!(reply.is_none(), "expected a POST, not EOF");
             return listener;
         };
-        assert!(headers.contains(&format!("Host: 127.0.0.1:{port}")));
-        assert!(headers.contains(&format!("Authorization: Bearer {TOKEN}")));
+        let host = format!("127.0.0.1:{port}");
+        let bearer = format!("Bearer {TOKEN}");
+        assert_eq!(loopback::header(&headers, "Host"), Some(host.as_str()));
+        assert_eq!(
+            loopback::header(&headers, "Authorization"),
+            Some(bearer.as_str())
+        );
+        assert_eq!(loopback::header(&headers, "Origin"), None);
         send.send(payload).unwrap();
         if let Some(reply) = reply {
             stream.write_all(reply.as_bytes()).unwrap();
@@ -206,35 +212,30 @@ fn stable_wire_receipts_classify_one_exact_post_and_omit_absent_digest() {
 fn uncertain_or_unframed_outcomes_never_confirm_or_authorize_retry() {
     let valid = frame(200, r#"{"status":"applied"}"#);
     let rejection = frame(409, r#"{"status":"not_invoked"}"#);
+    // Exercise malformed receipts at their framing boundary. One malformed wire
+    // reply below checks the separate mapping to an unknown send outcome.
+    for reply in [
+        format!("{valid}extra"),
+        valid[..valid.len() - 1].to_owned(),
+        valid.replace("application/json", "text/plain"),
+        valid.replace(
+            "Connection: close",
+            "Content-Length: 20\r\nConnection: close",
+        ),
+        frame(302, r#"{"status":"applied"}"#),
+        valid.replace(" 200 ", " +200 "),
+        frame(200, r#"{"status":"applied","status":"applied"}"#),
+        frame(200, r#"{"status":"applied","extra":true}"#),
+        frame(409, r#"{"status":"not_invoked","reason":null}"#),
+        frame(500, r#"{"status":"not_invoked"}"#),
+    ] {
+        assert!(read_receipt(reply.as_bytes()).is_err(), "{reply:?}");
+    }
     for (reply, revoke) in [
         (None, false),
-        (Some(rejection.clone()), true),
+        (Some(rejection), true),
         (Some(valid.clone()), true),
         (Some(format!("{valid}extra")), false),
-        (Some(valid[..valid.len() - 1].to_owned()), false),
-        (Some(valid.replace("application/json", "text/plain")), false),
-        (
-            Some(valid.replace(
-                "Connection: close",
-                "Content-Length: 20\r\nConnection: close",
-            )),
-            false,
-        ),
-        (Some(frame(302, r#"{"status":"applied"}"#)), false),
-        (Some(valid.replace(" 200 ", " +200 ")), false),
-        (
-            Some(frame(200, r#"{"status":"applied","status":"applied"}"#)),
-            false,
-        ),
-        (
-            Some(frame(200, r#"{"status":"applied","extra":true}"#)),
-            false,
-        ),
-        (
-            Some(frame(409, r#"{"status":"not_invoked","reason":null}"#)),
-            false,
-        ),
-        (Some(frame(500, r#"{"status":"not_invoked"}"#)), false),
     ] {
         let server = serve(reply);
         assert!(matches!(

@@ -7,8 +7,6 @@ mod settings;
 mod web_update;
 use framing::read_response;
 pub(super) use original::Original;
-#[cfg(test)]
-pub(super) use original::fixture_original;
 
 use super::{Eagle, valid_item_id};
 use serde_json::{Value, json};

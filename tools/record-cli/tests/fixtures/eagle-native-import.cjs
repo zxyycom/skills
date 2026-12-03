@@ -18,6 +18,7 @@ function nativeApi(root, fixture) {
   let adds = 0;
   let faults = 0;
   let requests = 0;
+  let visible = true;
 
   async function add({ items: sources }, response) {
     adds += 1;
@@ -53,9 +54,9 @@ function nativeApi(root, fixture) {
         return respond(response, { libraryPath: fixture.library });
       case "item_get":
         queries.push(params);
-        return respond(response, items.filter((item) =>
+        return respond(response, visible ? items.filter((item) =>
           (!params.ids || params.ids.includes(item.id)) &&
-          (!params.tags || params.tags.every((tag) => item.tags.includes(tag)))));
+          (!params.tags || params.tags.every((tag) => item.tags.includes(tag)))) : []);
       case "item_add":
         return add(params, response);
       default:
@@ -79,6 +80,7 @@ function nativeApi(root, fixture) {
       reply = undefined;
     },
     replaceDisplayNote() { items[0].annotation = "# Human display, not a registration note"; },
+    showInNativeSearch(next) { visible = next; },
     stats() { return { adds, faults, requests, queries, ...fixture.calls }; }
   };
 }
@@ -105,6 +107,10 @@ async function serve(root) {
     for await (const command of readline.createInterface({ input: process.stdin })) {
       if (command === "stats") send(api.stats());
       else if (command === "display") { api.replaceDisplayNote(); send({ event: "displayed" }); }
+      else if (command === "hide" || command === "show") {
+        api.showInNativeSearch(command === "show");
+        send({ event: command });
+      }
       else {
         assert.ok(["confirm", "disconnect"].includes(command));
         api.release(command);

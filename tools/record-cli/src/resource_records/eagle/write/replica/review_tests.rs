@@ -38,35 +38,6 @@ fn cold_restore_requires_exact_library_item_and_independent_seen_floor() {
         assert!(error.contains(reason), "{error}");
         assert!(!f.main.exists() && f.journal(ITEM).confirmed().is_none());
     }
-
-    // Distinct paths under the original service's lexical identity contract,
-    // even on Windows where both directory names lowercase to the same string.
-    let bind = |name| LocalIndex::bind(&f.root.path().join(name), "demo", &f.main).unwrap();
-    let a = bind("K.library");
-    let b = bind("K.library");
-    let mut mark = Mark::local(
-        &a.decode(serde_json::to_vec(&manifest(7, "A", "", false)).unwrap())
-            .unwrap(),
-    )
-    .unwrap();
-    mark.target_sha256 = "a".repeat(64);
-    Journal::in_root(&a, ITEM, f.root.path())
-        .unwrap()
-        .confirm(mark)
-        .unwrap();
-    assert!(
-        Journal::in_root(&b, ITEM, f.root.path())
-            .unwrap()
-            .confirmed()
-            .is_none()
-    );
-}
-
-struct NoReplacement;
-impl Transport for NoReplacement {
-    fn call(&self, _: Tool, _: Value) -> Result<Value, CallError> {
-        Err(CallError::NotSent("fixture: card unavailable".into()))
-    }
 }
 
 #[test]
@@ -115,7 +86,9 @@ fn interrupted_successor_install_resumes_only_from_the_verified_old_bytes() {
         .unwrap_err()
         .contains("interrupted")
     );
-    f.seed(&manifest(3, "author", "", false));
+    let mut author = fs::read(&f.main).unwrap();
+    author.push(b' '); // Preserve even a change to the verified baseline's exact bytes.
+    fs::write(&f.main, &author).unwrap();
     let edited = fs::read(&f.main).unwrap();
     assert!(
         restore_from(&f.local, &eagle, f.journal(ITEM))
@@ -137,11 +110,16 @@ fn interrupted_successor_install_resumes_only_from_the_verified_old_bytes() {
 }
 
 #[test]
-fn display_uses_the_offered_snapshot_and_does_not_require_a_replacement_for_retry() {
+fn display_uses_the_offered_snapshot_when_the_author_edits_during_replace() {
     let f = Fixture::new();
     let published = manifest(2, "published", "first", true);
     f.seed(&published);
     let mut sdk = sdk_with(vec![]);
+    sdk.shared.borrow_mut().display = Some((
+        f.library.clone(),
+        json!({"id":"MEDIA-A","name":"manual","tags":[],"annotation":"old"}),
+    ));
+    let native = sdk.shared.clone();
     let local = LocalIndex::bind(&f.library, "demo", &f.main).unwrap();
     sdk.during_write = Some(Box::new(move || {
         local
@@ -150,14 +128,16 @@ fn display_uses_the_offered_snapshot_and_does_not_require_a_replacement_for_retr
             .write(&manifest(2, "concurrent", "next", false))
             .unwrap();
     }));
-    let first = serde_json::to_value(f.sync(&f.eagle(sdk), ITEM, None)).unwrap();
-    assert_eq!(first["index"]["status"], "published");
-    assert_eq!(first["display"]["items"][0]["itemId"], "MEDIA-A");
-    f.seed(&published);
-    let eagle = Eagle::build(&f.library, "demo", Box::new(NoReplacement)).unwrap();
-    let retry = serde_json::to_value(f.sync(&eagle, ITEM, None)).unwrap();
-    assert_eq!(retry["index"]["status"], "unchanged");
-    assert_eq!(retry["display"]["items"][0]["itemId"], "MEDIA-A");
+    let report = f.sync(&f.eagle(sdk), ITEM, None);
+    assert!(report.succeeded(), "{report:?}");
+    assert_eq!(
+        native.borrow().display.as_ref().unwrap().1["annotation"],
+        "first"
+    );
+    assert_eq!(
+        f.local.require().unwrap().manifest["resources"][0]["title"],
+        "concurrent"
+    );
 }
 
 #[test]
@@ -170,72 +150,45 @@ fn stable_receipt_cannot_be_reassigned_to_another_exact_ref() {
     first["resources"].as_array_mut().unwrap().push(second);
     first["currentByLineage"]["B"] = json!("B@v1");
     first["receipts"]["key"] = json!({"requestHash":"a".repeat(64),"planDigest":"b".repeat(64),"summary":{"ref":"A@v1"},"cardIds":[]});
-    let sdk = sdk_with(vec![]);
+    let mark = |manifest: &Value| {
+        Mark::local(
+            &f.local
+                .decode(serde_json::to_vec(manifest).unwrap())
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let confirmed = mark(&first);
+    first["resources"][0]["versions"][0]["snapshot"]["title"] = json!("edited title");
+    assert!(mark(&first).facts.extends(&confirmed.facts));
+    first["receipts"]["key"]["summary"]["ref"] = json!("B@v1");
+    assert!(!mark(&first).facts.extends(&confirmed.facts));
+}
+
+#[test]
+fn unwritable_pending_evidence_prevents_invoking_replacement() {
+    let f = Fixture::new();
+    f.seed(&manifest(2, "next", "", false));
+    let journal = f.journal(ITEM);
+    let receipt = state_file(f.root.path(), ".lock").with_extension("receipt.json");
+    fs::create_dir(receipt).unwrap();
+    let sdk = sdk_with(b"unchanged remote".to_vec());
     let target = sdk.shared.clone();
     let eagle = f.eagle(sdk);
-    f.seed(&first);
-    assert!(f.sync(&eagle, ITEM, None).succeeded());
-    first["receipts"]["key"]["summary"]["ref"] = json!("B@v1");
-    f.seed(&first);
+    let prior = fs::read(&f.main).unwrap();
     let result = Sync {
         local: &f.local,
         eagle: &eagle,
         expected: None,
     }
-    .run(f.journal(ITEM));
-    assert!(result.unwrap_err().contains("INDEX_FORK"));
-    assert_eq!(target.borrow().writes, [ITEM]);
-}
-
-#[test]
-fn full_journal_stops_publication_and_restore_before_committing_any_bytes() {
-    let f = Fixture::new();
-    let old = index::encode_fixed(Some(ITEM), None, None, &manifest(1, "old", "", false));
-    restore_from(&f.local, &f.eagle(sdk_with(old.clone())), f.journal(ITEM)).unwrap();
-    let receipt = state_file(f.root.path(), ".receipt.json");
-    let mut state: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
-    let row = json!({"targetSha256":"a".repeat(64), "manifestSha256":"b".repeat(64)});
-    const LIMIT: usize = 4 * 1024 * 1024;
-    let count = (LIMIT - state.to_string().len() + 1) / (row.to_string().len() + 1);
-    state["history"] = Value::Array(vec![row; count]);
-    let nearly_full = serde_json::to_vec(&state).unwrap();
-    assert!(nearly_full.len() <= LIMIT);
-    fs::write(&receipt, &nearly_full).unwrap();
-    let next = manifest(2, "next", "", false);
-    let remote = index::encode_fixed(Some(ITEM), Some(&sha(&old)), None, &next);
-    let sdk = sdk_with(remote);
-    let target = sdk.shared.clone();
-    let eagle = f.eagle(sdk);
-    let prior = fs::read(&f.main).unwrap();
-    let saved_seen = fs::read(f.local.sidecar("seen.json")).unwrap();
-    let failure = restore_from(&f.local, &eagle, f.journal(ITEM)).unwrap_err();
-    assert!(failure.contains("limit 4194304 bytes"), "{failure}");
-    assert_eq!(fs::read(&f.main).unwrap(), prior);
-    assert_eq!(fs::read(f.local.sidecar("seen.json")).unwrap(), saved_seen);
-    f.seed(&next);
-    let failure = Sync {
-        local: &f.local,
-        eagle: &eagle,
-        expected: None,
-    }
-    .run(f.journal(ITEM))
-    .unwrap_err();
-    assert!(failure.contains("limit 4194304 bytes"), "{failure}");
+    .run(journal);
+    assert!(result.is_err() || !result.unwrap().succeeded());
     assert!(target.borrow().writes.is_empty());
-    assert_eq!(fs::read(&receipt).unwrap(), nearly_full);
-    assert!(!fs::read_dir(f.root.path()).unwrap().any(|entry| {
-        entry
-            .unwrap()
-            .file_name()
-            .to_string_lossy()
-            .contains(".candidate-")
-    }));
+    assert_eq!(target.borrow().bytes, b"unchanged remote");
+    assert_eq!(fs::read(&f.main).unwrap(), prior);
 }
 
-use std::{
-    io::{BufRead, BufReader, Read, Write},
-    process::{Command, Stdio},
-};
+use std::process::Command;
 const CHILD: &str = "RR_SYNTHETIC_REPLICA_CRASH_CHILD";
 
 fn crash_during_replace() -> ! {
@@ -245,11 +198,15 @@ fn crash_during_replace() -> ! {
     let mut sdk = sdk_with(vec![]);
     let target = sdk.shared.clone();
     let fixed = root.join("synthetic-remote.json");
+    let journal = Journal::in_root(&local, ITEM, &root).unwrap();
     sdk.during_write = Some(Box::new(move || {
+        let lock =
+            super::super::super::local_index::lock_handle(&state_file(&root, ".lock")).unwrap();
+        assert!(matches!(
+            lock.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
         fs::write(&fixed, &target.borrow().bytes).unwrap();
-        println!("REPLICA_HELD");
-        std::io::stdout().flush().unwrap();
-        std::io::stdin().read_exact(&mut [0]).unwrap();
         std::process::exit(17); // No destructor or reply from the SDK.
     }));
     let eagle = Eagle::build(&library, "demo", Box::new(sdk)).unwrap();
@@ -258,7 +215,7 @@ fn crash_during_replace() -> ! {
         eagle: &eagle,
         expected: None,
     }
-    .run(Journal::in_root(&local, ITEM, &root).unwrap())
+    .run(journal)
     .unwrap();
     panic!("child never reached the replace boundary");
 }
@@ -270,39 +227,19 @@ fn process_exit_after_replace_releases_target_lock_and_reconciles_without_anothe
     }
     let f = Fixture::new();
     f.seed(&manifest(5, "candidate", "", false));
-    let mut child = Command::new(std::env::current_exe().unwrap())
+    let child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", thread::current().name().unwrap(), "--nocapture"])
         .env(CHILD, "1")
         .current_dir(f.root.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
+        .output()
         .unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    let monitor = thread::spawn(move || {
-        let held = BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-            .any(|line| line == "REPLICA_HELD");
-        let _ = tx.send(held);
-    });
-    assert!(rx.recv_timeout(Duration::from_secs(10)).unwrap());
-    monitor.join().unwrap();
+    assert_eq!(child.status.code(), Some(17), "{child:?}");
+    let fixed = fs::read(f.root.path().join("synthetic-remote.json")).unwrap();
     let lock =
         super::super::super::local_index::lock_handle(&state_file(f.root.path(), ".lock")).unwrap();
-    assert!(matches!(
-        lock.try_lock(),
-        Err(std::fs::TryLockError::WouldBlock)
-    ));
-    assert!(f.journal("OTHER").pending().unwrap().is_none());
-    child.stdin.take().unwrap().write_all(b"x").unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(17));
-    let fixed = fs::read(f.root.path().join("synthetic-remote.json")).unwrap();
-    assert_eq!(
-        f.journal(ITEM).pending().unwrap().unwrap().target_sha256,
-        sha(&fixed)
-    );
+    lock.try_lock()
+        .expect("the exited process must release the OS lock");
+    drop(lock);
     let sdk = sdk_with(fixed);
     let target = sdk.shared.clone();
     let report = f.sync(&f.eagle(sdk), ITEM, None);

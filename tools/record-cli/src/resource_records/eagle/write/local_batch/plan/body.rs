@@ -64,8 +64,12 @@ fn relation_endpoints<'a>(manifest: &'a Value, id: &'a str) -> impl Iterator<Ite
     crate::resource_records::eagle::projection::array(manifest, "relations")
         .iter()
         .filter(move |edge| edge["id"] == id)
-        .flat_map(|edge| ["from", "to"].map(|side| edge[side].as_str()))
-        .flatten()
+        .flat_map(|edge| {
+            edge["from"]
+                .as_str()
+                .into_iter()
+                .chain(edge["to"].as_str().filter(|_| edge["terminal"] != true))
+        })
         .filter_map(|reference| ExactRef::parse(reference).ok().map(|r| r.version_ref()))
 }
 

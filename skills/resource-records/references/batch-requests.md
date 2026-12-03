@@ -12,7 +12,7 @@ Eagle 请求的预检显式加 `--adapter eagle`；`body_file` 和 `expected_ind
 
 请求文件使用 UTF-8，最多 1 MiB（1,048,576 字节）。此上限只针对 YAML，不限制所引用原件的大小。
 
-无绑定时，预检只读请求及引用的本地文件。通过时返回 `static-passed`、请求中的库 ID、从 1 起的操作编号及适用的原件路径和 SHA-256；每项的 `unchecked` 列出未核实的前提。Eagle 可另传主索引绑定检查已存正文；不连接 Eagle。静态通过不证明基版存在或编号已分配。应用须显式绑定同一库 ID；可选[单项主索引预览](#预览单项主索引变更)。
+原生 CLI 无绑定时只读请求及引用的本地文件。通过时返回 `static-passed`、请求中的库 ID、从 1 起的操作编号及适用的原件路径和 SHA-256；每项的 `unchecked` 列出未核实的前提。传入 Eagle 主索引绑定时会另读主 JSON，检查库身份并报告已存正文超限；仍不连接 Eagle。静态通过不证明基版存在或编号已分配。应用须显式绑定同一库 ID；可选[单项主索引预览](#预览单项主索引变更)。
 
 | 适配器 | 应用范围 |
 | --- | --- |
@@ -25,11 +25,11 @@ Eagle 批次在短锁内读最新 JSON、按序计划并原子提交本地变更
 
 ## Eagle 版本登记与订正
 
-从下表选择意图。可复制的单项请求见[隔离示例](eagle-examples.md#eagle-隔离版本登记)；[版本请求 schema](eagle-version-request.schema.json)只描述这些单项示例，不覆盖批量写法。其他写法见[通用请求字段](#请求字段)。
+从下表选择意图。可复制的单项请求见[隔离示例](eagle-examples.md#eagle-隔离版本登记)；[版本请求 schema](eagle-version-request.schema.json)覆盖单项订正，以及把 `request_id` 放在**操作项**的自动领号和后继登记。它不是全部合法请求的校验器：CLI 也支持下述根级登记键和多项批次。其他动作见[通用请求字段](#请求字段)。
 
 | 意图 | 字段与结果 |
 | --- | --- |
-| 首次登记，系统领号 | `action: register`，必填 `target_id: auto`、`request_id`、`source` 和 `title`（与 `source` 同属操作项）。可带操作级元数据及 `expected_sha256`。不带 `ref`；本地保存后得到新 ID 的当前 `v1`。已知首次登记引用仍可用显式 `ref`。 |
+| 首次登记，系统领号 | `action: register`，操作项填 `target_id: auto`、`source` 和 `title`，另按下文提供 `request_id`。可带操作级元数据及 `expected_sha256`。不带 `ref`；本地保存后得到新 ID 的当前 `v1`。已知首次登记引用仍可用显式 `ref`。 |
 | 旧资料当时成立，现在要发新版 | `action: register`，必填 `successor_of`（同库确切**整版**）及库内稳定的 `request_id`。不要填结果 `ref`。省略 `target_id` 保留 ID；`auto` 领库内下一号；核准映射可给未占用的正十进制**字符串**，如 `"73"`，不带前导零。沿革内续发 `vN`，换号也不从 v1 重计。 |
 | 旧值录错，只改那一版 | `action: metadata-update`，给整版 `ref`、`expected` 与 `set`，不领号、不发后继。见[独立订正示例](../examples/eagle-edit-version.yaml)与[请求字段](#请求字段)。若已发布索引标题正确、仅条目名字错，走[名称同步维护](cli-operations.md#显式维护恢复与旧归档)。 |
 
@@ -63,7 +63,7 @@ operations:
     source: second.png
 ```
 
-这只是请求形状；须先准备获准原件和目标库。静态预检不绑定库，多项不提供绑定预览；实际编号及每项状态须在应用结果中核对。
+这只是请求形状；须先准备获准原件和目标库。原生 CLI 可不绑定库做静态预检；多项不支持 `--preview`。实际编号及每项状态须在绑定应用的结果中核对。
 
 ### 预览单项主索引变更
 

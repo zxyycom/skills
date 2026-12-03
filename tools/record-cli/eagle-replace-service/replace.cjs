@@ -36,11 +36,10 @@ async function prepareReplacement(item, target, check) {
   const source = await openPlain(sourcePath, check);
   let prepared = false;
   try {
-    if (!outsideLibrary(source.realFile, library)) return null;
     if (expectedSha256 !== undefined && !await matchesOldOriginal(item, target, source, check)) return null;
     prepared = true;
     // Keep the verified source handle until the path-based SDK call settles.
-    return { invoke: () => Reflect.apply(replace, item, [source.realFile]), file: source.file };
+    return { invoke: () => Reflect.apply(replace, item, [source.filePath]), file: source.file };
   } finally {
     if (!prepared) await source.file.close();
   }

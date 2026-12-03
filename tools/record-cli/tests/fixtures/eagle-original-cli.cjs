@@ -199,6 +199,7 @@ async function verify(root) {
   f.items.get("READ-A").filePath = item;
   await f.controller.start("read");
   try {
+    assert.ok((await f.settings.read()).session, f.messages.at(-1)?.message);
     const cold = await fetch(f, index, "demo", f.library, cache, 0);
     assert.equal(cold.cacheStatus, "miss");
     assert.equal(cold.sha256, sha(bytes));
@@ -206,8 +207,6 @@ async function verify(root) {
     assert.deepEqual(f.calls.lookups, ["READ-A"]);
 
     // Same bytes at a different physical path or logical library are not a cache hit.
-    const wrong = await fetch(f, index, "demo", f.other, cache, 1);
-    assert.match(wrong.message, /different library/);
     const unicodeWrong = await fetch(f, index, "demo", kelvin, cache, 1);
     assert.match(unicodeWrong.message, /different library/);
     const otherIndex = path.join(root, "other.json");
@@ -221,8 +220,8 @@ async function verify(root) {
     const warm = await fetch(f, index, "demo", f.library, cache, 0);
     assert.equal(warm.cacheStatus, "hit");
     assert.equal(warm.path, cold.path);
-    const unicodeOffline = await fetch(f, index, "demo", kelvin, cache, 1);
-    assert.match(unicodeOffline.message, /service is stopped/);
+    const wrongPhysicalCache = await fetch(f, index, "demo", f.other, cache, 1);
+    assert.match(wrongPhysicalCache.message, /service is stopped/);
     const otherItem = path.join(root, "other-item.json");
     await fs.writeFile(otherItem, JSON.stringify(manifest("demo", bytes, "READ-B")));
     const wrongItem = await fetch(f, otherItem, "demo", f.library, cache, 1);

@@ -1,4 +1,5 @@
 use super::*;
+mod body;
 mod native;
 use crate::resource_records::eagle::sha;
 use std::{cell::Cell, fs, path::PathBuf};
@@ -85,9 +86,7 @@ fn concurrent_auto_claims_exclude_same_key_but_replan_after_another_author() {
                     .has_unsettled_imports(None)
                     .unwrap()
             );
-            assert_eq!(reg.filename, "asset.bin");
-            assert_eq!(reg.sha256, sha(b"media"));
-            assert_eq!(fs::read(&reg.source).unwrap(), b"media");
+            assert_eq!(reg.reference, "11@v1");
             let busy = fixture.run(
                 &first,
                 &MediaFixture {
@@ -150,32 +149,27 @@ fn oversized_final_registration_blocks_the_whole_batch_before_media() {
     let f = Fixture::new(10);
     let before = f.index.require().unwrap().bytes;
     let body = format!("#\n{}", "💡".repeat(999));
-    fs::write(f.request.with_file_name("long.md"), &body).unwrap();
-    for field in [
-        format!("body: {}", json!(body)),
-        "body_file: long.md".into(),
-    ] {
-        let yaml = format!(
-            "library_id: demo\nrequest_id: two\noperations:\n- {{action: register, target_id: auto, title: Valid, source: asset.bin}}\n- {{action: register, target_id: auto, title: Oversize, source: asset.bin, {field}}}\n"
-        );
-        let request =
-            Request::parse_eagle(&yaml, &f.request, Some(f.index.library_path())).unwrap();
-        let report = f.run(
-            &request,
-            &MediaFixture {
-                discover: &|_, _| panic!("oversize batch reached discovery"),
-                import: &|_| panic!("oversize batch reached import"),
-            },
-        );
-        assert!(
-            report["reason"].as_str().is_some_and(
-                |s| s.contains("12@v1: body has 1001 Unicode code points (limit 1000)")
-            ),
-            "{report}"
-        );
-        assert_eq!(f.index.require().unwrap().bytes, before);
-        assert!(!f.index.edit().unwrap().has_unsettled_imports(None).unwrap());
-    }
+    let yaml = format!(
+        "library_id: demo\nrequest_id: two\noperations:\n- {{action: register, target_id: auto, title: Valid, source: asset.bin}}\n- {{action: register, target_id: auto, title: Oversize, source: asset.bin, body: {}}}\n",
+        json!(body)
+    );
+    let request = Request::parse_eagle(&yaml, &f.request, Some(f.index.library_path())).unwrap();
+    let report = f.run(
+        &request,
+        &MediaFixture {
+            discover: &|_, _| panic!("oversize batch reached discovery"),
+            import: &|_| panic!("oversize batch reached import"),
+        },
+    );
+    assert_eq!(report["status"], "stopped");
+    assert!(
+        report["reason"]
+            .as_str()
+            .is_some_and(|s| s.contains("12@v1") && s.contains("1001") && s.contains("1000")),
+        "{report}"
+    );
+    assert_eq!(f.index.require().unwrap().bytes, before);
+    assert!(!f.index.edit().unwrap().has_unsettled_imports(None).unwrap());
 }
 
 #[test]
@@ -189,11 +183,10 @@ fn initial_edit_lock_timeout_never_claims_import_or_changes_main() {
     let before = fixture.index.require().unwrap().bytes;
     let lock = fixture.index.edit().unwrap();
     let first = fixture.run(&request, &prohibited);
+    assert_eq!(first["status"], "stopped");
     assert!(
-        first["reason"]
-            .as_str()
-            .unwrap()
-            .contains("after 6 retries")
+        first["reason"].as_str().unwrap().contains("EDIT_BUSY"),
+        "{first}"
     );
     assert!(!lock.has_unsettled_imports(None).unwrap());
     assert_eq!(fixture.index.require().unwrap().bytes, before);
@@ -203,7 +196,7 @@ fn initial_edit_lock_timeout_never_claims_import_or_changes_main() {
 fn stale_root_guard_is_checked_before_and_after_verified_media() {
     let fixture = Fixture::new(0);
     let initial = fixture.index.require().unwrap();
-    let guard = format!("expected_index_sha256: '{}'\n", initial.projection.revision);
+    let guard = format!("expected_index_sha256: '{}'\n", sha(&initial.bytes));
     let request = fixture.auto("root-guard", &guard);
     let observed = fixture.run(
         &request,
@@ -222,13 +215,23 @@ fn stale_root_guard_is_checked_before_and_after_verified_media() {
         observed["operations"][0]["evidence"]["itemId"],
         "NativeGuard"
     );
+    assert_eq!(
+        observed["operations"][0]["evidence"]["importStatus"],
+        "confirmed"
+    );
+    assert_eq!(
+        observed["operations"][0]["evidence"]["localCommitted"],
+        false
+    );
     assert!(
         observed["reason"]
             .as_str()
             .unwrap()
             .contains("expected_index_sha256")
     );
-    assert_eq!(fixture.index.require().unwrap().manifest["idHighWater"], 0);
+    let mut edited = initial.bytes.clone();
+    edited.push(b' ');
+    assert_eq!(fixture.index.require().unwrap().bytes, edited);
     let stale = fixture.run(
         &request,
         &MediaFixture {
@@ -242,18 +245,65 @@ fn stale_root_guard_is_checked_before_and_after_verified_media() {
             .unwrap()
             .contains("expected_index_sha256")
     );
+    assert_eq!(fixture.index.require().unwrap().bytes, edited);
 }
 
 #[test]
 fn lost_import_response_reconciles_unique_key_without_reimport() {
     let fixture = Fixture::new(3);
     let request = fixture.auto("lost", "");
+    let original_index = fixture.index.require().unwrap().bytes;
+    let displaced = std::cell::RefCell::new(None);
+    let before_add = fixture.run(
+        &request,
+        &MediaFixture {
+            discover: &|reg, pending| {
+                assert!(!pending);
+                // The prepared receipt exists by discovery. Make its next write
+                // fail without permission tricks or a race with another process.
+                let key_hash = super::super::digest_value(&reg.key).unwrap();
+                let receipt = fixture.index.sidecar(&format!("import-{key_hash}.json"));
+                let backup = receipt.with_extension("saved-for-test");
+                fs::rename(&receipt, &backup).unwrap();
+                fs::create_dir(&receipt).unwrap();
+                displaced.replace(Some((receipt, backup)));
+                Ok(None)
+            },
+            import: &|_| panic!("Add passed a failed write-ahead guard"),
+        },
+    );
+    assert_eq!(
+        before_add["operations"][0]["status"], "not-applied",
+        "{before_add}"
+    );
+    assert!(
+        before_add["operations"][0]["evidence"]
+            .get("importStatus")
+            .is_none()
+    );
+    assert!(
+        before_add["reason"]
+            .as_str()
+            .unwrap()
+            .contains("file must be regular")
+    );
+    assert_eq!(fixture.index.require().unwrap().bytes, original_index);
+    let (receipt, backup) = displaced.into_inner().expect("fault injected at discovery");
+    fs::remove_dir(&receipt).unwrap();
+    fs::rename(backup, receipt).unwrap();
+
     let attempts = Cell::new(0);
     let marker = std::cell::RefCell::new(String::new());
     let first = fixture.run(
         &request,
         &MediaFixture {
-            discover: &|_, _| Ok(None),
+            discover: &|_, pending| {
+                assert!(
+                    !pending,
+                    "the restored prepared receipt must allow the first Add"
+                );
+                Ok(None)
+            },
             import: &|reg| {
                 attempts.set(attempts.get() + 1);
                 marker.replace(reg.key.clone());

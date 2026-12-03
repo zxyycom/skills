@@ -300,18 +300,14 @@ fn reconcile(
     let Some(candidate) = journal.pending()? else {
         return Ok(Reconciliation::None);
     };
-    let detail = match Observed::read(local, eagle, journal.item()) {
-        Ok(mut observed) if observed.mark.target_sha256 == candidate.target_sha256 => {
+    let detail = match read_candidate(local, eagle, journal.item(), &candidate.target_sha256) {
+        Ok(mut observed) => {
             observed.mark.local_revision = candidate.local_revision;
             report.index = IndexStage::Reconciled {
                 target_sha256: observed.mark.target_sha256.clone(),
             };
             return Ok(Reconciliation::Confirmed(Box::new(observed)));
         }
-        Ok(observed) => format!(
-            "observed {}; neither a prior nor a third digest proves the SDK did not apply; do not replay",
-            observed.mark.target_sha256
-        ),
         Err(error) => error,
     };
     report.index = IndexStage::Unknown {
@@ -319,6 +315,22 @@ fn reconcile(
         detail,
     };
     Ok(Reconciliation::Blocked)
+}
+
+fn read_candidate(
+    local: &LocalIndex,
+    eagle: &Eagle,
+    item: &str,
+    expected: &str,
+) -> Result<Observed, String> {
+    let bytes = eagle.read_original_bytes(item, index::MAX_INDEX)?;
+    let actual = sha(&bytes);
+    if actual != expected {
+        return Err(format!(
+            "observed {actual}; neither a prior nor a third digest proves the SDK did not apply; do not replay"
+        ));
+    }
+    Observed::decode(local, eagle, item, bytes)
 }
 
 fn accept_candidate(local: &LocalIndex, journal: &mut Journal, mark: Mark) -> Result<(), String> {

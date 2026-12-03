@@ -1,10 +1,21 @@
 # Eagle 隔离示例
 
-只审请求形状和输入字节，选[离线预检](#yaml-离线预检示例)；要核对实际领号、订正或后继，选[隔离版本登记](#eagle-隔离版本登记)。两者都使用同版程序与样例。
+只审请求形状和输入字节，选[离线预检](#yaml-离线预检示例)；要核对领号、订正或后继，选[隔离版本登记](#eagle-隔离版本登记)。两条路径都先定位已验真的同版包和程序。以下 PowerShell 示例使用 `$rr` 直调包内 CLI，不使用项目 wrapper 或 PATH 上的同名程序。
+
+```powershell
+$pkg = 'D:/sandbox/candidate/resource-records'  # 换成已按交付清单验真的包目录
+$rr = Join-Path $pkg 'bin/resource-records.exe'
+$version = (Get-Content -Raw -LiteralPath "$pkg/native-runtime.json" | ConvertFrom-Json).runtimeVersion
+if ((& $rr --version) -cne "resource-records $version") { throw '包和程序版本不符' }
+$help = (& $rr --help) -join "`n"
+if (!$help.Contains('--index-path') -or !$help.Contains('  sync ') -or !$help.Contains('  restore ')) {
+  throw '该程序未提供本地主索引命令；按其同版说明操作'
+}
+```
 
 ## YAML 离线预检示例
 
-离线预检只需同版程序、随包 YAML 和登记的本地原件，不接触 Eagle。把四个请求复制到同一新目录：
+离线预检只需同版程序、所选随包 YAML 和请求引用的本地原件，不接触 Eagle。把要检查的请求文件复制到一个新目录：
 
 | 请求文件 | 验证什么 |
 | --- | --- |
@@ -13,7 +24,7 @@
 | [eagle-edit-version.yaml](../examples/eagle-edit-version.yaml) | 对已有版本的字段用整版引用独立单项订正。 |
 | [eagle-remove-relation.yaml](../examples/eagle-remove-relation.yaml) | 按 ID 解除关系；不删除原件。 |
 
-从该新目录执行以下 PowerShell，写入与登记摘要对应的两张 16×16 合成 PNG：
+仅当所选请求含 `source`，才从该新目录执行以下 PowerShell，创建 `originals/` 并写入与示例摘要对应的两张 16×16 合成 PNG：
 
 ```powershell
 New-Item -ItemType Directory originals | Out-Null
@@ -23,13 +34,13 @@ New-Item -ItemType Directory originals | Out-Null
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNYm3SEJMQwqmFUw/DVAAAt9dMQr3Le5gAAAABJRU5ErkJggg=='))
 ```
 
-逐份运行 `resource-records batch --adapter eagle --request-file <文件名> --json`；核对 `static-passed`、操作顺序、登记原件 SHA-256 与 `unchecked`。可在 YAML 副本中把**第二项**的 `expected_sha256` 改成第一项的摘要：预检应拒绝，证明格式正确不等于实际字节匹配。自行替换素材时须重新核准和钉住摘要，见[锁定登记字节](batch-requests.md#锁定登记字节)。
+逐份运行 `& $rr batch --adapter eagle --request-file <文件名> --json`（替换文件名占位符）；核对 `static-passed`、操作顺序、登记原件 SHA-256 与 `unchecked`。可在 `eagle-register-pack.yaml` 的副本中把**第二项**的 `expected_sha256` 改成第一项的摘要：预检应拒绝，证明格式正确不等于实际字节匹配。自行替换素材时须重新核准和钉住摘要，见[锁定登记字节](batch-requests.md#锁定登记字节)。
 
 这四份样例到静态预检即结束，不判定目标 ID 是否已存在。要演练应用，使用下一节的专用夹具。
 
 ## Eagle 隔离版本登记
 
-只编写请求时，从下表取所需的一份；含 `source` 的样例另按[离线预检](#yaml-离线预检示例)准备合成 PNG。要演练应用，把四份请求放在同一新目录内，按表依次执行。仅在获准的隔离库或 SDK 夹具中使用下列空主索引，另存到全新的库外 `demo-local/main.json`；登记需原生导入接口及同库原件读取会话。只有演练发布才需要固定条目及[写权限](eagle-write.md#eagle-写入启用门槛)。
+只编写请求时，从下表取所需的一份。要演练应用，把四份请求放在同一新目录内，按[离线预检](#yaml-离线预检示例)准备合成 PNG，再按表依次执行。下列空主索引只用于全新的专用隔离库或 SDK 夹具：创建库外 `demo-local/`，将 JSON 保存为其中全新的 `main.json`（UTF-8，无 BOM）。它不是现有库的默认配置或恢复模板。样例路径和 `demo-eagle` 不能证明当前活动库已绑定；在真实 Eagle 执行时先核实隔离库、本地写入和原件导入授权。登记需原生导入接口及同库原件读取会话。只有演练发布才需要固定条目及[替换与展示权限](eagle-write.md#eagle-写入启用门槛)。
 
 ```json
 {"schemaVersion":2,"libraryId":"demo-eagle","idHighWater":0,"resources":[],"relations":[],"currentByLineage":{},"receipts":{}}
@@ -43,15 +54,7 @@ New-Item -ItemType Directory originals | Out-Null
 | [eagle-successor-replace.yaml](../examples/eagle-successor-replace.yaml) | 从 v2 换原件并映射到未占用的 `"73"`；结果为 `73@v3`，默认不启用，当前仍在 `1@v2`。旧条目不改绑新原件。 |
 
 ```powershell
-# 从隔离请求目录运行；把路径换成已按交付清单验真的候选包，不从 PATH 找同名程序。
-$pkg = 'D:/sandbox/candidate/resource-records'
-$rr = Join-Path $pkg 'bin/resource-records.exe'
-$version = (Get-Content -Raw -LiteralPath "$pkg/native-runtime.json" | ConvertFrom-Json).runtimeVersion
-if ((& $rr --version) -cne "resource-records $version") { throw '包和程序版本不符' }
-$help = (& $rr --help) -join "`n"
-if (!$help.Contains('--index-path') -or !$help.Contains('--expected-target-sha256')) {
-  throw '该程序不是本地主索引候选；按该版本随包说明操作'
-}
+# 从隔离请求目录运行，沿用页首已核对的 $rr。
 $files = 'eagle-first-auto.yaml','eagle-successor-reuse.yaml',
          'eagle-correct-version.yaml','eagle-successor-replace.yaml'
 foreach ($file in $files) {  # 只审一份时，将 $files 改为只含该文件的数组
@@ -63,6 +66,7 @@ foreach ($file in $files) {  # 只审一份时，将 $files 改为只含该文�
 以下命令选第一项；后续依次将 `$file` 改为 `$files[1]` 至 `$files[3]`，每次单独执行。核准隔离库和本次写入；可先[预览单项主索引变更](batch-requests.md#预览单项主索引变更)，中断按[登记对账](batch-requests.md#恢复与对账)处理。
 
 ```powershell
+# 换成获准的隔离库和刚准备的库外主 JSON。
 $bound = '--adapter','eagle','--library','D:/sandbox/demo.library','--library-id','demo-eagle',
          '--index-path','D:/sandbox/demo-local/main.json'
 $file = $files[0]
@@ -90,6 +94,6 @@ if ($LASTEXITCODE -ne 0) { throw '前序回读失败' }
 
 在 `show` 的 `result.selected` 比对 `snapshot`、`current` 和 `parent`；在 `fetch` 的 `result` 核对 `ref` 与 `sha256`：前两版对应第一张 PNG，第三版对应第二张。追溯应为 `73@v3 → 1@v2 → 1@v1`。这些步骤不发布固定副本。
 
-仅在隔离写传输已验证、选好同库固定条目 ID 并获准替换和更新展示后，才按[发布契约](eagle-write.md#显式发布与恢复)执行 `& $rr sync @bound --json`；读 `result.index` 和 `result.display`，未知先对账。然后按主索引中的媒体条目 ID 核对两个媒体条目（不计索引），不以同名搜索验收。预期：旧原件条目显示 v2 标题，注释按 v2（当前）、v1 并列；新原件条目显示 v3 标题，注释仅为 v3 的正文，没有版本标题或当前标记。分别记录本地回读、固定副本、API 展示回读及客户端实看。以上是验收预期，不是实机结果。
+仅在隔离写传输已验证、获准替换和更新展示后，按[固定项绑定](cli-operations.md#eagle-当前索引)给当前进程设置已核准的同库固定条目 ID，再执行 `& $rr sync @bound --json`。按[发布契约](eagle-write.md#显式发布与恢复)读 `result.index` 和 `result.display`，未知先对账。然后按主索引中的媒体条目 ID 核对两个媒体条目（不计索引），不以同名搜索验收。预期：旧原件条目显示 v2 标题，注释按 v2（当前）、v1 并列；新原件条目显示 v3 标题，注释仅为 v3 的正文，没有版本标题或当前标记。分别记录本地回读、固定副本、API 展示回读及客户端实看。以上是验收预期，不是实机结果。
 
 要试另外两种[后继组合](batch-requests.md#eagle-版本登记与订正)，**分别从已完成订正、尚未执行末行的隔离基线开始**。复制末行请求并给新意图独立的 `request_id`：同号换原件只去掉 `target_id`，预期 `1@v3`、新原件摘要；换号复用只去掉 `source` 和 `expected_sha256`，预期 `73@v3`、仍为 v2 的原件摘要。默认都不启用。
