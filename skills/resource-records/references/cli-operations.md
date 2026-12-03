@@ -25,6 +25,13 @@ Eagle 的 `show`、`trace`、`fetch` 和绑定库的 `batch --preview` / `--appl
 
 批次应用前，由库维护方完成[隔离验收和 Windows 插件绑定](eagle-write.md)。涉及 Eagle 条目展示时，CLI 还需 Eagle 内置 HTTP v2（Build 21+）；资料变更的展示与固定索引分别核对。仅修名称的维护操作及其不同的回执边界见[显式维护](#显式维护恢复与旧归档)。
 
+## Eagle 原生条目与未登记资源
+
+1. **区分范围**：`show` 查固定索引，手工拖入的普通条目未必已登记。资源 ID／确切引用与 Eagle 原生条目 ID 是不同身份；资源集合、标签与原生文件夹、标签也分别独立。
+2. **查询或操作原生字段**：使用 Eagle 官方 MCP Server 插件附带的 CLI 或 Eagle 界面，无需要求用户手工查找。先用 CLI 的 `list`、`help` 核对入口；`call` 需要 Eagle 和插件服务运行，再用 `get_app_info` 核实当前活动库是获准目标。用 `item_query`、`item_get`、`item_get_selected` 查条目和选区，`tag_get`、`folder_get` 查标签和文件夹。取得写授权后，按帮助使用 `item_add_tags`／`item_remove_tags` 和 `item_add_to_folders`／`item_remove_from_folders`；核对返回 JSON 的 `success`，进程退出码不足以证明成功。入口不可用时说明缺口。
+3. **核对同步边界**：CLI 实际导入新原件时，本次显式 `tags` 随条目写入一次；此后修改资源卡 `tags`／`collections` 不自动同步原生标签／文件夹。原生修改也不更新资源索引、版本或关系；受管内部标签、条目注释和清单交由受管流程维护。
+4. **处理未受管条目**：当前没有按原 ID 原位纳管任意原生条目的通用入口。保留原条目，交维护方确认可行路径，避免重新导入。已有导入请求中断时，按[恢复与对账](batch-requests.md#恢复与对账)核实原请求及回执；该恢复流程不是认领普通条目的方式。
+
 ## show：列表、筛选、搜索、详情
 
 | 任务 | 参数 |

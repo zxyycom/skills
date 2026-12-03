@@ -4,7 +4,7 @@ description: >-
   从 Markdown 记录或 Eagle 库查找资源、追溯版本和素材关系、取回验真文件，
   或用 YAML 请求登记及编辑资源。
 metadata:
-  version: "23"
+  version: "24"
 ---
 
 # Resource Records
@@ -17,6 +17,7 @@ metadata:
 | 要回答的问题 | 入口 | 核对结果 |
 | --- | --- | --- |
 | 有哪些候选？这个 ID 指什么？ | [`show`](references/cli-operations.md#show列表筛选搜索详情) 列表、搜索或回读 ID；按适配器选择正文搜索。 | 看命中字段、分页和确切版本；候选不等于已经选用。 |
+| 资源索引未收录的 Eagle 条目在哪里？如何操作原生标签或文件夹？ | [原生条目与未登记资源](references/cli-operations.md#eagle-原生条目与未登记资源)。 | 改查原生条目；原生修改不更新资源索引，未受管条目不能通过恢复认领。 |
 | 哪个文件是实际输入？还有哪里用了它？ | `trace` 从指定版本／成员追溯；要汇集整版成员关系才加 `--include-members`。 | 区分实际输入与普通参考，检查方向、证据、终点及截断。 |
 | 如何把这个版本交给制作工具？ | `fetch` 指定版本，图包按成员取件。 | 直接使用查询返回的确切引用，核对返回的库、引用、SHA-256 和本机缓存位置；缓存副本不是备份。 |
 | 首次领号、订正旧值，还是从旧版发后继？ | Eagle 的[版本登记与订正](references/batch-requests.md#eagle-版本登记与订正)；从[隔离示例](references/examples.md#eagle-隔离版本登记)选一份 YAML。 | 订正只改指定版；可选单项库预览，应用仍须写授权。分别核对索引中的确切版本和 Eagle 条目展示。 |
