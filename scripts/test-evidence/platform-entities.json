@@ -3,6 +3,10 @@
   "entities": [
     {
       "platform": "windows",
+      "locator": "cargo:lib:record_cli > resource_records::eagle::tests::companion::local_http_unknown_after_save_confirms_same_id_without_resending"
+    },
+    {
+      "platform": "windows",
       "locator": "cargo:lib:record_cli > resources::tests::case_mismatch_aliases_do_not_repeat_directory_enumeration"
     },
     {

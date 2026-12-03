@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod replacement_recovery;
+
 const REGISTER: &str = "library_id: fixture
 operations:
   - {action: register, ref: R@v1, source: unique-file-name.png, title: Original, tags: [original]}

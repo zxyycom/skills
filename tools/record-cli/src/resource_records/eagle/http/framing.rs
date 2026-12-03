@@ -10,9 +10,24 @@ pub(super) fn read_response(
     reader: impl Read,
     read_error_envelope: bool,
 ) -> Result<(u16, Value), String> {
+    read_response_inner(reader, read_error_envelope, false)
+}
+
+pub(super) fn read_framed_response(reader: impl Read) -> Result<(u16, Value), String> {
+    read_response_inner(reader, true, true)
+}
+
+fn read_response_inner(
+    reader: impl Read,
+    read_error_envelope: bool,
+    require_length: bool,
+) -> Result<(u16, Value), String> {
     let mut reader = BufReader::new(reader);
     let header = read_header(&mut reader)?;
     let (status, length) = response_head(&header, read_error_envelope)?;
+    if require_length && length.is_none() {
+        return Err("missing content length".into());
+    }
     let body = read_body(&mut reader, length)?;
     let envelope = serde_json::from_slice(&body).map_err(|_| "invalid HTTP response JSON")?;
     Ok((status, envelope))
@@ -44,7 +59,7 @@ fn response_head(header: &[u8], read_error_envelope: bool) -> Result<(u16, Optio
         .ok_or("invalid HTTP headers")?
         .split("\r\n");
     let status = parse_status(lines.next().ok_or("missing HTTP status")?)?;
-    if status != 200 && !(read_error_envelope && (400..=599).contains(&status)) {
+    if status != 200 && !(read_error_envelope && (status == 202 || (400..=599).contains(&status))) {
         return Err(format!("HTTP {status}; check Eagle and enabled MCP tools"));
     }
     Ok((status, content_length(lines)?))

@@ -197,23 +197,8 @@ impl Eagle {
         expected: &str,
         submission: &Replacement,
     ) -> Result<Loaded, String> {
-        let mut delay = Duration::from_millis(50);
-        loop {
-            let observed = self.fixed_current(id);
-            let Replacement::Submitted(pending) = submission else {
-                return observed;
-            };
-            let waiting = match &observed {
-                Ok(state) => state.revision == expected,
-                Err(e) => e.starts_with("Eagle INDEX_UNAVAILABLE:"),
-            };
-            let remaining = pending.until.saturating_duration_since(Instant::now());
-            if !waiting || remaining.is_zero() {
-                return observed;
-            }
-            thread::sleep(delay.min(remaining));
-            delay = (delay * 2).min(Duration::from_millis(750));
-        }
+        let _ = (expected, submission);
+        self.fixed_current(id)
     }
 
     fn confirm_fixed_replacement(

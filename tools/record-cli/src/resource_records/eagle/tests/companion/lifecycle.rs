@@ -32,3 +32,11 @@ fn companion_plugin_keeps_one_watcher_and_surfaces_watcher_failure() {
 fn trial_plugin_prevents_concurrent_submit_and_reports_missing_receipt_after_sdk() {
     plugin_fixture("eagle-plugin-lifecycle.test.cjs", "trial lifecycle");
 }
+
+#[test]
+fn replacement_plugin_reports_http_boundary_and_sdk_uncertainty() {
+    plugin_fixture(
+        "eagle-replace-service.test.cjs",
+        "loopback replacement preserves boundaries and reports SDK uncertainty",
+    );
+}

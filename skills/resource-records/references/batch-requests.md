@@ -17,6 +17,8 @@ resource-records batch --request-file edit.yaml --json
 | Markdown | 只对已有资源卡做 `metadata-update`，且 `expected`、`set` 均只含 `tags`。可无损更新时保留无关字段、正文与用途选择，并更新派生索引。现有索引及源卡必须通过前置核对；其他操作或字段（包括 `title`）整批在首项写入前拒绝，不自动转换成手编卡。 |
 | Eagle | 固定 ID 写入默认关闭。登记、元数据（含备注）、关系编辑与冻结图包须满足[写入门槛](eagle-write.md#eagle-写入启用门槛)，并显式[绑定固定索引插件](eagle-write.md#绑定-windows-后台伴随插件)后才能应用；静态预检不需要插件。 |
 
+上表的固定索引插件绑定仅适用于仍配套旧信箱插件的已安装版本。[Windows HTTP 替换原型](eagle-write.md#windows-http-替换原型)仅为本地源码快照，未发布、未安装，不构成新的 Change 已实施，也不是日用批次的写入入口。
+
 能力检查在首项写入前拒绝已知不支持的操作；需要实际库状态的前提随后逐项检查。Eagle 的登记、订正、选当前版和复用由 CLI 处理。CLI 从固定索引回读发布结果；对直接绑定的 Eagle 条目，按条目 ID 更新并独立核对名称和受管备注，不替换原件字节、标签或文件夹。两者分别确认，见[写入与验收](eagle-write.md)。
 
 ## Eagle 版本登记与订正

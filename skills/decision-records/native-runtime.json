@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "role": "decision-records",
   "runtimeVersion": "0.2.25",
-  "sourceHash": "1d5c1468d9fc12c84969b90981d4ff86bdb086704ded8582520b85e84b8cb6d6",
+  "sourceHash": "180bece4184a328f6d811d33c3ee318245cfdfb87b051653e923712c13ad70b7",
   "targets": [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc"

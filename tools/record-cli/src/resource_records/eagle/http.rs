@@ -1,7 +1,7 @@
 //! Loopback HTTP: existing V4 tools for originals, built-in Web API v2 for card displays.
 
 mod framing;
-use framing::read_response;
+use framing::{read_framed_response, read_response};
 
 use super::{Eagle, valid_item_id};
 use serde_json::{Value, json};
@@ -43,7 +43,6 @@ impl Tool {
 // This is an adapter hook for the Plugin SDK, not an HTTP tool.
 // Rejected means the invocation has finished with an explicit failure.
 pub(super) enum Replacement {
-    Submitted(super::service::Pending),
     Rejected,
     NotInvoked,
     Unconfirmed,
@@ -109,7 +108,7 @@ pub(super) struct Loopback;
 impl Transport for Loopback {
     fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError> {
         let request = wire_request(tool, params).map_err(CallError::NotSent)?;
-        exchange(&request, TIMEOUT, tool)
+        exchange(&request, TIMEOUT, tool, false)
             .and_then(|(status, envelope)| response_data(tool, status, envelope))
             .map_err(|err| err.with_tool(tool))
     }
@@ -120,6 +119,7 @@ struct WireRequest {
     method: &'static str,
     path: String,
     body: String,
+    authorization: Option<String>,
 }
 
 fn wire_request(tool: Tool, params: Value) -> Result<WireRequest, String> {
@@ -160,6 +160,7 @@ fn wire_request(tool: Tool, params: Value) -> Result<WireRequest, String> {
         method,
         path,
         body,
+        authorization: None,
     })
 }
 
@@ -191,12 +192,14 @@ fn exchange(
     request: &WireRequest,
     timeout: Duration,
     tool: Tool,
+    replacement: bool,
 ) -> Result<(u16, Value), CallError> {
     let WireRequest {
         address,
         method,
         path,
         body,
+        authorization,
     } = request;
     let deadline = Instant::now() + timeout;
     let stream = TcpStream::connect_timeout(address, timeout)
@@ -205,15 +208,61 @@ fn exchange(
     // The plugin accepts HTTP/1.0. Do not negotiate chunking, redirects,
     // proxies or compression. Connection: close is a request, not a delimiter
     // when the response already declares its length.
+    let auth = authorization
+        .as_ref()
+        .map(|token| format!("Authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
     let headers = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        "{method} {path} HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\n{auth}Content-Length: {}\r\n\r\n",
         body.len()
     );
     stream
         .write_all(headers.as_bytes())
         .and_then(|()| stream.write_all(body.as_bytes()))
         .map_err(|e| CallError::Unconfirmed(format!("write HTTP request: {e}")))?;
-    read_response(stream, matches!(tool, Tool::WebUpdate)).map_err(CallError::Unconfirmed)
+    if replacement {
+        read_framed_response(stream)
+    } else {
+        read_response(stream, matches!(tool, Tool::WebUpdate))
+    }
+    .map_err(CallError::Unconfirmed)
+}
+
+pub(super) struct FileReplacement<'a> {
+    pub(super) address: SocketAddr,
+    pub(super) token: &'a str,
+    pub(super) library: &'a str,
+    pub(super) id: &'a str,
+    pub(super) source: &'a str,
+    pub(super) prior: &'a str,
+}
+
+pub(super) fn replace_file(offer: FileReplacement<'_>) -> Replacement {
+    let FileReplacement {
+        address,
+        token,
+        library,
+        id,
+        source,
+        prior,
+    } = offer;
+    let request = WireRequest {
+        address,
+        method: "POST",
+        path: "/replace-file".into(),
+        body: ascii_json(
+            &json!({"library":library,"itemId":id,"filePath":source,"expectedSha256":prior})
+                .to_string(),
+        ),
+        authorization: Some(token.to_owned()),
+    };
+    match exchange(&request, TIMEOUT, Tool::WebUpdate, true) {
+        Ok((200, body)) if body["status"] == "replaced" => Replacement::Unconfirmed,
+        Ok((202, body)) if body["status"] == "unconfirmed" => Replacement::Unconfirmed,
+        Ok((status, _body)) if (400..=499).contains(&status) => Replacement::Rejected,
+        Err(CallError::NotSent(_)) => Replacement::NotInvoked,
+        _ => Replacement::Unconfirmed,
+    }
 }
 
 struct DeadlineStream {
@@ -333,55 +382,4 @@ fn import_receipt(value: &Value) -> Result<&str, String> {
 mod web_wire;
 
 #[cfg(test)]
-mod tests {
-    use super::{ascii_json, decode};
-    use std::io::{self, Read};
-
-    const RECEIPT: &str = r#"{"success":true,"data":[{"success":true,"itemId":"A"}]}"#;
-
-    #[test]
-    fn decodes_close_framing_and_refuses_incomplete_success_receipts() {
-        let close_delimited = format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{RECEIPT}");
-        assert_eq!(
-            decode(close_delimited.as_bytes()).unwrap()[0]["itemId"],
-            "A"
-        );
-        let truncated = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{RECEIPT}",
-            RECEIPT.len() + 1
-        );
-        let error = decode(truncated.as_bytes()).unwrap_err();
-        assert!(error.contains("incomplete HTTP body"), "{error}");
-    }
-
-    struct OpenAfterFrame;
-
-    impl Read for OpenAfterFrame {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            Err(io::Error::from(io::ErrorKind::WouldBlock))
-        }
-    }
-
-    #[test]
-    fn complete_length_delimited_receipt_does_not_wait_for_eof() {
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: {}\r\n\r\n{RECEIPT}",
-            RECEIPT.len()
-        );
-        // The peer has sent every declared byte but is not closing. Any attempt
-        // to read again would block; no wall-clock timing or real plugin needed.
-        let reader = response.as_bytes().chain(OpenAfterFrame);
-        assert_eq!(decode(reader).unwrap()[0]["itemId"], "A");
-    }
-
-    #[test]
-    fn request_ascii_json_round_trips_unicode_source_paths() {
-        let unicode = serde_json::json!({"path":"字形🎨.png"});
-        let wire = ascii_json(&unicode.to_string());
-        assert!(wire.is_ascii());
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&wire).unwrap(),
-            unicode
-        );
-    }
-}
+mod tests;

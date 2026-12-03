@@ -1,4 +1,4 @@
-use super::{plugin_fixture, *};
+use super::*;
 
 #[test]
 fn fixed_index_accepts_v2_upgrade_and_refuses_downgrade_before_sdk() {
@@ -21,14 +21,4 @@ fn fixed_index_accepts_v2_upgrade_and_refuses_downgrade_before_sdk() {
     assert!(declined.is_none());
     assert_eq!(f.probe.borrow().replacements, 1);
     assert_eq!(f.reopen_fixed().load().unwrap().revision, upgraded.revision);
-}
-
-#[test]
-fn companion_refuses_unbound_or_invalid_offers_and_never_replays_claimed_work() {
-    plugin_fixture("eagle-service-offers.test.cjs", "one-way offer guards");
-}
-
-#[test]
-fn companion_does_not_invoke_sdk_when_binding_is_revoked_during_target_read() {
-    plugin_fixture("eagle-service-offers.test.cjs", "withdrawn one-way offer");
 }
