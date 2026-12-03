@@ -51,9 +51,12 @@ fn sdk_true_is_not_followed_by_original_reads_and_failed_display_can_be_retried(
 
 #[test]
 fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
-    let f = Fixture::new();
+    let f = Fixture::with_library_name("K.library");
     f.seed(&manifest(1, "candidate", "", false));
-    let sdk = Sdk::owned(Default::default(), true);
+    let sdk = Sdk {
+        library_name: "K.library",
+        ..Sdk::owned(Default::default(), true)
+    };
     let target = sdk.shared.clone();
     let eagle = f.eagle(sdk);
     assert!(matches!(
@@ -81,7 +84,7 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
     assert!(matches!(report.display, DisplayStage::NotAttempted));
     assert!(f.journal("FIXED-B").pending().unwrap().is_none());
     let different_library =
-        LocalIndex::bind(&f.root.path().join("different.library"), "demo", &f.main).unwrap();
+        LocalIndex::bind(&f.library.with_file_name("K.library"), "demo", &f.main).unwrap();
     assert!(
         Journal::in_root(&different_library, ITEM, f.root.path())
             .unwrap()

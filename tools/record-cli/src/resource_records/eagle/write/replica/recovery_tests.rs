@@ -57,8 +57,7 @@ fn sync_checks_every_historical_body_before_replacing_or_displaying() {
             manifest(4, "remote", first, true)["resources"][0]["versions"][0]["file"].clone();
         snapshot
     };
-    let blocked = |snapshot: Value, expected: Value| {
-        f.seed(&snapshot);
+    let blocked = |expected: Value| {
         let report = f.sync(&eagle, ITEM, None);
         assert!(!report.succeeded());
         assert_eq!(json!(report.body_violations), expected);
@@ -67,8 +66,28 @@ fn sync_checks_every_historical_body_before_replacing_or_displaying() {
         let target = target.borrow();
         assert!(target.writes.is_empty() && target.display_calls.is_empty());
     };
-    blocked(with_card(&excess, &longer), violations());
-    blocked(with_card(&at_limit, &longer), json!([violations()[1]]));
+    let oversized = with_card(&excess, &longer);
+    f.seed(&oversized);
+    blocked(violations());
+
+    // Restoring legacy content confirms the unchanged snapshot, so sync would only display it.
+    let fixed = index::encode_fixed(Some(ITEM), None, None, &oversized);
+    let fixed_sha = sha(&fixed);
+    target.borrow_mut().bytes = fixed;
+    let restored = restore_from(&f.local, &eagle, f.journal(ITEM)).unwrap();
+    assert!(restored.succeeded(), "{restored:?}");
+    let journal = f.journal(ITEM);
+    let confirmed = journal.confirmed().unwrap();
+    assert_eq!(confirmed.target_sha256, fixed_sha);
+    assert_eq!(
+        confirmed.local_revision,
+        f.local.require().unwrap().projection.revision
+    );
+    drop(journal);
+    blocked(violations());
+
+    f.seed(&with_card(&at_limit, &longer));
+    blocked(json!([violations()[1]]));
     let snapshot = with_card(&at_limit, "repaired history");
     f.seed(&snapshot);
     let report = f.sync(&eagle, ITEM, None);
@@ -140,6 +159,7 @@ fn restore_revalidates_local_after_read_and_rejects_known_rollback_or_fork() {
         "demo",
         Box::new(Sdk {
             shared: target.clone(),
+            library_name: "not-opened.library",
             lose_reply: false,
             during_read: Some(Box::new(move || {
                 reader.send(()).unwrap();

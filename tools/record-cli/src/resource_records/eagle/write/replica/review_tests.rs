@@ -60,7 +60,9 @@ fn restore_cannot_commit_main_without_durable_evidence_of_the_observed_target() 
 fn interrupted_successor_install_resumes_only_from_the_verified_old_bytes() {
     let f = Fixture::new();
     let old = index::encode_fixed(Some(ITEM), None, None, &manifest(2, "old", "", false));
-    restore_from(&f.local, &f.eagle(sdk_with(old.clone())), f.journal(ITEM)).unwrap();
+    let restored =
+        restore_from(&f.local, &f.eagle(sdk_with(old.clone())), f.journal(ITEM)).unwrap();
+    assert!(restored.succeeded(), "{restored:?}");
     let before = fs::read(&f.main).unwrap();
     let new = index::encode_fixed(
         Some(ITEM),
@@ -71,6 +73,19 @@ fn interrupted_successor_install_resumes_only_from_the_verified_old_bytes() {
     let sdk = sdk_with(new);
     let target = sdk.shared.clone();
     let eagle = f.eagle(sdk);
+
+    // A saved edit after a completed restore is not an eligible restore baseline.
+    f.seed(&manifest(2, "author after restore", "", false));
+    let edited = fs::read(&f.main).unwrap();
+    assert_ne!(edited, before);
+    assert!(
+        restore_from(&f.local, &eagle, f.journal(ITEM))
+            .unwrap_err()
+            .contains("unpublished")
+    );
+    assert_eq!(fs::read(&f.main).unwrap(), edited);
+    fs::write(&f.main, &before).unwrap();
+
     // Materialize the on-disk state at process exit just before the atomic main commit.
     let observed = Observed::read(&f.local, &eagle, ITEM).unwrap();
     f.journal(ITEM)

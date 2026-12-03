@@ -11,8 +11,12 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) fn new() -> Self {
+        Self::with_library_name("not-opened.library")
+    }
+
+    pub(super) fn with_library_name(library_name: &str) -> Self {
         let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
-        let library = root.path().join("not-opened.library");
+        let library = root.path().join(library_name);
         let main = root.path().join("main.json");
         let local = LocalIndex::bind(&library, "demo", &main).unwrap();
         Self {
@@ -65,6 +69,7 @@ pub(super) struct Target {
 
 pub(super) struct Sdk {
     pub(super) shared: Rc<RefCell<Target>>,
+    pub(super) library_name: &'static str,
     pub(super) lose_reply: bool,
     pub(super) during_read: Option<Box<dyn Fn()>>,
     pub(super) during_write: Option<Box<dyn Fn()>>,
@@ -74,6 +79,7 @@ impl Sdk {
     pub(super) fn owned(shared: RefCell<Target>, lose_reply: bool) -> Self {
         Self {
             shared: Rc::new(shared),
+            library_name: "not-opened.library",
             lose_reply,
             during_read: None,
             during_write: None,
@@ -96,7 +102,7 @@ impl Transport for Sdk {
         None
     }
     fn original(&self, library: &Path, id: &str) -> Result<Original, String> {
-        assert_eq!(library.file_name().unwrap(), "not-opened.library");
+        assert_eq!(library.file_name().unwrap(), self.library_name);
         if let Some(hook) = &self.during_read {
             hook();
         }
@@ -110,7 +116,7 @@ impl Transport for Sdk {
     }
 
     fn replace_replica(&self, offer: ReplaceRequest<'_>) -> ReplaceOutcome {
-        assert_eq!(offer.library.file_name().unwrap(), "not-opened.library");
+        assert_eq!(offer.library.file_name().unwrap(), self.library_name);
         let mut target = self.shared.borrow_mut();
         target.guard = offer.expected_sha256.map(str::to_owned);
         if target.replacement_unavailable {
