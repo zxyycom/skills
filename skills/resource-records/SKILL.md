@@ -4,7 +4,7 @@ description: >-
   从 Markdown 记录或 Eagle 库查找资源、追溯版本和素材关系、取回验真文件，
   或用 YAML 请求登记及编辑资源。
 metadata:
-  version: "24"
+  version: "25"
 ---
 
 # Resource Records
@@ -12,7 +12,7 @@ metadata:
 先确认目标工作区或库和本次授权。使用同版包的 `bin/resource-records`（Windows 为 `bin/resource-records.exe`）；先核对 `--version` 和 `--help`。第一次使用，从[隔离示例](references/examples.md)跑通；连接现有数据时，按[目标绑定](references/cli-operations.md#绑定目标和授权)选择 Markdown 或 Eagle。
 
 - **Markdown**：用工作区索引找候选、回读源卡核对详情。源卡可描述可变目录或文档入口；`batch` 只改已有资源卡的标签。
-- **Eagle**：查询对库只读，须显式绑定[当前固定索引](references/cli-operations.md#eagle-当前索引)，日用只接受索引 schema v2。固定 v1 交由库维护方[显式迁移](references/eagle-write.md#eagle-固定索引迁移)，不回退或顺便升级；缺失或不可读时先[诊断](references/cli-operations.md#显式维护恢复与旧归档)。索引发布须满足[启用门槛](references/eagle-write.md#eagle-写入启用门槛)；所有写入均须取得本次授权。
+- **Eagle**：查询对库只读，须显式绑定[当前固定索引](references/cli-operations.md#eagle-当前索引)，日用只接受索引 schema v2。遇到 `MIGRATION_REQUIRED` 先按错误详情区分原因，不明时先由库维护方[只读诊断](references/cli-operations.md#显式维护恢复与旧归档)，确认固定 v1 才走[显式迁移](references/eagle-write.md#eagle-固定索引迁移)，缺标题则交维护方依据可信来源补正；索引缺失或不可读也先诊断。索引发布须满足[启用门槛](references/eagle-write.md#eagle-写入启用门槛)；所有写入均须取得本次授权。
 
 | 要回答的问题 | 入口 | 核对结果 |
 | --- | --- | --- |
