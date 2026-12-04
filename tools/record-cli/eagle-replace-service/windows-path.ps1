@@ -19,7 +19,7 @@ function Assert-PlainPath([string] $Path, [bool] $AllowMissing = $false) {
             if ($AllowMissing -and $part -eq $Path -and $cause -is [IO.FileNotFoundException]) { return }
             throw
         }
-        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point rejected.' }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point rejected: $part" }
     }
 }
 
@@ -28,8 +28,8 @@ if ($args.Count -gt 0) {
         foreach ($name in $args) { Assert-PlainPath $name }
     } catch {
         $cause = $_.Exception.GetBaseException()
-        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-        [Console]::Error.WriteLine(('RR_PATH 0x{0:X8} {1}' -f $cause.HResult, $cause.Message))
+        $bytes = [Text.Encoding]::UTF8.GetBytes(('RR_PATH 0x{0:X8} {1}' -f $cause.HResult, $cause.Message))
+        [Console]::OpenStandardError().Write($bytes, 0, $bytes.Length)
         exit 1
     }
 }

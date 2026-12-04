@@ -2,21 +2,16 @@
 
 const http = require("node:http");
 
-function post(port, token, route, value) {
-  const body = Buffer.from(JSON.stringify(value));
+function request(port, route, method, headers, body) {
   return new Promise((resolve, reject) => {
-    const request = http.request(
+    const outgoing = http.request(
       {
         host: "127.0.0.1",
         port,
         path: route,
-        method: "POST",
+        method,
         agent: false,
-        headers: {
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
-          "content-length": body.length
-        }
+        headers
       },
       async (response) => {
         try {
@@ -24,19 +19,37 @@ function post(port, token, route, value) {
           for await (const chunk of response) parts.push(chunk);
           resolve({
             code: response.statusCode,
-            body: JSON.parse(Buffer.concat(parts))
+            headers: response.headers,
+            body: Buffer.concat(parts)
           });
         } catch (error) {
           reject(error);
         }
       }
     );
-    request.on("error", reject);
-    request.setTimeout(20000, () =>
-      request.destroy(new Error("Fixture HTTP timeout"))
+    outgoing.on("error", reject);
+    outgoing.setTimeout(20000, () =>
+      outgoing.destroy(new Error("Fixture HTTP timeout"))
     );
-    request.end(body);
+    outgoing.end(body);
   });
 }
 
-module.exports = { post };
+async function post(port, token, route, value) {
+  const body = Buffer.from(JSON.stringify(value));
+  const response = await request(port, route, "POST", {
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+    "content-length": body.length
+  }, body);
+  return { code: response.code, body: JSON.parse(response.body) };
+}
+
+function challenge(port, nonce) {
+  return request(port, "/v1/session-proof", "GET", {
+    connection: "keep-alive",
+    "x-resource-records-nonce": nonce
+  });
+}
+
+module.exports = { challenge, post };

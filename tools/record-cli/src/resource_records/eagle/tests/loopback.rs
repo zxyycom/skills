@@ -14,6 +14,7 @@ pub(in crate::resource_records::eagle) fn accept(listener: &TcpListener) -> TcpS
             Ok((socket, _)) => {
                 socket.set_nonblocking(false).unwrap();
                 socket.set_read_timeout(Some(timeout)).unwrap();
+                socket.set_write_timeout(Some(timeout)).unwrap();
                 return socket;
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
@@ -49,6 +50,7 @@ pub(in crate::resource_records::eagle) fn proof_challenge(socket: &mut TcpStream
     assert_eq!(header(&headers, "Host"), Some(host.as_str()));
     assert_eq!(header(&headers, "Connection"), Some("keep-alive"));
     assert_eq!(header(&headers, "Authorization"), None);
+    assert_eq!(header(&headers, "Origin"), None);
     assert_eq!(header(&headers, "Content-Length"), None);
     assert_eq!(header(&headers, "Transfer-Encoding"), None);
     assert!(reader.buffer().is_empty(), "unexpected bytes before proof");

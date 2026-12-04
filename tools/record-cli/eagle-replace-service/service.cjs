@@ -6,7 +6,7 @@ const { performance } = require("node:perf_hooks");
 const { pipeline } = require("node:stream/promises");
 const { localPath, windowsName } = require("./paths.cjs");
 const { openOriginal, exactChunks, safeSize } = require("./files.cjs");
-const { prepareReplacement } = require("./replace.cjs");
+const replacement = require("./replace.cjs");
 const { diagnostic } = require("./diagnostic.cjs");
 
 const LIMIT = 64 * 1024;
@@ -154,26 +154,43 @@ async function sendOriginal(res, opened, signal, check) {
   }
 }
 
-async function prepareWithinBudget(prepare, checkSession) {
+async function prepareWithinBudget(prepare, checkSession, signal) {
   const deadline = performance.now() + PREPARATION_TIMEOUT_MS;
   const timedOut = new Rejected(500, "PREPARATION_TIMEOUT", "Preparation timed out before invoking Eagle replaceFile");
-  let expired = false;
+  let interruption;
   const check = () => {
-    if (expired || performance.now() >= deadline) throw timedOut;
+    if (interruption) throw interruption;
     checkSession();
+    if (performance.now() >= deadline) throw timedOut;
   };
+  check();
   let timer;
-  const timeout = new Promise((_, rejectTimeout) => {
-    timer = setTimeout(() => {
-      expired = true;
-      rejectTimeout(timedOut);
-    }, PREPARATION_TIMEOUT_MS);
+  let onDisconnect;
+  const interrupted = new Promise((_, rejectPreparation) => {
+    const interrupt = (error) => {
+      interruption ??= error;
+      rejectPreparation(interruption);
+    };
+    timer = setTimeout(() => interrupt(timedOut), PREPARATION_TIMEOUT_MS);
+    onDisconnect = () => interrupt(signal.reason);
+    signal.addEventListener("abort", onDisconnect, { once: true });
   });
   try {
-    const prepared = await Promise.race([prepare(check), timeout]);
+    const pending = prepare(check).then(async (prepared) => {
+      // If the race ended while the handle was being handed off, dispose it here.
+      try {
+        check();
+        return prepared;
+      } catch (error) {
+        await prepared.file.close().catch(() => {});
+        throw error;
+      }
+    });
+    const prepared = await Promise.race([pending, interrupted]);
     return { prepared, check };
   } finally {
     clearTimeout(timer);
+    signal.removeEventListener("abort", onDisconnect);
   }
 }
 
@@ -197,7 +214,7 @@ async function serve(eagle, port, session, lifecycle) {
       "ITEM_NOT_FOUND", `Eagle item was not found (${target.id})`);
     return item;
   }
-  async function replace(target, res, check, atStage) {
+  async function replace(target, res, check, atStage, signal) {
     atStage("write-gate");
     requireThat(!writeGate.busy, 409, "BUSY", "Replacement service is busy. Wait for Eagle to finish and check the panel before trying again");
     writeGate.busy = true;
@@ -206,8 +223,8 @@ async function serve(eagle, port, session, lifecycle) {
         atStage("lookup");
         const item = await lookup(target, checkPreparation);
         atStage("replace-source");
-        return prepareReplacement(item, target, checkPreparation, atStage, reject);
-      }, check);
+        return replacement.prepareReplacement(item, target, checkPreparation, atStage, reject);
+      }, check, signal);
       const failure = await invokeReplacement(target.id, preparation, atStage);
       check();
       if (failure) reply(res, 502, { status: "unknown", diagnostic: { stage: "replace-sdk", ...failure } });
@@ -261,7 +278,7 @@ async function serve(eagle, port, session, lifecycle) {
         "WRONG_LIBRARY", "The request library differs from the authorized Eagle library");
       check();
       if (writing) {
-        await replace(target, res, check, atStage);
+        await replace(target, res, check, atStage, transfer.signal);
       } else {
         stage = "lookup";
         const item = await lookup(target, check);

@@ -46,9 +46,9 @@ fn prepare_and_send(
         );
     }
     let mut stream = companion::connect(settings.address(), &session.token)?;
-    if !settings.unchanged(&read) {
-        return Err("replacement session changed or is unavailable before send".into());
-    }
+    settings
+        .verify_unchanged(&read)
+        .map_err(|detail| format!("verify replacement session before send: {detail}"))?;
     let reply = companion::send_control(
         &mut stream,
         settings.address(),
@@ -58,10 +58,10 @@ fn prepare_and_send(
     )
     .map_err(|e| format!("send replacement request: {e}"))
     .and_then(|()| read_receipt(stream, &session.token));
-    if !settings.unchanged(&read) {
-        return Ok(ReplaceOutcome::Unknown(
-            "replacement session changed or is unavailable after send".into(),
-        ));
+    if let Err(detail) = settings.verify_unchanged(&read) {
+        return Ok(ReplaceOutcome::Unknown(format!(
+            "verify replacement session after send: {detail}"
+        )));
     }
     Ok(reply.unwrap_or_else(ReplaceOutcome::Unknown))
 }
@@ -145,7 +145,7 @@ fn classify_receipt(status: u16, receipt: Receipt, token: &str) -> Result<Replac
                 refusal_summary(status, reason, diagnostic.as_ref()).ok_or(INVALID_RECEIPT)?;
             Ok(ReplaceOutcome::NotInvoked(detail(summary, diagnostic)))
         }
-        (500..=599, Receipt::Unknown { diagnostic })
+        (502, Receipt::Unknown { diagnostic })
             if diagnostic
                 .as_ref()
                 .is_none_or(|diag| diag.stage == Stage::ReplaceSdk) =>

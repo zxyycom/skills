@@ -67,12 +67,13 @@ function connectPanel(createController, status, notice) {
 
   const enteredPreference = () => preference.value === "auto" ? "auto" : port.valueAsNumber;
   function updateForm() {
-    fixedField.hidden = preference.value !== "fixed";
-    port.disabled = fixedField.hidden;
+    const fixed = preference.value === "fixed";
+    fixedField.hidden = !fixed;
+    port.disabled = !fixed;
     const changed = enteredPreference() !== savedPreference;
     saveHint.hidden = !changed;
     start.disabled = form.hidden || changed || !currentLibrary;
-    save.disabled = form.hidden || !changed || !port.validity.valid;
+    save.disabled = form.hidden || !changed || (fixed && !port.validity.valid);
   }
 
   function updateWaiting(inFlight) {
@@ -150,11 +151,11 @@ function connectPanel(createController, status, notice) {
   eagle.onPluginHide(hidePanel);
   // Do not register a second onPluginBeforeExit handler. The controller owns revocation.
   window.addEventListener("unload", hidePanel, { once: true });
-  eagle.onThemeChanged((theme) => {
+  eagle.onThemeChanged?.((theme) => {
     eagleTheme = theme;
     applyTheme();
   });
-  void Promise.resolve(eagle.app.theme).then((theme) => {
+  void Promise.resolve().then(() => eagle.app?.theme).then((theme) => {
     eagleTheme ??= theme;
     applyTheme();
   }).catch(() => {});

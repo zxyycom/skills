@@ -92,8 +92,12 @@ impl Settings {
         SocketAddr::from((Ipv4Addr::LOCALHOST, self.port))
     }
 
-    pub(super) fn unchanged(&self, read: &SettingsReader) -> bool {
-        read().is_ok_and(|current| current == *self)
+    pub(super) fn verify_unchanged(&self, read: &SettingsReader) -> Result<(), String> {
+        let current = read()?;
+        if current != *self {
+            return Err("original service session changed".into());
+        }
+        Ok(())
     }
 }
 

@@ -19,7 +19,7 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 
 `sync`、`restore` 和固定项维护另以该进程的 `RESOURCE_RECORDS_EAGLE_FIXED_INDEX_ID` 选择维护方核准的同库 **Eagle 固定条目 ID**，不是逻辑库 ID 或摘要。固定项保存发布快照；不会被日常查询自动拉取，也不是第二个编辑入口。主索引缺失或损坏先核对绑定；初装或换机从可信副本恢复请用[顶层 `restore`](eagle-write.md#显式发布与恢复)，不猜路径、不捡旧缓存或历史指针。`restore` 不覆盖无法解码的主 JSON。
 
-缺有效的[正式 `title`](batch-requests.md#eagle-资源标题)时，由维护方核对可信来源，不用文件名或展示名补题。[业务清单 schema](eagle-version-index.schema.json)描述 v2 的形状，资源引用 `ID@v1` 的 `v1` 是资源版本，不是清单格式。遇到旧格式，见[固定项诊断与迁移预演](#eagle-固定索引迁移)。
+缺有效的[正式 `title`](batch-requests.md#eagle-资源标题)时，由维护方核对可信来源，不用文件名或展示名补题。[业务清单 schema](eagle-version-index.schema.json)描述 v2 的形状，资源引用 `ID@v1` 的 `v1` 是资源版本，不是清单格式。遇到旧格式，见[迁移预演](#eagle-固定索引迁移)。
 
 ## Eagle 原生条目与未登记资源
 
@@ -86,13 +86,19 @@ Eagle 的 `version-parent` 表示直接沿革，不代表制作输入。对复�
 - **仅同步 Eagle 条目名称**：固定副本标题已正确、只需修正直接绑定的条目名称时，确认活动库、固定项绑定、读取权限、确切引用和本次原生写授权，执行 `resource-records --adapter eagle --library <库路径> --library-id <库ID> maintenance sync-name 'ID@VERSION[/MEMBER]'`。当前入口读固定副本（不从未发布主 JSON 取标题），经 Eagle 内置 HTTP v2 修名，无须替换 capability；不接受 `--apply`。同一条目有唯一当前版时使用其标题，无当前版且历史标题不一致时拒绝。不读取或比较旧名称、注释和标签，不验真媒体字节；**可能覆盖此前手工修改的名称**，但不会改注释、索引或原件。失败信息区分 `WRITE_NOT_APPLIED`（未发送）、`WRITE_REJECTED`（明确拒绝，不证明回滚）和 `WRITE_OUTCOME_UNKNOWN`（发送后结果不可核实），不是新的 JSON `error.code`。未知先查实际条目，不自动重发；API 成功不代替客户端实看。
 - **旧 Markdown 归档**：只有项目明确固定了旧程序的归档才沿用其命令。旧版的顶层 `sync-index` 不适用于 Eagle。
 
+### Eagle 固定项检查
+
+只读检查当前固定条目时，明确同库固定条目 ID 并启动同库原件读取会话。该命令直接取固定项原件和整文件摘要，可用于独立核验发布候选。见[固定项绑定](#eagle-当前索引)及[会话授权](eagle-write.md#eagle-写入启用门槛)。
+
+```text
+resource-records --adapter eagle --library <库绝对路径> --library-id <逻辑库ID> --json maintenance initialize-index
+```
+
+核对 `result.libraryId`、`result.itemId` 及整文件 `result.revision`。若有 `untitledRecordIds`，按可信来源补查标题。要写本地主索引，需获准执行顶层 `restore`。见[恢复契约](eagle-write.md#从固定副本恢复)。
+
 ### Eagle 固定索引迁移
 
-以下为当前原生 CLI 的只读维护：加 `--adapter eagle --library <库绝对路径> --library-id <逻辑库ID> --json`，按[固定项绑定](#eagle-当前索引)明确条目 ID，并启动同库的[原件读取会话](eagle-write.md#eagle-写入启用门槛)。检查固定项不需要 `--index-path`。
-
-1. 运行 `maintenance initialize-index` 检查固定项。核对 `result.libraryId`、`itemId`、整文件 `revision`；若有 `untitledRecordIds`，按可信来源补查标题。要恢复库外主索引用顶层 `restore`。
-2. 固定项中的业务清单若为 schema v1，用 `maintenance migrate-index <旧整文件SHA-256>` 预演，核对 `priorRevision`、候选 `revision` 与 `unresolvedParents`。`snapshotBasis: legacy-record` 不证明历史版本当时的值。当前 CLI 不接受这两项维护的 `--apply`；实际迁移须另用核验支持该操作的历史制品并取得授权，不以 `sync` 替代。
-3. 无固定项 ID 的历史指针诊断仅在启用非生产 feature `eagle-maintenance-trial` 的构建中提供。此 feature 不启用旧信箱写传输。
+固定项中的业务清单为 schema v1 时，沿用固定项检查的目标和全局参数，改用 `maintenance migrate-index <旧整文件SHA-256>` 做只读预演。核对 `priorRevision`、候选 `revision` 与 `unresolvedParents`。`snapshotBasis: legacy-record` 只说明候选快照取自旧记录。实际迁移须由获准的、已核验支持写入迁移的历史制品完成。旧历史指针的只读诊断仅由启用非生产 feature `eagle-maintenance-trial` 的构建提供。
 
 ## 机器输出
 

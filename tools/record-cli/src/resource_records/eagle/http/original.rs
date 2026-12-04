@@ -111,7 +111,7 @@ fn open_with(library: &Path, id: &str, read: SettingsReader) -> Result<Original,
         return Err("original request exceeds 64 KiB".into());
     }
     let mut stream = companion::connect(settings.address(), &session.token)?;
-    require_unchanged(&read, &settings).map_err(|e| e.to_string())?;
+    settings.verify_unchanged(&read)?;
     companion::send_control(
         &mut stream,
         settings.address(),
@@ -148,7 +148,7 @@ fn read_original_header(
         return headers::original_headers(head);
     }
     let error = read_rejection(socket, &head, token);
-    require_unchanged(read, settings).map_err(|e| e.to_string())?;
+    settings.verify_unchanged(read)?;
     Err(error)
 }
 
@@ -177,15 +177,6 @@ fn read_rejection(reader: impl Read, head: &CompanionHead<'_>, token: &str) -> S
         Ok(_) => format!("{summary}; invalid original service diagnostic stage"),
         Err(error) => format!("{summary}; {error}"),
     }
-}
-
-fn require_unchanged(read: &SettingsReader, settings: &Settings) -> io::Result<()> {
-    if !settings.unchanged(read) {
-        return Err(io::Error::other(
-            "Eagle original session changed or is unavailable",
-        ));
-    }
-    Ok(())
 }
 
 enum StreamState {
@@ -231,7 +222,9 @@ impl VerifiedStream {
             if extra != 0 {
                 return Err(io::Error::other("Eagle original exceeds Content-Length"));
             }
-            require_unchanged(&self.read, &self.settings)?;
+            self.settings
+                .verify_unchanged(&self.read)
+                .map_err(io::Error::other)?;
             self.state = StreamState::Complete;
         }
         Ok(count)

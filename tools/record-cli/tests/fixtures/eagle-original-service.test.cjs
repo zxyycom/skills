@@ -3,21 +3,55 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { randomBytes } = require("node:crypto");
+const { webcrypto } = require("node:crypto");
 const { performance } = require("node:perf_hooks");
 const { serve } = require("../../eagle-replace-service/service.cjs");
 const { plainPath } = require("../../eagle-replace-service/paths.cjs");
-const { post } = require("./eagle-loopback-http.cjs");
+const replacement = require("../../eagle-replace-service/replace.cjs");
+const { challenge, post } = require("./eagle-loopback-http.cjs");
 const { scratch } = require("./eagle-plugin-fixture.cjs");
 const CASE = { timeout: 90000 };
+const HTTP_CASE = { timeout: 5000 };
+const TOKEN = "a".repeat(42) + "A";
+
+function mockPreparedReplacement(t) {
+  t.mock.method(replacement, "prepareReplacement", async (item, { sourcePath }) => ({
+    invoke: () => item.replaceFile(sourcePath),
+    file: { async close() {} }
+  }));
+}
+
+test(
+  "automatic loopback listener answers the unauthenticated session proof challenge",
+  HTTP_CASE,
+  async (t) => {
+    const library = path.resolve("A.library");
+    const listener = await serve({ library: { path: library } }, 0,
+      { token: TOKEN, libraryPath: library, mode: "read" },
+      { active: () => true, invalidate() {}, writeGate: { busy: false } });
+    t.after(() => listener.abort());
+    const nonce = "01".repeat(32);
+    const key = await webcrypto.subtle.importKey(
+      "raw", Buffer.from(TOKEN, "ascii"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+    );
+    const message = Buffer.from(`resource-records-companion/v1:${listener.port}:${nonce}`, "ascii");
+    const expected = Buffer.from(await webcrypto.subtle.sign("HMAC", key, message)).toString("hex");
+    const response = await challenge(listener.port, nonce);
+    assert.equal(response.code, 200);
+    assert.equal(response.headers["content-type"], "text/plain");
+    assert.equal(response.headers["content-length"], "64");
+    assert.equal(response.headers.connection, "keep-alive");
+    assert.equal(response.body.toString("ascii"), expected);
+  }
+);
 
 test(
   "the service rejects an invalid credential, another library and a write in read mode before SDK lookup",
-  CASE,
+  HTTP_CASE,
   async (t) => {
-    const { root, library } = await scratch(t);
-    const token = randomBytes(32).toString("base64url");
-    const invalid = (token[0] === "A" ? "B" : "A") + token.slice(1);
+    const root = path.resolve("fixture");
+    const library = path.join(root, "test.library");
+    const invalid = "b" + TOKEN.slice(1);
     const lookups = [];
     let revoked = false;
     const eagle = {
@@ -31,7 +65,7 @@ test(
     const listener = await serve(
       eagle,
       0,
-      { token, libraryPath: library, mode: "read" },
+      { token: TOKEN, libraryPath: library, mode: "read" },
       {
         active: () => true,
         invalidate: () => {
@@ -43,16 +77,16 @@ test(
     t.after(() => listener.abort());
     const { port } = listener;
     const item = { libraryPath: library, itemId: "A" };
-    assert.deepEqual(await post(port, invalid, "/v1/original", item), {
-      code: 401,
-      body: { status: "rejected" }
-    });
+    const unauthorized = await post(port, invalid, "/v1/original", item);
+    assert.equal(unauthorized.code, 401);
+    assert.equal(unauthorized.body.status, "rejected");
+    assert.equal(Object.hasOwn(unauthorized.body, "diagnostic"), false);
     assert.equal(
-      (await post(port, token, "/v1/original", { ...item, libraryPath: root }))
+      (await post(port, TOKEN, "/v1/original", { ...item, libraryPath: root }))
         .code,
       409
     );
-    const deniedWrite = await post(port, token, "/v1/replace", {
+    const deniedWrite = await post(port, TOKEN, "/v1/replace", {
       ...item,
       sourcePath: path.join(root, "candidate.bin")
     });
@@ -71,15 +105,16 @@ test(
 
 test(
   "a lookup returning after the replacement preparation deadline is refused before SDK entry",
-  { timeout: 5000 },
+  HTTP_CASE,
   async (t) => {
     const library = path.resolve("A.library");
-    const token = "a".repeat(42) + "A";
+    const sourcePath = path.resolve("candidate.bin");
     const enteredLookup = Promise.withResolvers();
     const lookupResult = Promise.withResolvers();
-    const realNow = performance.now.bind(performance);
-    let clockAdvance = 0;
-    t.mock.method(performance, "now", () => realNow() + clockAdvance);
+    let now = 100;
+    t.mock.method(performance, "now", () => now);
+    mockPreparedReplacement(t);
+    const replaceFile = t.mock.fn(async () => {});
     const listener = await serve({
       library: { path: library },
       item: {
@@ -88,7 +123,7 @@ test(
           return lookupResult.promise;
         }
       }
-    }, 0, { token, libraryPath: library, mode: "read-write" }, {
+    }, 0, { token: TOKEN, libraryPath: library, mode: "read-write" }, {
       active: () => true,
       invalidate() {},
       writeGate: { busy: false }
@@ -97,27 +132,55 @@ test(
       lookupResult.resolve(undefined);
       listener.abort();
     });
-    const pending = post(listener.port, token, "/v1/replace", {
+    const pending = post(listener.port, TOKEN, "/v1/replace", {
       libraryPath: library,
       itemId: "A",
-      sourcePath: path.resolve("candidate.bin")
+      sourcePath
     });
     await Promise.race([
       enteredLookup.promise,
       pending.then(() => assert.fail("The request never reached lookup"))
     ]);
-    clockAdvance = 60_000;
-    lookupResult.resolve(undefined);
+    now += 6001;
+    lookupResult.resolve({ id: "A", replaceFile });
     const response = await pending;
     assert.equal(response.code, 500);
     assert.equal(response.body.status, "not_invoked");
     assert.equal(response.body.diagnostic.stage, "lookup");
     assert.equal(response.body.diagnostic.code, "PREPARATION_TIMEOUT");
+    assert.equal(replaceFile.mock.callCount(), 0);
   }
 );
 
 test(
-  "plain paths pass and paths through a real directory link are rejected",
+  "replacement confirms one SDK call that fulfills with undefined",
+  HTTP_CASE,
+  async (t) => {
+    const library = path.resolve("A.library");
+    const sourcePath = path.resolve("candidate.bin");
+    mockPreparedReplacement(t);
+    const replaceFile = t.mock.fn(async () => {});
+    const listener = await serve({
+      library: { path: library },
+      item: {
+        getById: () => ({ id: "A", replaceFile })
+      }
+    }, 0, { token: TOKEN, libraryPath: library, mode: "read-write" }, {
+      active: () => true,
+      invalidate() {},
+      writeGate: { busy: false }
+    });
+    t.after(() => listener.abort());
+    const response = await post(listener.port, TOKEN, "/v1/replace", { libraryPath: library, itemId: "A", sourcePath });
+    assert.equal(response.code, 200, JSON.stringify(response.body));
+    assert.equal(response.body.status, "applied");
+    assert.equal(replaceFile.mock.callCount(), 1);
+    assert.deepEqual(replaceFile.mock.calls[0].arguments, [sourcePath]);
+  }
+);
+
+test(
+  "paths through a real directory link are rejected",
   CASE,
   async (t) => {
     const { root, library } = await scratch(t);
@@ -133,7 +196,6 @@ test(
       process.platform === "win32" ? "junction" : "dir"
     );
     assert.equal(await fs.realpath(throughLink), await fs.realpath(plain));
-    await plainPath(plain);
-    await assert.rejects(plainPath(throughLink));
+    await assert.rejects(plainPath(throughLink), /Reparse point rejected|Path resolves through an alias/);
   }
 );

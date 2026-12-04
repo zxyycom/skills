@@ -7,9 +7,7 @@ use std::{
     net::{Ipv4Addr, TcpListener},
     path::PathBuf,
     rc::Rc,
-    sync::mpsc::{Receiver, channel},
     thread::{self, JoinHandle},
-    time::Duration,
 };
 
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA";
@@ -25,7 +23,6 @@ fn target() -> PathBuf {
 
 struct Server {
     port: u16,
-    arrived: Receiver<()>,
     server: JoinHandle<()>,
 }
 
@@ -33,7 +30,6 @@ impl Server {
     fn start(response_head: String, body: &[u8]) -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let (tx, arrived) = channel();
         let body = body.to_vec();
         let server = thread::spawn(move || {
             let mut stream = loopback::accept(&listener);
@@ -52,15 +48,10 @@ impl Server {
                 body_value,
                 json!({"libraryPath":target(),"itemId":"ITEM-1"})
             );
-            tx.send(()).unwrap();
             stream.write_all(response_head.as_bytes()).unwrap();
             let _ = stream.write_all(&body);
         });
-        Self {
-            port,
-            arrived,
-            server,
-        }
+        Self { port, server }
     }
 
     fn open(&self, generation: Rc<Cell<u32>>) -> Result<Original, String> {
@@ -73,7 +64,6 @@ impl Server {
     }
 
     fn finish(self) {
-        self.arrived.recv_timeout(Duration::from_secs(4)).unwrap();
         self.server.join().unwrap();
     }
 }
@@ -147,7 +137,7 @@ fn malformed_original_headers_are_refused() {
 #[test]
 fn original_rejection_reports_bounded_sanitized_diagnostic() {
     let diagnostic = format!(
-        r#"{{"status":"rejected","diagnostic":{{"stage":"original-open","code":"ENOENT","message":"Missing 原件.png\u0007 Bearer {TOKEN}"}}}}"#
+        r#"{{"status":"rejected","diagnostic":{{"stage":"original-open","code":"ENOENT","message":"Missing 原件.png\u0007 leaking {TOKEN} or Bearer unrelated-fixture-credential"}}}}"#
     );
     let wire = format!(
         "HTTP/1.1 500 Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -159,7 +149,9 @@ fn original_rejection_reports_bounded_sanitized_diagnostic() {
         error.contains("original-open [ENOENT]: Missing 原件.png"),
         "{error}"
     );
-    assert!(!error.contains(TOKEN) && !error.contains('\u{7}'));
+    for unsafe_text in [TOKEN, "unrelated-fixture-credential", "\u{7}"] {
+        assert!(!error.contains(unsafe_text), "unsanitized diagnostic");
+    }
     server.finish();
 
     let oversized = framing::companion_head(

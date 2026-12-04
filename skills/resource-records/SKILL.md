@@ -4,7 +4,7 @@ description: >-
   从 Markdown 记录或 Eagle 库查找资源、追溯版本和素材关系、取回验真文件，
   或用 YAML 请求登记及编辑资源。
 metadata:
-  version: "29"
+  version: "30"
 ---
 
 # Resource Records

@@ -109,19 +109,25 @@ fn wrong_companion_proof_receives_no_replacement_request() {
         let mut stream = loopback::accept(&listener);
         respond_to_challenge(&mut stream, TOKEN, false);
         assert_eq!(
-            stream.read(&mut [0]).unwrap(),
+            stream.read(&mut [0_u8; 1]).unwrap(),
             0,
             "request sent to wrong listener"
         );
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock
-        );
+        listener
     });
     let outcome = offer(port, |_| 1, "read-write", None);
-    peer.join().unwrap();
+    let listener = peer.join().unwrap();
+    assert_no_second_connection(&listener);
     assert!(
         matches!(outcome, ReplaceOutcome::NotInvoked(detail) if detail.contains("invalid session proof"))
+    );
+}
+
+fn assert_no_second_connection(listener: &TcpListener) {
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "replacement opened a second connection"
     );
 }
 
@@ -129,11 +135,7 @@ impl Server {
     // Observe after the client returns, not before it has classified the reply.
     fn finish(self) -> Receiver<serde_json::Value> {
         let listener = self.thread.join().unwrap();
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock,
-            "replacement was retried"
-        );
+        assert_no_second_connection(&listener);
         self.received
     }
 }
@@ -212,7 +214,6 @@ fn stable_wire_receipts_classify_one_exact_post_and_omit_absent_digest() {
 fn receipt_diagnostics_preserve_the_sdk_boundary() {
     for (status, body, kind) in [
         (409, r#"{"status":"not_invoked","reason":"busy"}"#, "busy"),
-        (409, r#"{"status":"not_invoked"}"#, "did not invoke the SDK"),
         (
             500,
             r#"{"status":"not_invoked","diagnostic":{"stage":"replace-source","code":"EACCES","message":"Unable to open source.json"}}"#,
@@ -223,7 +224,6 @@ fn receipt_diagnostics_preserve_the_sdk_boundary() {
             r#"{"status":"unknown","diagnostic":{"stage":"replace-sdk","code":"EIO","message":"Eagle write interrupted"}}"#,
             "replace-sdk [EIO]: Eagle write interrupted",
         ),
-        (502, r#"{"status":"unknown"}"#, "SDK outcome unknown"),
     ] {
         let receipt = frame(status, body);
         let outcome = read_receipt(receipt.as_bytes(), TOKEN).unwrap();

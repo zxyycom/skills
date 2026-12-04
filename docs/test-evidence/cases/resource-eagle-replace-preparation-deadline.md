@@ -10,4 +10,4 @@ Contract:
 - 替换准备超过期限后不能调用 `replaceFile()`，即使底层查询随后返回。
 
 Proves:
-- 在本机回环请求到达合成 SDK 查询后推进模拟单调时钟，再使查询返回。服务在回环应答中报告 500 `not_invoked` 及 `lookup` 阶段的 `PREPARATION_TIMEOUT`。用例覆盖查询返回时的期限检查。
+- 本机回环请求到达合成 SDK 查询后，推进模拟单调时钟，再返回可替换条目。测试提供可供下一阶段使用的模拟文件准备结果，观察到服务在查询阶段回复 500 `not_invoked` 及 `PREPARATION_TIMEOUT`，合成 `replaceFile()` 调用次数为零。
