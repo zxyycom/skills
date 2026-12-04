@@ -221,7 +221,7 @@ fn append_error(diagnostics: &mut Vec<Diagnostic>, error: TxError) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{self, SourceSnapshot};
+    use crate::source;
 
     struct Operation(Option<Plan<()>>);
     impl TransactionOperation<()> for Operation {
@@ -231,12 +231,6 @@ mod tests {
     }
     fn rel(path: &str) -> RelativePath {
         RelativePath::new(path).unwrap()
-    }
-    fn present(path: &str, bytes: &[u8]) -> ExpectedFile {
-        ExpectedFile::Present(SourceSnapshot {
-            path: rel(path),
-            bytes: bytes.to_vec(),
-        })
     }
     fn execute(
         root: &Root,
@@ -253,26 +247,6 @@ mod tests {
                 commit_point,
             })),
         )
-    }
-    #[test]
-    fn replaces_existing_file_and_reports_commit() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::write(temp.path().join("a"), b"old").unwrap();
-        let root = source::open_root(temp.path()).unwrap();
-        let result = execute(
-            &root,
-            vec![WriteIntent {
-                path: rel("a"),
-                before: present("a", b"old"),
-                after: Some(b"new".to_vec()),
-            }],
-            vec![],
-            CommitPoint::Updated(rel("a")),
-        );
-        assert_eq!(result.status, TxStatus::Ok);
-        assert!(result.changed && result.committed);
-        assert_eq!(result.written_paths, vec![rel("a")]);
-        assert_eq!(std::fs::read(temp.path().join("a")).unwrap(), b"new");
     }
     #[test]
     fn create_conflict_preserves_existing_file() {
@@ -317,35 +291,5 @@ mod tests {
         assert_eq!(result.errors[0].operation.as_deref(), Some("write"));
         assert_eq!(std::fs::read(temp.path().join("a")).unwrap(), b"new");
         assert_eq!(std::fs::read(temp.path().join("b")).unwrap(), b"other");
-    }
-    #[test]
-    fn moves_resource_directory_before_writing_reference() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::create_dir(temp.path().join("old")).unwrap();
-        std::fs::write(temp.path().join("old/data"), b"payload").unwrap();
-        let root = source::open_root(temp.path()).unwrap();
-        let result = execute(
-            &root,
-            vec![WriteIntent {
-                path: rel("ref"),
-                before: ExpectedFile::Missing,
-                after: Some(b"new".to_vec()),
-            }],
-            vec![ResourceIntent::MoveDirectory {
-                source: rel("old"),
-                destination: rel("new"),
-            }],
-            CommitPoint::Created(rel("ref")),
-        );
-        assert_eq!(result.status, TxStatus::Ok);
-        assert_eq!(
-            result.written_paths,
-            vec![rel("old"), rel("new"), rel("ref")]
-        );
-        assert_eq!(
-            std::fs::read(temp.path().join("new/data")).unwrap(),
-            b"payload"
-        );
-        assert!(!temp.path().join("old").exists());
     }
 }

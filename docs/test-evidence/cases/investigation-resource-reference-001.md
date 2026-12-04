@@ -1,4 +1,4 @@
-### Case INVESTIGATION-RESOURCE-REFERENCE-001: 资源链接的字面路径边界
+### Case INVESTIGATION-RESOURCE-REFERENCE-001: 随附资源链接保留字面括号并拒绝路径穿越
 
 Tests:
 - `test:631231617ba3f42b37e3446d8546e6d93389636e4582f4983997eee4757e4e06`
@@ -7,7 +7,7 @@ Tags:
 - `investigation-report`
 
 Contract:
-- 随附资源使用安全的当前相对路径；普通文件名的成对括号合法，fragment 不属于资源路径。
+- Markdown 随附资源链接可使用带成对括号的文件名，但不得穿越资源路径。
 
 Proves:
-- IR body parser 接纳 evidence(1).txt 并保留资源 ID；带 fragment 或父级穿越的链接产生资源错误。
+- 正文解析保留 `240229-report/evidence(1).txt`；指向 `240229-report/../secret` 的链接产生资源错误。

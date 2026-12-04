@@ -162,36 +162,3 @@ where
         .transpose()?;
     Ok(SearchRelations { evidence, anchor })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn filter_requires_same_edge_and_evidence_is_deduplicated() {
-        let edges = [
-            FilterRelation {
-                source_id: "a".into(),
-                target: "b".into(),
-                relation_type: "补充".into(),
-                summary: None,
-            },
-            FilterRelation {
-                source_id: "a".into(),
-                target: "b".into(),
-                relation_type: "补充".into(),
-                summary: None,
-            },
-            FilterRelation {
-                source_id: "c".into(),
-                target: "a".into(),
-                relation_type: "复查".into(),
-                summary: None,
-            },
-        ];
-        let result = project(&edges, Some("a"), RequestedDirection::Both, Some("补充")).unwrap();
-        assert_eq!(result.len(), 1);
-        assert_eq!(result["b"].len(), 1);
-        assert!(!result.contains_key("c"));
-        assert!(project(&edges, None, RequestedDirection::Both, None).is_none());
-    }
-}

@@ -10,22 +10,27 @@ mod review;
 mod fixture;
 use fixture::*;
 
+fn state_file(root: &Path, suffix: &str) -> PathBuf {
+    fs::read_dir(root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            let name = p.file_name().unwrap().to_str().unwrap();
+            name.starts_with(".resource-records-replica-") && name.ends_with(suffix)
+        })
+        .expect("synthetic target state")
+}
+
 #[test]
-fn sdk_true_is_not_followed_by_original_reads_and_failed_display_can_be_retried() {
+fn failed_display_retry_does_not_replace_or_read_the_confirmed_index() {
     let f = Fixture::new();
     let revision = f.seed(&manifest(1, "published", "text", true));
     let sdk = Sdk::owned(Default::default(), false);
     let target = sdk.shared.clone();
     let eagle = f.eagle(sdk);
     let report = f.sync(&eagle, ITEM, None);
-    let output = serde_json::to_value(&report).unwrap();
-    assert_eq!(
-        output["local"],
-        json!({"status":"unchanged","revision":revision})
-    );
-    assert_eq!(output["index"]["status"], "published");
-    assert_eq!(output["display"]["items"][0]["status"], "failed");
-    assert!(!report.succeeded());
+    assert!(matches!(report.index, IndexStage::Published { .. }));
+    assert!(matches!(report.display, DisplayStage::Incomplete { .. }));
     target.borrow_mut().display = Some((
         f.library.clone(),
         json!({"id":"MEDIA-A","name":"manual","tags":[],"annotation":"old"}),
@@ -64,6 +69,11 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
         IndexStage::Unknown { .. }
     ));
     let candidate_bytes = target.borrow().bytes.clone();
+    let digest = sha(&candidate_bytes);
+    let candidate = f.journal(ITEM).candidate(&digest);
+    let receipt = state_file(f.root.path(), ".receipt.json");
+    let pending = fs::read(&receipt).unwrap();
+    assert_eq!(fs::read(&candidate).unwrap(), candidate_bytes);
     let undecodable_bytes = b"not JSON: synthetic third readback";
     target.borrow_mut().bytes = undecodable_bytes.to_vec();
     f.seed(&manifest(3, "next local", "", false));
@@ -82,6 +92,8 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
         if candidate_sha256 == sha(&candidate_bytes) && detail.contains(&sha(undecodable_bytes)))
     );
     assert!(matches!(report.display, DisplayStage::NotAttempted));
+    assert_eq!(fs::read(&candidate).unwrap(), candidate_bytes);
+    assert_eq!(fs::read(receipt).unwrap(), pending);
     assert!(f.journal("FIXED-B").pending().unwrap().is_none());
     let different_library =
         LocalIndex::bind(&f.library.with_file_name("K.library"), "demo", &f.main).unwrap();
@@ -109,6 +121,7 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
     assert_eq!(target.borrow().writes, [ITEM]);
     assert_eq!(target.borrow().reads, [ITEM, ITEM]);
     assert!(f.journal(ITEM).pending().unwrap().is_none());
+    assert!(!candidate.exists());
 }
 
 #[test]

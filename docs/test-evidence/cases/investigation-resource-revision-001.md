@@ -1,4 +1,4 @@
-### Case INVESTIGATION-RESOURCE-REVISION-001: resource byte changes do not change the report index source revision
+### Case INVESTIGATION-RESOURCE-REVISION-001: 附件字节变化不改变调查索引
 
 Tests:
 - `test:fed4491bac9a037ab05fa2c031fc29254b6127153d2342da02331fa7a2e69203`
@@ -7,7 +7,7 @@ Tags:
 - `investigation-report`
 
 Contract:
-- 资源字节不进入报告 index source revision。
+- 资源地址保持时，附件字节不计入报告索引来源修订。
 
 Proves:
-- 真实资源内容变化后完整同步返回 unchanged 且 index 字节不变；引用资源被删除时同步拒绝且 index 不变。
+- 恢复报告原资源链接后只改被链接文件的内容，完整同步报告不变且索引字节保持先前版本。

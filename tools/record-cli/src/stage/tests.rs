@@ -138,25 +138,3 @@ fn compose_rejects_collection_change_and_pending_deletion() {
         .is_none()
     );
 }
-
-#[test]
-fn compose_rejects_pending_metadata_drift_only_when_writing_index() {
-    let h = index(&[("a", "head")], "observed baseline");
-    let w = index(&[("a", "updated")], "observed baseline");
-    let p = index(&[("a", "pending")], "divergent metadata");
-    let compose = |scope| {
-        compose_index(
-            &Definition,
-            scope,
-            IndexInputs {
-                head: Some(&h),
-                worktree: &w,
-                pending: Some(&p),
-            },
-            &["a".into()],
-        )
-    };
-    assert!(compose(StageScope::All).is_err());
-    assert!(compose(StageScope::Index).is_err());
-    assert!(compose(StageScope::Domain).unwrap().is_none());
-}

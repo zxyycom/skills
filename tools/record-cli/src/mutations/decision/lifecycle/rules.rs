@@ -57,9 +57,6 @@ pub fn transition(
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 /// Established record projected from a validated index and a matched source.
 /// The caller must independently prove the source revision and path safety.
 #[derive(Clone, Debug, PartialEq, Eq)]

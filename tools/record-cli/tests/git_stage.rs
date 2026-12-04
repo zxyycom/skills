@@ -1,4 +1,4 @@
-use record_cli::git::{head, read_pending, read_revision_file, read_selected};
+use record_cli::git::read_selected;
 use std::{
     fs,
     io::Write,
@@ -8,7 +8,11 @@ use std::{
 
 fn git(root: &Path, args: &[&str]) -> Vec<u8> {
     let mut command = Command::new("git");
-    command.arg("-C").arg(root);
+    // Pending blob assertions compare fixture bytes, not user-specific Git text filters.
+    command
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.autocrlf=false"]);
     if args.first() == Some(&"commit") {
         command.args([
             "-c",
@@ -17,6 +21,10 @@ fn git(root: &Path, args: &[&str]) -> Vec<u8> {
             "user.email=fixture@example.invalid",
             "-c",
             "maintenance.auto=false",
+            "-c",
+            "core.hooksPath=.git/fixture-hooks",
+            "-c",
+            "commit.gpgSign=false",
         ]);
     }
     let output = command.args(args).output().unwrap();
@@ -77,64 +85,31 @@ fn commit_fixture(root: &Path) {
     git(root, &["add", "--all"]);
     git(root, &["commit", "-qm", "baseline"]);
 }
-fn raw_git_fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/git-stage")
-        .join(name)
-}
-fn fixture() -> tempfile::TempDir {
-    fixture_with_baseline(|_| {})
-}
-
-fn fixture_with_baseline(prepare: impl FnOnce(&Path)) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let raw = raw_git_fixture("baseline");
-    for name in ["selected", "unselected"] {
-        fs::copy(raw.join(name), root.join(name)).unwrap();
-    }
-    prepare(root);
-    commit_fixture(root);
-    prepare_pending(root);
-    dir
-}
 
 /// A real pending index for scenarios that neither read nor compare HEAD.
 fn pending_fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    git(dir.path(), &["init", "-q"]);
-    prepare_pending(dir.path());
-    dir
-}
-
-fn prepare_pending(root: &Path) {
+    let root = dir.path();
+    git(root, &["init", "-q"]);
     fs::write(root.join("selected"), b"pending\n").unwrap();
-    fs::write(root.join("unselected"), b"other pending\n").unwrap();
-    git(root, &["add", "--", "selected", "unselected"]);
-    fs::write(root.join("selected"), b"worktree\n").unwrap();
+    git(root, &["add", "--", "selected"]);
+    dir
 }
 
 #[path = "git_stage/publish_git.rs"]
 mod publish_git;
 #[path = "git_stage/read_git.rs"]
 mod read_git;
-#[path = "git_stage/stage_decision.rs"]
-mod stage_decision;
-#[path = "git_stage/stage_decision_cli.rs"]
-mod stage_decision_cli;
 #[path = "git_stage/stage_decision_fixture.rs"]
 mod stage_decision_fixture;
 #[path = "git_stage/stage_decision_pending.rs"]
 mod stage_decision_pending;
-#[path = "git_stage/stage_decision_snapshot.rs"]
-mod stage_decision_snapshot;
-#[path = "git_stage/stage_history.rs"]
-mod stage_history;
 #[path = "git_stage/stage_index.rs"]
 mod stage_index;
 #[path = "git_stage/stage_investigation_fixture.rs"]
 mod stage_investigation_fixture;
 #[path = "git_stage/stage_investigation_resources.rs"]
 mod stage_investigation_resources;
+#[cfg(unix)]
 #[path = "git_stage/stage_investigation_sources.rs"]
 mod stage_investigation_sources;

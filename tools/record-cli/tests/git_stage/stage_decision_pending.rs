@@ -9,26 +9,29 @@ fn decision_domain_reconciles_pending_locator_and_stages_selected_deletion() {
     };
     let doc = include_str!("../fixtures/git-stage/documents/decision.md");
     let retired = doc.replace("240229-record", "240229-retired");
-    let dir = fixture_with_baseline(|root| {
-        fs::write(root.join("head-old.md"), doc).unwrap();
-        fs::write(root.join("retired.md"), &retired).unwrap();
-        fs::write(
-            root.join("decision-index.json"),
-            dr_index_for(&[
-                ("240229-record", "head-old.md", doc),
-                ("240229-retired", "retired.md", &retired),
-            ]),
-        )
-        .unwrap();
-    });
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    fs::remove_file(root.join("retired.md")).unwrap();
-    git(root, &["rm", "--cached", "-q", "--", "head-old.md"]);
+    fs::write(root.join("head-old.md"), doc).unwrap();
+    fs::write(root.join("retired.md"), &retired).unwrap();
+    fs::write(root.join("unselected"), b"head unrelated\n").unwrap();
+    fs::write(
+        root.join("decision-index.json"),
+        dr_index_for(&[
+            ("240229-record", "head-old.md", doc),
+            ("240229-retired", "retired.md", &retired),
+        ]),
+    )
+    .unwrap();
+    commit_fixture(root);
+
+    fs::remove_file(root.join("head-old.md")).unwrap();
     fs::write(root.join("staged-old.md"), doc).unwrap();
+    fs::write(root.join("unselected"), b"other pending\n").unwrap();
     let pending_index = dr_index_for(&[("240229-record", "staged-old.md", doc)]);
     fs::write(root.join("decision-index.json"), &pending_index).unwrap();
-    git(root, &["add", "--", "decision-index.json", "staged-old.md"]);
-    fs::remove_file(root.join("head-old.md")).unwrap();
+    git(root, &["add", "--all"]);
+
+    fs::remove_file(root.join("retired.md")).unwrap();
     fs::remove_file(root.join("staged-old.md")).unwrap();
     fs::write(root.join("current.md"), doc).unwrap();
     let workspace_index = dr_index_for(&[("240229-record", "current.md", doc)]);

@@ -1,14 +1,13 @@
-### Case DECISION-UNRECORDED-EVOLUTION-001: 尚未进入 Git HEAD 的决策演进等待显式确认
+### Case DECISION-UNRECORDED-EVOLUTION-001: 显式确认后归档未记录的修订前序
 
 Tests:
-- `test:a86f87a0736f0fda446d75ccdbf73fe6f9529a1256f9de2be45ffe7f2aad2764`
+- `test:78f3633c1a1a2896873a7f916c2cae66b7dfdcd4343d36993afe4b6206db3a36`
 
 Tags:
 - `decision-records`
 
 Contract:
-- 建立路径以关系连接候选与尚未进入 Git HEAD 的已建立直接前序时，首次调用必须暂停且不写入；提示标明前序和关系类型，显式确认保留独立决策演进后才能继续。
+- 明确接受保留尚未进入 Git HEAD 的前序历史后，修订仍须归档真实前序并保留关系。
 
 Proves:
-- 真实 Git 基线的原生预检返回包含前序、`修订` 类型和 `keep_unrecorded_history: true` 的诊断，并逐字节保留候选、前序和索引。
-- 同一 fixture 显式确认后提交成功，归档前序并在索引保存后继到该前序的关系；本节点不声称 CLI 呈现。
+- 在真实空 HEAD 仓库中，以 `keep_unrecorded_history` 运行实际提交；旧活动路径消失，归档文件存在，索引中前序为 `archived` 且后继指向原 ID。

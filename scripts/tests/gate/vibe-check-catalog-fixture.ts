@@ -10,6 +10,16 @@ export const expectedSemanticChecks: readonly (readonly [
   commandPath: string
 ])[] = [
   [
+    "test:eagle-companion:service",
+    "node",
+    "./tools/record-cli/tests/fixtures/eagle-write-service.test.cjs"
+  ],
+  [
+    "test:eagle-companion:settings-acl",
+    "node",
+    "./tools/record-cli/tests/fixtures/eagle-settings-acl.test.cjs"
+  ],
+  [
     "test:record-rust:delivery",
     "node",
     "./tools/record-cli/delivery/delivery.test.ts"

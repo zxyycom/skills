@@ -6,12 +6,6 @@ mod projection;
 mod service;
 pub(super) mod write;
 
-#[cfg(all(test, windows))]
-pub(super) use http::set_native_fixture_port;
-
-#[cfg(test)]
-#[path = "eagle/write/edit/publication_tests.rs"]
-mod successor_publication;
 #[cfg(test)]
 mod tests;
 

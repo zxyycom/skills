@@ -1,4 +1,4 @@
-### Case NATIVE-RECORD-GIT-BATCH-PROTOCOL-001: Git 批量 blob 协议与身份
+### Case NATIVE-RECORD-GIT-BATCH-PROTOCOL-001: Git 批量 blob 协议验真与拒绝截断
 
 Tests:
 - `test:6ce8a805b32859920ff673c8ba3a33cfb4717df9f62c7f5102f47d0ea9d468cc`
@@ -8,8 +8,8 @@ Tags:
 - `record-rust`
 
 Contract:
-- 批量 blob 响应必须完整且对象类型、大小及内容身份与请求一致。
+- 所请求的每个 Git blob 应有完整响应，且内容必须匹配对象身份。
 
 Proves:
-- 固定 SHA-1 与 SHA-256 已知值验证有效响应；错误对象、类型、大小、截断、额外输出和伪造内容被拒绝。
-- 原始 SHA-1 碰撞向量触发检测拒绝，Git blob 头与正文的已知摘要通过；该向量不证明 Git 前缀碰撞攻击。
+- 两种已知 SHA 的有效 blob 响应可读取；同长伪造正文和截断帧均拒绝。
+- 独立 SHA-1 碰撞向量触发拒绝。

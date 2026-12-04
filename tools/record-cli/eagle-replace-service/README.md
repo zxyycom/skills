@@ -33,6 +33,13 @@
 
 ## 隔离验证
 
-从子仓根运行 `node --test tools/record-cli/tests/fixtures/eagle-original-service.test.cjs tools/record-cli/tests/fixtures/eagle-write-service.test.cjs`。测试用[合成 SDK](../tests/fixtures/eagle-original-sdk.cjs)提供隔离库、切库事件、授权对话框和替换结果，与面板共用会话控制器。Windows 测试环境须允许临时目录中的 ACL 设置、重解析点夹具和 loopback 监听；测试不读取用户实际插件配置。
+从子仓根运行 `bun run test:eagle-companion` 可直接验证本插件的服务和 Windows 设置权限；两组均独立于 `test:record-rust`。
 
-此测试覆盖本机 loopback 和 SDK 替身，不证明真实 Eagle 已加载插件或真实库读写成功。
+| 显式门禁 | 自动 changed 的输入示例 | 直接观察 |
+| --- | --- | --- |
+| `bun run check -- --scope eagle-companion` | 会话控制器、监听入口或服务测试。 | 回环服务拒绝错误凭据、异库和只读替换，不查询 SDK 或撤销当前会话；`plainPath` 接受普通路径、拒绝指向同一文件的中间目录链接；切库往返后批准旧对话框，控制器从未进入 `starting` 或 `running`，也未发布写会话。 |
+| `bun run check -- --scope eagle-settings-acl` | Windows 设置脚本或 ACL 测试。 | 设置入口原本可读；对同一临时文件给 Everyone 增加读取权限后拒读。只在 Windows 实际验证 ACL，其他平台报告跳过。 |
+
+两组共享 `settings.cjs`、`paths.cjs` 和 Windows 路径脚本作为输入；共享输入变化带入两组。完整 Gate 也选择两组；当次执行或复用按 [Gate 结算](../../../docs/gate-runtime.md#从结果定位失败)核对。Windows fixture 需要临时目录的 ACL、junction 和本机回环权限，使用合成 SDK，不读取用户设置或操作真实 Eagle 库。
+
+修改控制器或写入入口时，单独复核[跨会话写互斥](#替换post-v1replace)：各会话须共享同一写占用状态，从首个异步步骤前占用，至替换完成后释放。上表用例不验证这一时序，也不验证原件打开入口是否调用路径校验。

@@ -1,24 +1,14 @@
-### Case NATIVE-RECORD-GIT-READ-001: 真实 Git 历史与选定 pending 读取
+### Case NATIVE-RECORD-GIT-READ-001: Git 可见成员与本地路径字面规则
 
 Tests:
-- `test:0020d0606579ffb2b723551ecbd584b1d8e793c09adbbc5db269a7606d65631f`
-- `test:027fd8bef94fc0895ada14464b6216b75694b73715b77ccf5a9d1097fe260b06`
 - `test:37c551cfc0caa26b522ffb65f090df543354e9396ece0a6bab52a9cf012b20e7`
-- `test:3b001110b59165420f1f39026a3fc7ee2fdce321145b6ec95406af3ae97d6379`
-- `test:a8a01d74ccda60a4211658ba6bff6631b9f8753004bf488807e6c405fc1363c5`
-- `test:b17866eb96277195086976db8910118a019163123d768af4f50e7cbcedda84d1`
-- `test:c980cb35ebfa7db4c63e4b7d0c4421a8b3388c8aa3208411e1ab185aea49171a`
-- `test:cfebf68b8612b35f09b3d3f1da6cdb0c2c2c555783a05fc799e0f51d4823d732`
 - `test:dcfc3ff854c499b6f7a661028d1b96a086dcaa2a0cd6e1e8074068791321dd38`
-- `test:e40cb17c8aa6459de2e32a8d15e73925b481d877b9a95644f1d7cf42e3cdcf07`
 
 Tags:
 - `record-rust`
 
 Contract:
-- Git 读取须区分固定历史、工作树和 index，安全转换本地路径，不能隐藏冲突或读取无关对象。
+- 从嵌套工作区读取管理范围时，已跟踪缺失成员不能被丢掉，忽略成员不能被误选；本地和 Git 输出路径分别验证。
 
 Proves:
-- 私有 Git 仓库验证 HEAD、pending、路径、unmerged、缺失对象及 Git 不可用；独立单元输入验证本地路径转 Git 斜杠与原始输出反斜杠拒绝。
-- Linux 本地路径及 Git 原始输出按各自输入断言处理冒号和设备名文本，不泛称其他平台路径规则。
-- 逻辑测试验证在同一份 pending 成员快照上扩大选择会复用已观察的内容；重新收窄选择会舍弃未选内容，但保留对所选缺失路径的记录及完整成员。
+- 真实 Git 夹具核对嵌套工作区的已跟踪缺失成员与忽略成员；独立路径探针核对本地斜杠转写和 Git 输出拒绝反斜杠。

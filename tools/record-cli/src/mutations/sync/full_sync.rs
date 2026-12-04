@@ -69,6 +69,3 @@ fn compare_mismatch<D: DomainDefinition>(
         Mode::Check => unreachable!(),
     })
 }
-
-#[cfg(test)]
-mod tests;

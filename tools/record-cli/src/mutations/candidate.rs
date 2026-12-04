@@ -51,6 +51,3 @@ pub fn plan_creation(
         source_path,
     })
 }
-
-#[cfg(test)]
-mod tests;

@@ -1,4 +1,4 @@
-### Case DECISION-ESTABLISHED-ALIGNMENT-001: 已建立记录要求明确对齐状态
+### Case DECISION-ESTABLISHED-ALIGNMENT-001: 活动或归档的决策来源不得使用空对齐状态
 
 Tests:
 - `test:04a2b403b266a017aeccfea254943a7fcb7474d1fd49e61ec5e3ead988751ea3`
@@ -7,8 +7,7 @@ Tags:
 - `decision-records`
 
 Contract:
-- active 与 archived 来源只能使用 aligned 或 unaligned；candidate 的 null 模型不属于已建立状态。
+- 已建立记录不能沿用候选的 `alignment: null`。
 
 Proves:
-- 原生 frontmatter parser 接受 active/archived 与 aligned/unaligned 的四种组合，并分别拒绝每种组合变体的 null 与缺失 alignment。
-- 本节点验证来源解析，不宣称旧 TS 内存快照 API。
+- 原生来源解析分别对 `active`、`archived` 比较 `aligned` 和 `null`，只有显式 `aligned` 的代表例通过。

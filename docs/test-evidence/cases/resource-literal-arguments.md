@@ -1,16 +1,13 @@
-### Case RESOURCE-LITERAL-ARGUMENTS-001: 真实参数与字面搜索
+### Case RESOURCE-LITERAL-ARGUMENTS-001: 资源字面搜索跨行但须显式开启正文
 
 Tests:
-- `test:0e7f976a83fad6bd8709200f637aed567ae45241af8f565ce38fc69edde6635f`
 - `test:160a11950dfc5bd5f4f262296db7dfdd2564e787502b6e386019ba2abdce3f03`
-- `test:c0f9f991f4110d6b1c0f777cadec7fa8b189f97632a2bd6e283f98465256499b`
 
 Tags:
 - `resource-records`
 
 Contract:
-- 合法前导连字符身份可查询；帮助标记可作为检索文本，Markdown 正文按字面匹配且须显式开启。
+- 仅出现在 Markdown 正文中的字面文本不应被默认元数据查询误命中。
 
 Proves:
-- 真实 argv 使用 `--` 传递前导连字符 ID，以 `--query=--help` 传递字面搜索词。
-- 仅在正文出现的跨行文本不命中默认查询；显式 `--body` 命中并归因正文、区分 coverage。
+- 真实 CLI 中跨行文本默认不命中，显式 `--body` 后返回具体正文匹配及覆盖状态。

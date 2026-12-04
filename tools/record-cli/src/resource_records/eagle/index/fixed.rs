@@ -1,7 +1,7 @@
 //! The fixed item carries its own integrity envelope, not a mutable pointer.
 
 #[cfg(test)]
-use super::super::http::{IndexReplacement, Replacement};
+use super::super::http::IndexReplacement;
 use super::*;
 #[cfg(test)]
 use crate::resource_records::byte_copy::digest_copy;
@@ -189,7 +189,8 @@ impl Eagle {
         manifest: &Value,
         offered_revision: &mut Option<String>,
     ) -> Result<(), crate::resource_records::batch::CommitError> {
-        self.ensure_replacement_enabled()?;
+        self.ensure_replacement_enabled()
+            .map_err(crate::resource_records::batch::CommitError::NotApplied)?;
         self.hold_fixed_writer()?;
         let current = self.read_expected(id, expected)?;
         if current.manifest["schemaVersion"] == 2 && manifest["schemaVersion"] != 2 {
@@ -203,13 +204,13 @@ impl Eagle {
         let (_stage, path) = self.stage_fixed(&next)?;
         self.check_fixed_revision(id, expected)?;
         *offered_revision = Some(next.revision.clone());
-        let submission = self.transport.replace_index(IndexReplacement {
+        self.transport.replace_index(IndexReplacement {
             library: &self.library,
             id,
             prior: expected,
             source: &path,
         });
-        self.confirm_fixed_replacement(id, expected, &next.revision, submission)
+        self.confirm_fixed_replacement(id, &next.revision)
     }
 
     #[cfg(test)]
@@ -231,20 +232,11 @@ impl Eagle {
     fn confirm_fixed_replacement(
         &self,
         id: &str,
-        expected: &str,
         next: &str,
-        submission: Replacement,
     ) -> Result<(), crate::resource_records::batch::CommitError> {
         use crate::resource_records::batch::CommitError;
         match self.fixed_current(id) {
             Ok(observed) if observed.revision == next => Ok(()),
-            Ok(observed)
-                if observed.revision == expected && matches!(submission, Replacement::Rejected) =>
-            {
-                Err(CommitError::NotApplied(
-                    "Eagle WRITE_NOT_APPLIED: replacement rejected; verified prior index".into(),
-                ))
-            }
             observation => Err(CommitError::Unknown(format!(
                 "Eagle WRITE_OUTCOME_UNKNOWN: fixed item {id}; reconcile before retry; expected {}; observed {}",
                 next,

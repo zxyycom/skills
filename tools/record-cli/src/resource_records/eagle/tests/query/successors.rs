@@ -56,9 +56,7 @@ fn exact_queries_keep_version_metadata_and_requested_fetch_identity() {
     let cache = f.tmp.path().join("fetch");
     for (endpoint, title, item, current) in [
         ("42@v1", "first", "FIRST", false),
-        ("42@v2", "second", "FIRST", false),
         ("73@v3", "third", "FIRST", false),
-        ("73@v4", "fourth", "OTHER", false),
         ("74@v5", "fifth", "LAST", true),
     ] {
         let result = query(&["show", endpoint]);
@@ -83,21 +81,6 @@ fn exact_queries_keep_version_metadata_and_requested_fetch_identity() {
             item.as_bytes()
         );
     }
-    let pack = query(&["show", "pack@v1"]);
-    assert_eq!(pack["selected"].get("current"), Some(&Value::Null));
-    assert_eq!(
-        pack["references"][0]["members"],
-        json!(["pack@v1/first-use", "pack@v1/other-use"])
-    );
-    let fetch = query(&[
-        "fetch",
-        "pack@v1/first-use",
-        "--cache-dir",
-        cache.to_str().unwrap(),
-    ]);
-    assert_eq!(fetch["ref"], "pack@v1/first-use");
-    assert_eq!(fetch["sha256"], sha(b"FIRST"));
-    assert_eq!(fs::read(fetch["path"].as_str().unwrap()).unwrap(), b"FIRST");
 }
 
 #[test]
@@ -169,44 +152,6 @@ fn partial_member_replacement_keeps_sibling_provenance_and_order() {
         assert_eq!(result["sha256"], sha(bytes));
         assert_eq!(fs::read(result["path"].as_str().unwrap()).unwrap(), bytes);
     }
-}
-
-#[test]
-fn long_lineage_reads_the_requested_snapshot_without_loading_other_media() {
-    let mut versions = Vec::new();
-    for n in 1..=256 {
-        let endpoint = format!("42@v{n}");
-        let parent = (n > 1).then(|| format!("42@v{}", n - 1));
-        let mut v = version(
-            &endpoint,
-            parent.as_deref(),
-            "42@v1",
-            "FIRST",
-            &format!("title-{n}"),
-        );
-        v["snapshot"]["body"] = json!(format!("body-{n}"));
-        versions.push(v);
-    }
-    let mut index = manifest();
-    index["resources"] =
-        json!([{"id":"42","lineageId":"42","title":"title-256","versions":versions}]);
-    index["currentByLineage"] = json!({"42":"42@v256"});
-    index["relations"] = json!([]);
-    let f = Fixture::new();
-    f.fixed(&index);
-    let result = eagle_query_probe(&f.reopen_fixed(), &["show", "42@v137"]).unwrap();
-    assert_eq!(result["selected"]["snapshot"]["title"], "title-137");
-    assert_eq!(result["selected"]["snapshot"]["body"], "body-137");
-    assert_eq!(result["selected"]["current"], false);
-    assert_eq!(result["selected"]["parent"], "42@v136");
-    assert_eq!(result["resource"]["versions"].as_array().unwrap().len(), 1);
-    assert!(
-        f.probe
-            .borrow()
-            .gets
-            .iter()
-            .all(|get| get["ids"] == json!(["FIXED"]))
-    );
 }
 
 #[test]

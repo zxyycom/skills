@@ -106,6 +106,7 @@ test("semantic Gate catalog matches its aggregate native entry points", async ()
   assert.ok(
     semanticGateChecks.every(({ requiredTag }) => requiredTag === undefined)
   );
+  await assertNodeCheckFilesMatchPackage("test:eagle-companion");
 
   // The last argument alone cannot establish which package or targets Cargo runs.
   for (const [id, args] of [
@@ -240,19 +241,29 @@ test("semantic commands retain native store and version-control entry policies",
   assert.ok(releaseRequiredPackageScripts.includes("test:version-control"));
 });
 
-test("Agent Memory semantic checks match the Node package test entry", async () => {
+async function assertNodeCheckFilesMatchPackage(
+  packageScript: string,
+  checkPrefix = packageScript
+) {
   const scripts = await readPackageScripts();
-  const agentMemoryScript = scripts["test:agent-memory-cli"];
-  assert.ok(agentMemoryScript);
-  const [runner, testFlag, ...files] = agentMemoryScript.split(" ");
+  const commandLine = scripts[packageScript];
+  assert.ok(commandLine, packageScript);
+  const [runner, testFlag, ...files] = commandLine.split(/\s+/u);
   assert.equal(runner, "node");
   assert.equal(testFlag, "--test");
   const dispatchedFiles = semanticGateChecks
-    .filter(({ checkId }) => checkId.startsWith("test:agent-memory:"))
+    .filter(({ checkId }) => checkId.startsWith(`${checkPrefix}:`))
     .flatMap(({ command }) => {
       assert.equal(command.command, "node");
       assert.equal(command.args[0], "--test");
       return command.args.slice(1);
     });
-  assert.deepEqual(dispatchedFiles.sort(), files.sort());
+  assert.deepEqual(dispatchedFiles.sort(), files.sort(), packageScript);
+}
+
+test("Agent Memory semantic checks match the Node package test entry", async () => {
+  await assertNodeCheckFilesMatchPackage(
+    "test:agent-memory-cli",
+    "test:agent-memory"
+  );
 });

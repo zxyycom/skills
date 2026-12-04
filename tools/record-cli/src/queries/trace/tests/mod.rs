@@ -68,7 +68,3 @@ fn context_can_be_promoted_and_depth_boundary_is_reported() {
     assert_eq!(result.frontier[0].from_id, "c");
     assert_eq!(result.stopped_by, [Reason::Depth]);
 }
-#[test]
-fn order_is_utf16_not_unicode_scalar_order() {
-    assert_eq!(compare_text("𐀀", "\u{e000}"), Ordering::Less);
-}

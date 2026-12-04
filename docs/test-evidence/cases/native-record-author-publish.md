@@ -1,26 +1,18 @@
-### Case NATIVE-RECORD-AUTHOR-PUBLISH-001: 双域候选发布和前序关系
+### Case NATIVE-RECORD-AUTHOR-PUBLISH-001: 发布的关系闭合、资源保留和写入失败边界
 
 Tests:
-- `test:110aed203d8745555fc0e87022dfd88aa5cf59c6e8f006430a428259c6fa17cc`
-- `test:1ec369ee4dafe5dd5e0aa0dfdb29a19a50c9c8dc3b25e345023c0bb55df91e18`
-- `test:1f6927e8d3d0f8b61640dc9f548d73e39a13056d72039ff1b6d773366d78189a`
 - `test:21f7da8e4df35bd9c4fff9992b99a9eb07bc1c2615d37a091a82963bb01a5ec0`
-- `test:3184a8685cabc846e131c44302af75558d6e6d6c833e25defd62be36e3d7272f`
-- `test:435e0920496edf89de9ef7cbf718521c977f7df321d95fef76172929675f9e5a`
-- `test:55c8e42dff4d407d29dc8d311658194175b3e57b42cd5577e6719e4b5c5dda29`
-- `test:5d9d0c9b23d9e8d91b0e428446e1d0a4022c3c5f7fe476289be94941693a3d4f`
-- `test:63f984d4806f46c791f3521793bbd9e41aa229b95d9e60ed8a9a7929c32f2324`
-- `test:a2d780235f87c6e3e9396120783158fada40251cf3340f664eabc1f1b5cc8fd9`
-- `test:b770d083e5425c18302bee8766c0d49b62f8dfd1affddc705457963dcfa35922`
+- `test:3ae20e79ecb0528db65f97b423681e54516150101fadd6365c3c72e11270b948`
+- `test:ca78fed5310a77fc8fbc62ee45e295f227239c07e8e91b524a71016a2fc43680`
 - `test:cdd381ca2767d63b88354b24db736f19333dfa4793665895f3270f98aa8daf5c`
-- `test:d1cd47c4880b2dceccd6e3574e08b70caf771163b986e64e894a1a332eb94f82`
-- `test:e4017e83145eb6eac4b65efc128a38726c2642579cf31fa47f9b810fe5070316`
 
 Tags:
 - `record-rust`
 
 Contract:
-- 发布须验证选择、关系闭合及前序历史后修改受管内容。
+- 决策发布必须检查拆分闭合，调查发布保留不应改写的资源与来源。
 
 Proves:
-- 私有事务与真实 Git 验证批量闭合、前序归档及历史确认；真实 CLI 验证文件写失败时原正文和索引及错误结果。
+- 决策事务仅选一个拆分后继时预检拒绝，原索引字节及旧路径保持；同选两个后继后事务提交，索引和归档路径反映旧前序归档、两后继建立。
+- 真实调查 CLI 首次发布含压缩提示的候选时生成正式报告和索引，owner 资源原路径与字节保留。另一调查发布接受已索引但正文非法 UTF-8 的未选依赖，保留该正文及未引用资源字节。
+- Unix 决策进程首文件写失败时退出 1，JSON 表示未提交且有诊断，候选正文保留，未创建索引。

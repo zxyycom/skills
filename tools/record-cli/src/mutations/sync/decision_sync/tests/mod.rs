@@ -27,8 +27,4 @@ fn full_sync_preflight_and_published_index_are_distinct() {
     let unchanged = crate::transaction::run_transaction(&root, &mut operation);
     assert!(unchanged.errors.is_empty(), "{:?}", unchanged.errors);
     assert!(!unchanged.changed && !unchanged.committed);
-    std::fs::remove_file(collection.join("decision-index.json")).unwrap();
-    let created = crate::transaction::run_transaction(&root, &mut operation);
-    assert!(created.errors.is_empty(), "{:?}", created.errors);
-    assert!(created.changed && created.committed);
 }

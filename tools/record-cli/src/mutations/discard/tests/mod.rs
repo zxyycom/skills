@@ -81,22 +81,3 @@ fn blocks_formal_references_and_requires_resource_and_history_confirmation() {
     assert!(plan.publish_index);
     assert_eq!(plan.delete_resources, t.owned_resources);
 }
-#[test]
-fn candidate_discard_never_publishes_formal_index() {
-    let t = DiscardTarget {
-        owned_resources: vec![],
-        ..target(true)
-    };
-    let plan = plan_discard(
-        Domain::Investigation,
-        &t,
-        &[],
-        DiscardChecks {
-            history: History::NotRecorded,
-            recorded_deletion_confirmed: false,
-            owned_resources_deletion_confirmed: false,
-        },
-    )
-    .unwrap();
-    assert!(!plan.publish_index);
-}

@@ -22,21 +22,24 @@ fn investigation_index_scope_preserves_unselected_pending_projection() {
             projection("240229-beta", "beta.md", beta),
         ])
     };
-    let dir = fixture_with_baseline(|root| {
-        fs::write(
-            root.join("investigation-index.json"),
-            index("head-a", "head-b"),
-        )
-        .unwrap();
-    });
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    git(root, &["rm", "--cached", "-q", "--", "unselected"]);
+    fs::write(
+        root.join("investigation-index.json"),
+        index("head-a", "head-b"),
+    )
+    .unwrap();
+    fs::write(root.join("unselected"), b"head unrelated\n").unwrap();
+    commit_fixture(root);
+
+    fs::remove_file(root.join("unselected")).unwrap();
     fs::write(
         root.join("investigation-index.json"),
         index("head-a", "pending-b"),
     )
     .unwrap();
-    git(root, &["add", "--", "investigation-index.json"]);
+    git(root, &["add", "--all"]);
+    fs::write(root.join("unselected"), b"other pending\n").unwrap();
     let workspace = index("work-a", "work-b");
     fs::write(root.join("investigation-index.json"), &workspace).unwrap();
     fs::write(

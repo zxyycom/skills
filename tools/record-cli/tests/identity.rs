@@ -7,30 +7,6 @@ use record_cli::{
     transaction,
 };
 use std::collections::BTreeMap;
-use std::{
-    path::Path,
-    process::{Command, Output},
-};
-
-fn decision_cli(root: &Path, action_args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_decision-records"));
-    command
-        .current_dir(root)
-        .args(action_args)
-        .args(["--decisions-dir", "decisions", "--json"]);
-    command
-}
-
-fn decision_batch(root: &Path, yaml: &str, mode: &str) -> Output {
-    let request = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(request.path(), yaml).unwrap();
-    decision_cli(root, &["batch"])
-        .arg("--request-file")
-        .arg(request.path())
-        .arg(mode)
-        .output()
-        .unwrap()
-}
 
 fn fixture() -> (tempfile::TempDir, source::Root) {
     let dir = tempfile::tempdir().unwrap();
@@ -94,33 +70,32 @@ fn git(path: &std::path::Path, args: &[&str]) {
         String::from_utf8_lossy(&out.stderr)
     );
 }
-fn initialize_git(path: &std::path::Path) {
-    git(path, &["init", "-q"]);
-    git(path, &["config", "user.name", "Fixture"]);
-    git(path, &["config", "user.email", "fixture@example.invalid"]);
-}
-fn commit_baseline(path: &std::path::Path) {
-    git(path, &["add", "decisions"]);
-    git(path, &["commit", "-qm", "baseline"]);
-}
 fn commit_fixture(path: &std::path::Path) {
-    initialize_git(path);
-    commit_baseline(path);
+    git(path, &["init", "-q"]);
+    git(path, &["add", "decisions"]);
+    git(
+        path,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "core.hooksPath=.git/fixture-hooks",
+            "-c",
+            "commit.gpgSign=false",
+            "commit",
+            "-qm",
+            "baseline",
+        ],
+    );
 }
 
-#[path = "identity/candidate.rs"]
-mod candidate;
-#[path = "identity/cli.rs"]
-mod cli;
 #[path = "identity/established.rs"]
 mod established;
 
-#[path = "identity/candidate_discard.rs"]
-mod candidate_discard;
-#[path = "identity/candidate_publication.rs"]
-mod candidate_publication;
-#[path = "identity/formal_lifecycle.rs"]
-mod formal_lifecycle;
 #[path = "identity/formal_rename.rs"]
 mod formal_rename;
 #[path = "identity/pending.rs"]

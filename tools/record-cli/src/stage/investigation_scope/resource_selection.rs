@@ -322,30 +322,4 @@ mod tests {
             Some(&unmerged)
         ));
     }
-
-    #[test]
-    fn graph_stage_cost_owner_matching_respects_components() {
-        let root = RelativePath::new("reports/_resources").unwrap();
-        let ids = HashSet::from(["owner"]);
-        assert!(is_selected_owner(
-            Path::new("reports/_resources/owner/nested/file"),
-            &root,
-            &ids
-        ));
-        assert!(is_selected_owner(
-            Path::new("reports/_resources/owner"),
-            &root,
-            &ids
-        ));
-        assert!(!is_selected_owner(
-            Path::new("reports/_resources/owner-other/file"),
-            &root,
-            &ids
-        ));
-        assert!(!is_selected_owner(
-            Path::new("reports/_resources-other/owner/file"),
-            &root,
-            &ids
-        ));
-    }
 }

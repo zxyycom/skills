@@ -4,24 +4,7 @@ fn investigation_stage_cli_hides_git_stderr_on_failure() {
     use std::{fs, os::unix::fs::PermissionsExt, process::Command};
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    let git = |args: &[&str]| {
-        let output = Command::new("git")
-            .current_dir(root)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    git(&["init", "-q"]);
-    git(&["config", "user.name", "Fixture"]);
-    git(&["config", "user.email", "fixture@example.invalid"]);
-    fs::write(root.join("baseline"), b"baseline\n").unwrap();
-    git(&["add", "baseline"]);
-    git(&["commit", "-qm", "baseline"]);
+    // Discovery itself fails, before the command could read any repository state.
     let fake = tempfile::tempdir().unwrap();
     let executable = fake.path().join("git");
     const SENTINEL: &str = "harmless_fake_token_8b4e91";

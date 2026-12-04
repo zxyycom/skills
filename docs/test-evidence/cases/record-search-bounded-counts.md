@@ -2,8 +2,7 @@
 
 Tests:
 - `test:240bb720033ffe3ca825886da9faf5c2fbfa402bc9081312c1ddd74e6150c5ca`
-- `test:cb3719729c8cf2c45c7619caa51da8d712fcdef71bc1e97f72f57145d4c44eed`
-- `test:ddbd96e2d971a31fe060b1438e6a09f5cd2ba43f256b43680752bdb2a89a8c85`
+- `test:2ade2e55bf96f4b34a0a6d177f353a0cfa338dae9d36e4e8e4fe6610e1b14f2a`
 
 Tags:
 - `record-search`
@@ -12,6 +11,5 @@ Contract:
 - 返回预算满后在首个隐藏命中处停止并计数；存在未扫描文件为 lower-bound，最后文件为 exact。
 
 Proves:
-- Investigation 原生 content 搜索在三个候选文件中于第二个命中后早停，matched 为 lower-bound 2、returned 为 1 且 scanComplete 为 false。
-- 两个文件均已读取时，首个隐藏命中计入 exact 2，returned 为 1、结果受限而预览完整；该节点不单独证明 Decision 接线。
-- 共享文件搜索节点另对未扫描文件情况下首个隐藏命中给出 lower-bound，不证明两域原生 CLI 接线。
+- 调查原生内容搜索只返回一份报告。两份已索引报告读完时，包含未返回项在内的精确计数为 2，结果受限而预览完整；追加第三条未扫描的索引条目后，计数 2 标为下界，`scanComplete: false`。
+- 直接调用共享文件搜索，确认还有未扫描文件时，首个未返回的命中也计入下界。

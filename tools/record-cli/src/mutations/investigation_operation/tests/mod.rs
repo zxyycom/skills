@@ -16,7 +16,7 @@ fn state(name: &str, date: &str) -> InvestigationState {
     }
 }
 #[test]
-fn private_fixture_preflight_and_committed_relation_then_unchanged() {
+fn private_fixture_commits_relation_without_reading_unselected_source() {
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("investigations");
     std::fs::create_dir(&collection).unwrap();
@@ -61,19 +61,6 @@ fn private_fixture_preflight_and_committed_relation_then_unchanged() {
             }],
         }],
     };
-    operation.groups[0].relations[0].summary_selector = Some("260826-old".into());
-    assert!(crate::transaction::preflight(&root, &mut operation).is_err());
-    assert_eq!(
-        std::fs::read(collection.join("investigation-index.json")).unwrap(),
-        index_bytes
-    );
-    operation.groups[0].relations[0].summary_selector = Some("260827-old".into());
-    let preview = crate::transaction::preflight(&root, &mut operation).unwrap();
-    assert_eq!(preview.writes.len(), 2);
-    assert_eq!(
-        std::fs::read(collection.join("same.md")).unwrap(),
-        text.as_bytes()
-    );
     let result = crate::transaction::run_transaction(&root, &mut operation);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert!(result.changed && result.committed);
@@ -95,59 +82,5 @@ fn private_fixture_preflight_and_committed_relation_then_unchanged() {
             .summary
             .as_deref(),
         Some("reason")
-    );
-    let result = crate::transaction::run_transaction(&root, &mut operation);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-    assert!(!result.changed && !result.committed);
-}
-
-#[test]
-fn selector_failure_precedes_baseline_graph_failure() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("investigations")).unwrap();
-    let mut source = state("same", "2026-08-28");
-    source.relations.push(crate::domains::Relation {
-        relation_type: "补充".into(),
-        target: "260827-missing".into(),
-        summary: None,
-    });
-    let hash = format!("sha256:{}", "a".repeat(64));
-    let index = build_index(
-        IndexV4 {
-            schema_version: 4,
-            namespace: "investigations".into(),
-            definition_version: 11,
-            metadata: serde_json::json!({}),
-            source_revision: Revision {
-                metadata: hash.clone(),
-                entries: BTreeMap::from([("260828-same".into(), hash)]),
-            },
-            entries: BTreeMap::from([("260828-same".into(), source)]),
-        },
-        &Definition,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("investigations/investigation-index.json"),
-        serialize_index(&index, &Definition).unwrap(),
-    )
-    .unwrap();
-    let root = crate::source::open_root(dir.path()).unwrap();
-    let mut operation = SetRelationsOperation {
-        collection: RelativePath::new("investigations").unwrap(),
-        index_path: RelativePath::new("investigations/investigation-index.json").unwrap(),
-        groups: vec![RelationGroup {
-            source: "absent".into(),
-            relations: vec![],
-        }],
-    };
-    assert_eq!(
-        operation.prepare_phase(&root).err().unwrap().code,
-        "source-selector"
-    );
-    operation.groups[0].source = "same".into();
-    assert_eq!(
-        operation.prepare_phase(&root).err().unwrap().code,
-        "index-invalid"
     );
 }

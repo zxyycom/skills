@@ -1,13 +1,13 @@
-### Case INVESTIGATION-CANDIDATE-PUBLISH-002: 发布不读取未选正式正文
+### Case INVESTIGATION-CANDIDATE-PUBLISH-002: 候选发布不要求未选正式正文可解码
 
 Tests:
-- `test:3184a8685cabc846e131c44302af75558d6e6d6c833e25defd62be36e3d7272f`
+- `test:3ae20e79ecb0528db65f97b423681e54516150101fadd6365c3c72e11270b948`
 
 Tags:
 - `investigation-report`
 
 Contract:
-- publish 以正式索引为基底，不要求未选正式正文当前或可读。
+- 普通 publish 可使用已发布的投影而不要求未选正式依赖正文可解码。
 
 Proves:
-- 未选正式正文分别缺失、损坏、过期或为符号链接时，预检和发布仍成功；未引用资源字节保留。
+- 私有发布事务选中一个候选，其已索引的正式依赖正文是非法 UTF-8；发布成功生成正式报告，依赖正文与未引用资源的字节保持。

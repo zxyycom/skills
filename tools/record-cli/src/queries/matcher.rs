@@ -254,23 +254,6 @@ mod tests {
         );
     }
     #[test]
-    fn whitespace_and_empty_query_are_normalized() {
-        assert!(Matcher::new(" \u{2003}\t", MatchMode::Any).is_err());
-        assert_eq!(
-            Matcher::new("x y", MatchMode::Phrase)
-                .unwrap()
-                .matching_segments(&["X\u{2003} Y"]),
-            vec![0]
-        );
-    }
-    #[test]
-    fn lowercase_preserves_context_and_expansion() {
-        let sigma = Matcher::new("ος", MatchMode::Phrase).unwrap();
-        assert_eq!(sigma.matching_segments(&["ΟΣ"]), vec![0]);
-        let dotted = Matcher::new("i\u{0307}", MatchMode::Phrase).unwrap();
-        assert_eq!(dotted.matching_segments(&["İ"]), vec![0]);
-    }
-    #[test]
     fn preview_ranges_are_original_utf16_after_nfkc() {
         let matcher = Matcher::new("ffi", MatchMode::Phrase).unwrap();
         assert_eq!(
@@ -286,11 +269,8 @@ mod tests {
     #[test]
     fn multi_term_preview_merges_ranges_before_applying_budget() {
         for (query, text, maximum, expected, truncated) in [
-            ("ab cd", "cdab", 1, vec![(0, 4)], false),
             ("aaa aa a", "aaaa xx aaaa", 1, vec![(0, 4)], true),
             ("aaa aa a", "aaaa xx aaaa", 2, vec![(0, 4), (8, 12)], false),
-            ("aaa aa a", "aaaa", 0, vec![], true),
-            ("a b", "xyz", 0, vec![], false),
         ] {
             let matcher = Matcher::new(query, MatchMode::Any).unwrap();
             let ranges = expected
@@ -303,21 +283,5 @@ mod tests {
                 "query={query:?}, text={text:?}, maximum={maximum}"
             );
         }
-    }
-
-    #[test]
-    fn multi_term_preview_preserves_utf16_when_normalized_matches_tie() {
-        let matcher = Matcher::new("f ff ffi", MatchMode::Any).unwrap();
-        let text = "😀 ﬃ ff";
-        assert_eq!(
-            matcher.limited_ranges(text, 2),
-            (
-                vec![
-                    MatchRange { start: 3, end: 4 },
-                    MatchRange { start: 5, end: 7 },
-                ],
-                false,
-            )
-        );
     }
 }

@@ -1,27 +1,19 @@
-### Case NATIVE-RECORD-DR-MARKDOWN-001: 决策文档解析和局部改写
+### Case NATIVE-RECORD-DR-MARKDOWN-001: 决策文档的就绪与局部改写
 
 Tests:
-- `test:09c9ebe5e27f861cb7e16cbf38246e42c0ff01ae18686526bbe4019c72a17969`
 - `test:1562e0ec86731ee6252e448882419a3cdcb464f96d79214ba4414bb54f792569`
-- `test:1f02661cd0f74ad261f3532a9a60d4fa418264565d380d22d01a0360c36c1415`
-- `test:4fff0167cf33d89f7e6a093ab570516352b81371ecce13b6b00b83be637c1e7c`
-- `test:6fe1397e3b416624ffb6f4850ae88eea5d676c0f3bbfb9f065e8d08138d7ef62`
 - `test:803cb8f953fbf88a02ba8002a51cc15ab8716e65724a77aae069874803417cf4`
 - `test:88ae748876d431f17b4c3ab9331072c33dc9b093ef8b8f676c1a7fedff55f6eb`
 - `test:899090ac4f015181f960b698128ed29e37107ef542c91a1ba1951718825f07c9`
-- `test:960e0605ca48cdcea0dfff2dab9f402dcb37941dd778567c5749c93ff04460fa`
-- `test:b280cca6253da2cd8ce22790ea6b318276506040b98972340b0c801a573134f1`
-- `test:b6ae8f38f0600c252429ee96459572f3014ead98d2619fff2eed605a65e7d37b`
-- `test:cfbde25636365c30d634ac530e7dac4b4ab3faee14608f147e7cc95b85f2655a`
 - `test:cfe2e3f8139b0001d41c7d3db8def7a633b6ec7780a8227a5fe058d13253538b`
-- `test:ec81e51cd3f11aa139fde9242937823354cca18a599e5ec2506fcc805c8acc5b`
 - `test:f15ffdfd5c30b7a975b87a32dc4ee4c006d30d4e4f15b99a905466972c9815bc`
 
 Tags:
 - `record-rust`
 
 Contract:
-- 决策文档的身份、生命周期和关系遵守领域规则，未选内容不因编辑丢失。
+- 候选可保留未完成模板；改元数据或关系不得破坏未选 Markdown/YAML 字节。
 
 Proves:
-- 固定 Markdown/YAML 输入验证语义、非法值拒绝及 BOM、换行、注释和未改字段的保留。
+- 固定文档区分候选模板、已建立正文及其路径校验。
+- 块式与 flow 样式改写真正核对 BOM、CRLF、注释、未选锚点或正文；带引号逗号的 flow 关系改 ID 后仍可解析，修改被其他字段引用的锚点则拒绝。

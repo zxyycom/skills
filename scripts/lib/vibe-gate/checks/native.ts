@@ -26,6 +26,9 @@ import {
   maintainedMarkdownFiles
 } from "../impact/impact-paths.ts";
 import {
+  eagleAclFixtureCode,
+  eagleCompanionFixtureCode,
+  eagleCompanionProductCode,
   gateMetricToolIds,
   markdownLintToolSubscription
 } from "../impact/impact-tools.ts";
@@ -42,10 +45,14 @@ const projectExclusions = [...historicalContentExclusions] as const;
 export const maintainedCodeFiles = maintainedProjectFiles([
   "scripts/**/*.{js,ts}",
   "tools/**/*.{js,ts,rs}",
+  eagleCompanionProductCode,
+  eagleCompanionFixtureCode,
+  eagleAclFixtureCode,
   ...projectExclusions.map((pattern) => `!${pattern}`)
 ]);
 export const productCodeFiles = maintainedProjectFiles([
   "tools/**/*.{js,ts,rs}",
+  eagleCompanionProductCode,
   "!tools/**/tests/**",
   "!tools/**/*.test.{js,ts,rs}",
   ...projectExclusions.map((pattern) => `!${pattern}`)
@@ -54,6 +61,8 @@ export const testCodeFiles = maintainedProjectFiles([
   "scripts/**/*.test.{js,ts}",
   "tools/**/tests/**/*.{js,ts,rs}",
   "tools/**/*.test.{js,ts,rs}",
+  eagleCompanionFixtureCode,
+  eagleAclFixtureCode,
   ...projectExclusions.map((pattern) => `!${pattern}`)
 ]);
 export const automationCodeFiles = maintainedProjectFiles([

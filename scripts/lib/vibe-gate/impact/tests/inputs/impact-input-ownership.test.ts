@@ -94,9 +94,6 @@ test("record Rust test fixture changes invalidate the Cargo receipt without wide
       "scripts/record-native-cli.ts",
       "scripts/lib/record-native/**"
     ]);
-    assert.ok(
-      gateToolScopes["record-rust"].files.includes("tools/record-cli/**")
-    );
     assert.equal(plan.kind, "incremental");
     assert.deepEqual(plan.snapshot.unclassifiedPaths, []);
     assert.ok(plan.activeToolIds.includes("record-rust"));
@@ -105,12 +102,17 @@ test("record Rust test fixture changes invalidate the Cargo receipt without wide
         ?.action,
       "execute"
     );
-    assert.equal(
-      plan.decisions.find(
-        (item) => item.checkId === "test:novel-cards:card-and-query-contract"
-      )?.action,
-      "reuse"
-    );
+    for (const id of [
+      "test:eagle-companion:service",
+      "test:eagle-companion:settings-acl",
+      "test:novel-cards:card-and-query-contract"
+    ]) {
+      assert.equal(
+        plan.decisions.find((item) => item.checkId === id)?.action,
+        "reuse",
+        id
+      );
+    }
   });
 });
 

@@ -12,13 +12,10 @@ pub(super) struct Plugin {
     pub(super) gets: Vec<Value>,
     pub(super) adds: usize,
     pub(super) replacements: usize,
-    pub(super) replacement: Option<ReplaceFixture>,
-    pub(super) fail_add_receipt: bool,
+    pub(super) save_replacement_without_receipt: bool,
     pub(super) web_updates: Vec<Value>,
     pub(super) web_card_reads: usize,
     pub(super) reads_after_update: usize,
-    pub(super) omit_web_deleted: bool,
-    pub(super) switch_web_library_after_get: Option<PathBuf>,
     pub(super) web_library: Option<PathBuf>,
     pub(super) update_result: UpdateResult,
 }
@@ -27,22 +24,19 @@ pub(super) struct Plugin {
 pub(super) enum UpdateResult {
     #[default]
     Save,
-    NotSent,
-    Rejected,
     ErrorAfterSave,
-    EchoWithoutSave,
 }
-#[derive(Clone, Copy)]
-pub(super) enum ReplaceFixture {
-    SaveWithoutReceipt,
-    RejectMissingSource,
-    RejectAfterDamage,
-    Unconfirmed,
-}
-
 struct Fake(Probe);
 
 mod transport;
+
+pub(super) fn fixed_document(manifest: &Value) -> String {
+    let payload = json!({"itemId":"FIXED","parent":null,"manifest":manifest}).to_string();
+    let hash = sha(payload.as_bytes());
+    format!(
+        r#"{{"format":"resource-records-fixed-index-v1","sha256":"{hash}","payload":{payload}}}"#
+    )
+}
 
 pub(super) struct Fixture {
     pub(super) tmp: tempfile::TempDir,
@@ -70,7 +64,7 @@ impl Fixture {
         let old =
             json!({"schemaVersion":1,"libraryId":"fixture","resources":resources,"relations":[]});
         f.fixed(&write::migration_baseline(&old).unwrap());
-        f.probe.borrow_mut().replacement = Some(ReplaceFixture::SaveWithoutReceipt);
+        f.probe.borrow_mut().save_replacement_without_receipt = true;
         f
     }
 
@@ -89,9 +83,7 @@ impl Fixture {
     pub(super) fn fixed(&self, manifest: &Value) -> PathBuf {
         let mut p = self.probe.borrow_mut();
         let path = p.path.join("index.json");
-        let payload = json!({"itemId":"FIXED","parent":null,"manifest":manifest}).to_string();
-        let hash = sha(payload.as_bytes());
-        fs::write(&path, format!(r#"{{"format":"resource-records-fixed-index-v1","sha256":"{hash}","payload":{payload}}}"#)).unwrap();
+        fs::write(&path, fixed_document(manifest)).unwrap();
         p.items.push(
             json!({"id":"FIXED","tags":[],"filePath":path,"thumbnailPath":path,"noThumbnail":true}),
         );
@@ -104,6 +96,7 @@ impl Fixture {
         eagle
     }
 
+    #[cfg(feature = "eagle-maintenance-trial")]
     pub(super) fn add_legacy(&self, earlier: Option<&str>, manifest: &Value) -> String {
         let mut p = self.probe.borrow_mut();
         let id = format!("LEGACY-{}", p.items.len());
@@ -119,6 +112,7 @@ impl Fixture {
         hash
     }
 
+    #[cfg(feature = "eagle-maintenance-trial")]
     pub(super) fn source(&self) -> Source {
         let path = self.tmp.path().join("unique-file-name.png");
         fs::write(&path, b"exact source bytes").unwrap();

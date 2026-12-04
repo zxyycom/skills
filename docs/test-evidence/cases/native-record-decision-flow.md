@@ -1,14 +1,13 @@
-### Case NATIVE-RECORD-DECISION-FLOW-001: 决策 flow YAML 的局部写入
+### Case NATIVE-RECORD-DECISION-FLOW-001: 发布决策只修改 flow YAML 的指定字段
 
 Tests:
-- `test:4a699825dafc2e2a7b6e8e5be3791a96f0cd90da62d97e1396c1bd652971637c`
 - `test:dc419f004fb22b9e4c54b3b49be6077faad986b5744b1c8442f4c4b73bfb9cfc`
 
 Tags:
 - `record-rust`
 
 Contract:
-- 决策发布和身份修改须保留未选正文和文件表示。
+- 决策发布应保留 flow YAML 未选字节，索引指纹应按实际写出正文计算。
 
 Proves:
-- 私有事务检查 BOM、换行、未改成员及实际写入后的索引接线。
+- 私有发布事务的正文逐字节等于原文仅替换 `status`、`alignment`、`createdAt` 的结果，保留 BOM、CRLF 和其余成员；索引的来源指纹等于实际输出指纹。

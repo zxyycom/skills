@@ -7,7 +7,7 @@ Tags:
 - `investigation-report`
 
 Contract:
-- Investigation index scope 暂存使用发布索引投影，不要求当前报告正文。
+- 调查 index scope 暂存由索引投影决定，不要求当前报告正文可发布。
 
 Proves:
-- 真实 Git fixture 只有索引而没有报告正文时，IR stage_index 成功刷新所选索引投影并保留未选 pending 投影。
+- 真实 Git 仓中，所选报告正文不可发布时，`stage_index` 仍从工作区索引刷新所选投影、保留未选 pending 投影，且不暂存正文。

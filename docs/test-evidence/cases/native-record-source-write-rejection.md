@@ -1,15 +1,14 @@
-### Case NATIVE-RECORD-SOURCE-WRITE-REJECTION-001: 多源写入及预检失败不改现场
+### Case NATIVE-RECORD-SOURCE-WRITE-REJECTION-001: 显式多源 key 拒绝写入并保留完整现场
 
 Tests:
-- `test:28bf6bde765044fb50f51cd021f1b6f8b344e4d5e91289f64a83835b030a8ad7`
+- `test:40996e6ea3a5a44e73e374393ba8c3044de6a9780f029262df0edcaafab166d3`
 
 Tags:
 - `investigation-report`
 - `record-rust`
 
 Contract:
-- 显式 key 或 defaultWriteKey 展开为多源时，写操作及其预检必须在写入前拒绝，不选首源或回退工作区。
+- 调查写请求的显式 key 展开为多源时须拒绝，不能选首源或回退。
 
 Proves:
-- 显式 key 与默认写 key 的多源 new 和 sync-index --preflight 均退出 1，返回 config-error 及恰好单源要求。
-- 每次失败后完整私有 fixture 的路径、目录成员及文件字节均与调用前一致，排除创建候选、索引或额外目录。
+- 真实调查 `batch --apply` 的新建请求对多源 key 退出 1，返回 `config-error` 和恰好单源要求；整个私有 fixture 的路径、目录成员和文件字节不变。

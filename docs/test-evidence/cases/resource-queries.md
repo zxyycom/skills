@@ -1,15 +1,13 @@
-### Case RESOURCE-QUERIES-CASE-001: 查询与索引新鲜度
+### Case RESOURCE-QUERIES-CASE-001: 详情标记过期索引并不输出可信引用
 
 Tests:
-- `test:6bb0a6395b69af96bab825dd164136812417203bab28f70d7eae00fc8d909667`
-- `test:8d41794aca24275e115f86cefac5518692fa5331ed79cc6df7e6e0fccb956b65`
-- `test:edfdee55a3aaa6a5d098d8a3427069b447cf30c4682d8d3d975265d427ed641a`
+- `test:bc85c8932a805738e1917082bc8e9761e9b9c85f90bb1c0dc8ca47479982cc45`
 
 Tags:
 - `resource-records`
 
 Contract:
-- 索引查询标记未核验，show 比较当前来源，正文搜索读取当前文本；指纹规范化换行。
+- 已编辑源卡不应以过期索引给出可复用确切引用。
 
 Proves:
-- 真实 CLI 检查同步幂等、查询结果、正文变更后 stale 与 unchecked 分离、CRLF 等价及参数和越界拒绝。
+- 生成索引后修改源卡正文，实际 `show` 返回 `freshness: stale`，不输出 `references`。

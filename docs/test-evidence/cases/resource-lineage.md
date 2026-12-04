@@ -1,14 +1,13 @@
-### Case RESOURCE-LINEAGE-CASE-001: 候选与输入溯源
+### Case RESOURCE-LINEAGE-CASE-001: 上游追溯保留输入顺序、冻结别名和未知终点
 
 Tests:
-- `test:4ecf1924b12fab9089aeb11ac06058f370b9629b488ec1f55ed41d8dbf2e2da0`
 - `test:ef6611c63a93826434029206bb5969662beb163166cc50ad8682edfc9635c581`
 
 Tags:
 - `resource-records`
 
 Contract:
-- 候选版本不自动改变选用；有序输入与图包别名保留精确来源，未知终点不伪造已登记关系。
+- 已登记输入应按顺序保留身份，图包别名解析到固定文件，未知终点不冒充登记对象。
 
 Proves:
-- 两候选追到同一底图而选用不变；输入顺序、别名解析、下游查询及未知终点的值和计数可观察。
+- 真实 Markdown CLI 追溯合成输出的 input/reference，核对两条带序号输入及其确切目标：图包别名仍在 evidence 中而目标解析到冻结文件；另有一个保留已知字面值的未知终点。

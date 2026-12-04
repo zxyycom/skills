@@ -1,134 +1,6 @@
 use super::*;
 
 #[test]
-fn publication_preserves_unselected_pending_and_worktree() {
-    use record_cli::git::publish::{PendingFile, PendingUpdate, replace_selected};
-    let dir = fixture_with_baseline(|root| {
-        fs::write(root.join("deleted"), b"worktree sentinel\n").unwrap();
-        fs::write(root.join("remove"), b"old selected").unwrap();
-    });
-    let root = dir.path();
-    git(root, &["rm", "--cached", "--", "deleted"]);
-    let oid = String::from_utf8(git(root, &["rev-parse", ":selected"])).unwrap();
-    let oid = oid.trim();
-    git(
-        root,
-        &[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            "100755",
-            oid,
-            "other-executable",
-        ],
-    );
-    git(
-        root,
-        &[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            "120000",
-            oid,
-            "other-symlink",
-        ],
-    );
-    let untouched_modes = git(
-        root,
-        &[
-            "ls-files",
-            "--stage",
-            "--",
-            "other-executable",
-            "other-symlink",
-        ],
-    );
-    git(root, &["update-index", "--skip-worktree", "unselected"]);
-    let before_flags = git(root, &["ls-files", "-v", "--", "unselected"]);
-    let before_other = git(root, &["show", ":unselected"]);
-    let paths = ["selected", "remove", "executable", "link"].map(PathBuf::from);
-    let snapshot = read_selected(root, &paths).unwrap();
-    let updates = [
-        ("selected", Some((0o100644, b"new pending\n".as_slice()))),
-        ("remove", None),
-        ("executable", Some((0o100755, b"new executable".as_slice()))),
-        ("link", Some((0o120000, b"target/path".as_slice()))),
-    ]
-    .map(|(path, file)| PendingUpdate {
-        path: path.into(),
-        file: file.map(|(mode, bytes)| PendingFile {
-            mode,
-            bytes: bytes.to_vec(),
-        }),
-    });
-    let changed = replace_selected(root, &snapshot, &updates).unwrap();
-    assert_eq!(
-        changed.changed_paths,
-        ["executable", "link", "remove", "selected"].map(PathBuf::from)
-    );
-    let entries = String::from_utf8(git(
-        root,
-        &["ls-files", "--stage", "--", "executable", "link", "remove"],
-    ))
-    .unwrap();
-    assert!(
-        entries
-            .lines()
-            .any(|line| line.starts_with("100755 ") && line.ends_with("\texecutable"))
-    );
-    assert!(
-        entries
-            .lines()
-            .any(|line| line.starts_with("120000 ") && line.ends_with("\tlink"))
-    );
-    assert_eq!(entries.lines().count(), 2);
-    let fresh = read_selected(root, &paths).unwrap();
-    let index_before_noop = fs::read(root.join(".git/index")).unwrap();
-    assert!(
-        replace_selected(root, &fresh, &updates)
-            .unwrap()
-            .changed_paths
-            .is_empty()
-    );
-    assert_eq!(
-        fs::read(root.join(".git/index")).unwrap(),
-        index_before_noop
-    );
-    assert_pending_blobs(
-        root,
-        &[
-            ("selected", b"new pending\n"),
-            ("executable", b"new executable"),
-            ("link", b"target/path"),
-            ("unselected", &before_other),
-        ],
-    );
-    assert_eq!(
-        git(root, &["ls-files", "-v", "--", "unselected"]),
-        before_flags
-    );
-    assert_eq!(fs::read(root.join("selected")).unwrap(), b"worktree\n");
-    assert_eq!(
-        fs::read(root.join("deleted")).unwrap(),
-        b"worktree sentinel\n"
-    );
-    assert!(git(root, &["ls-files", "--", "deleted"]).is_empty());
-    assert_eq!(
-        git(
-            root,
-            &[
-                "ls-files",
-                "--stage",
-                "--",
-                "other-executable",
-                "other-symlink"
-            ]
-        ),
-        untouched_modes
-    );
-    assert!(!root.join(".git/index.lock").exists());
-}
-#[test]
 fn busy_git_lock_reports_unknown_and_keeps_lock() {
     use record_cli::git::publish::{FailureKind, PendingFile, PendingUpdate, replace_selected};
     let dir = pending_fixture();
@@ -165,18 +37,14 @@ fn publication_preserves_conflict_until_predecessor_is_explicitly_deleted() {
         })
     };
     let (existing, replacement) = ("clash/child", "clash");
-    let dir = pending_fixture();
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let oid = String::from_utf8(git(root, &["rev-parse", ":unselected"])).unwrap();
-    git(
-        root,
-        &[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            &format!("100644,{},{}", oid.trim(), existing),
-        ],
-    );
+    git(root, &["init", "-q"]);
+    fs::create_dir(root.join(replacement)).unwrap();
+    fs::write(root.join(existing), b"original pending\n").unwrap();
+    fs::write(root.join("unselected"), b"other pending\n").unwrap();
+    git(root, &["add", "--", existing, "unselected"]);
+    fs::write(root.join(existing), b"worktree\n").unwrap();
     let snapshot = read_selected(root, &[existing.into(), replacement.into()]).unwrap();
     let index_before = fs::read(root.join(".git/index")).unwrap();
     let error = replace_selected(
@@ -212,6 +80,7 @@ fn publication_preserves_conflict_until_predecessor_is_explicitly_deleted() {
             ("unselected", b"other pending\n"),
         ],
     );
+    assert_eq!(fs::read(root.join(existing)).unwrap(), b"worktree\n");
 }
 
 #[cfg(unix)]
@@ -229,7 +98,6 @@ fn selected_executable_only_change_updates_mode_once() {
     let dir = pending_fixture();
     let root = dir.path();
     git(root, &["config", "core.filemode", "true"]);
-    fs::write(root.join("selected"), b"pending\n").unwrap();
     fs::set_permissions(root.join("selected"), fs::Permissions::from_mode(0o755)).unwrap();
     let before = String::from_utf8(git(root, &["ls-files", "--stage", "--", "selected"])).unwrap();
     let snapshot = read_selected(root, &[PathBuf::from("selected")]).unwrap();

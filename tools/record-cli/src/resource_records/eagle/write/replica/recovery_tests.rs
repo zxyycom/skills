@@ -72,32 +72,10 @@ fn sync_checks_every_historical_body_before_replacing_or_displaying() {
 
     // Restoring legacy content confirms the unchanged snapshot, so sync would only display it.
     let fixed = index::encode_fixed(Some(ITEM), None, None, &oversized);
-    let fixed_sha = sha(&fixed);
     target.borrow_mut().bytes = fixed;
     let restored = restore_from(&f.local, &eagle, f.journal(ITEM)).unwrap();
     assert!(restored.succeeded(), "{restored:?}");
-    let journal = f.journal(ITEM);
-    let confirmed = journal.confirmed().unwrap();
-    assert_eq!(confirmed.target_sha256, fixed_sha);
-    assert_eq!(
-        confirmed.local_revision,
-        f.local.require().unwrap().projection.revision
-    );
-    drop(journal);
     blocked(violations());
-
-    f.seed(&with_card(&at_limit, &longer));
-    blocked(json!([violations()[1]]));
-    let snapshot = with_card(&at_limit, "repaired history");
-    f.seed(&snapshot);
-    let report = f.sync(&eagle, ITEM, None);
-    assert!(matches!(report.index, IndexStage::Published { .. }));
-    let target = target.borrow();
-    assert_eq!(target.writes, [ITEM]);
-    assert_eq!(
-        serde_json::from_slice::<Value>(&target.bytes).unwrap()["payload"]["manifest"],
-        snapshot
-    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-### Case INVESTIGATION-STAGE-METADATA-PROJECTION-001: 索引暂存严格核对关系和最终投影
+### Case INVESTIGATION-STAGE-METADATA-PROJECTION-001: 调查索引暂存保留未选投影并校验资源归属
 
 Tests:
 - `test:377f869a34af709f3f1366295acf1d3e0190cb773fe725973ce69f242045e849`
@@ -9,8 +9,8 @@ Tags:
 - `investigation-report`
 
 Contract:
-- index stage 先选择性组合发布投影，并对最终投影执行领域图校验。
+- 选定暂存以 pending 投影为基线；调查组合投影中的共享资源应能定位到持有方的直接声明。
 
 Proves:
-- 共享 compose_index 纯测试证明所选增删与未选 pending 投影；IR graph 测试对无 owner 声明、缺失 owner 与环拒绝。
-- IR 真实 Git stage_index 节点证明 IR definition 接入；源码的 compose_index 在序列化前调用该 definition.graph。本组合未直接运行关系刚好因选择投影而断链的 IR Git fixture。
+- 共享投影测试验证所选增删及未选 pending 状态；真实调查 Git 暂存从工作区索引更新所选投影，保留未选 pending 投影。
+- 直接校验调查索引图：拒绝不存在的 owner 或未直接声明资源的 owner，补声明后接受。

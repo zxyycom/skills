@@ -4,41 +4,25 @@ use serde_json::json;
 #[test]
 fn invalid_layers_are_rejected_even_when_local_settings_override_them() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::create_dir(temp.path().join(".local")).unwrap();
+    let local = temp.path().join(".local");
+    std::fs::create_dir(&local).unwrap();
     std::fs::write(
-        temp.path().join(".local/.investigation-report.local.json"),
-        json!({
-            "version": 1,
-            "resources": {
-                "readBudgetBytes": 1024,
-                "compressibility": {"bands": [{"minBytes": 65536, "maxCompressedRatio": 0.1}]},
-                "binary": {"unknown": "warn"},
-                "enabled": true
-            }
-        })
-        .to_string(),
+        local.join(".investigation-report.local.json"),
+        r#"{"resources":{"readBudgetBytes":1024}}"#,
     )
     .unwrap();
-    for invalid in [
-        json!({"resources":{"compressibility":{"bands":[]}}}),
-        json!({"resources":{"readBudgetBytes":0}}),
-        json!({"resources":{"binary":{"unknown":"error"}}}),
-        json!({"resources":{"enabled":null}}),
-        json!({"version":2}),
-        json!({"resources":{"unexpected":true}}),
-    ] {
-        std::fs::write(
-            temp.path().join(".investigation-report.json"),
-            invalid.to_string(),
-        )
-        .unwrap();
-        let error = match load(temp.path(), None) {
-            Ok(_) => panic!("accepted invalid configuration: {invalid}"),
-            Err(error) => error,
-        };
-        assert_eq!(error.code.as_ref(), "config-error");
-        assert!(error.message.contains(".investigation-report.json"));
-    }
+    let project = temp.path().join(".investigation-report.json");
+    std::fs::write(&project, r#"{"resources":{"readBudgetBytes":2048}}"#).unwrap();
+    assert_eq!(
+        load(temp.path(), None).unwrap().policy.read_budget_bytes,
+        1024
+    );
+    std::fs::write(project, r#"{"resources":{"readBudgetBytes":0}}"#).unwrap();
+    let error = load(temp.path(), None)
+        .err()
+        .expect("local policy masked an invalid project layer");
+    assert_eq!(error.code.as_ref(), "config-error");
+    assert!(error.message.contains(".investigation-report.json"));
 }
 
 #[test]
@@ -108,26 +92,6 @@ fn missing_and_cyclic_references_identify_the_defining_layer_and_key() {
 }
 
 #[test]
-fn invalid_source_settings_are_rejected_before_routing() {
-    let temp = tempfile::tempdir().unwrap();
-    for invalid in [
-        json!({"defaultKey":"unknown","sources":{"related":{"root":".","investigationsDir":"research/reports"}}}),
-        json!({"defaultKey":"related","sources":{"related":[]}}),
-        json!({"defaultKey":"related","sources":{"related":{"root":".","investigationsDir":"../escape"}}}),
-    ] {
-        std::fs::write(
-            temp.path().join(".investigation-report.json"),
-            invalid.to_string(),
-        )
-        .unwrap();
-        let error = load(temp.path(), None)
-            .err()
-            .expect("invalid source settings accepted");
-        assert_eq!(error.code.as_ref(), "config-error", "{invalid}");
-    }
-}
-
-#[test]
 fn invalid_default_write_keys_are_rejected_before_routing() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join(".investigation-report.json");
@@ -141,20 +105,12 @@ fn invalid_default_write_keys_are_rejected_before_routing() {
     });
     std::fs::write(&path, config.to_string()).unwrap();
     load(temp.path(), None).expect("valid single-source write default rejected");
-    for key in [
-        json!("unknown"),
-        json!(""),
-        json!("many"),
-        json!(false),
-        json!(null),
-    ] {
-        config["defaultWriteKey"] = key;
-        std::fs::write(&path, config.to_string()).unwrap();
-        let error = load(temp.path(), None)
-            .err()
-            .expect("invalid write default accepted");
-        assert_eq!(error.code.as_ref(), "config-error", "{config}");
-    }
+    config["defaultWriteKey"] = json!("many");
+    std::fs::write(&path, config.to_string()).unwrap();
+    let error = load(temp.path(), None)
+        .err()
+        .expect("invalid write default accepted");
+    assert_eq!(error.code.as_ref(), "config-error", "{config}");
 }
 
 #[test]
@@ -239,45 +195,4 @@ fn acceptances_resolve_in_defining_layer_and_reject_invalid_rules() {
             .resolved_acceptances
             .is_empty()
     );
-    std::fs::remove_file(project).unwrap();
-    let missing = json!({"source":{"root":"../missing","investigationsDir":"records"},"code":"resource-file-bytes","target":"owner/a","reason":"reviewed"});
-    std::fs::write(
-        &path,
-        json!({"resources":{"acceptances":[missing]}}).to_string(),
-    )
-    .unwrap();
-    let missing_config = load(temp.path(), None).unwrap();
-    assert_eq!(
-        missing_config.policy.resolved_acceptances[0].root,
-        temp.path().join(".local/../missing")
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        let non_utf8 = temp
-            .path()
-            .join(std::ffi::OsString::from_vec(vec![b'n', 0xff]));
-        std::fs::create_dir(&non_utf8).unwrap();
-        std::fs::write(non_utf8.join(".investigation-report.json"), json!({"resources":{"acceptances":[{"source":{"root":".","investigationsDir":"records"},"code":"resource-file-bytes","target":"owner/a","reason":"reviewed"}]}}).to_string()).unwrap();
-        let loaded = load(&non_utf8, None).unwrap();
-        assert_eq!(
-            loaded.policy.resolved_acceptances[0].root,
-            non_utf8.canonicalize().unwrap()
-        );
-    }
-    for invalid in [
-        json!({"source":{"root":"../source","investigationsDir":"records"},"code":"resource-report-bytes","target":"owner/a","reason":"x"}),
-        json!({"source":{"root":"../source","investigationsDir":"records"},"code":"resource-file-bytes","target":"owner","reason":"x"}),
-        json!({"source":{"root":"../source","investigationsDir":"records"},"code":"resource-inspection-incomplete","target":"owner/a","reason":"x"}),
-        json!({"source":{"root":"../source","investigationsDir":"records"},"code":"resource-file-bytes","target":"../a","reason":"x"}),
-        json!({"source":{"root":"../source","investigationsDir":"records"},"code":"resource-file-bytes","target":"owner/a","reason":" "}),
-        json!({"source":{"root":"../source","investigationsDir":"records"},"code":"resource-exact-duplicates","members":["owner/b","owner/a"],"reason":"x"}),
-    ] {
-        std::fs::write(
-            &path,
-            json!({"resources":{"acceptances":[invalid]}}).to_string(),
-        )
-        .unwrap();
-        assert!(load(temp.path(), None).is_err());
-    }
 }

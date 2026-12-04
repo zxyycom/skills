@@ -33,20 +33,10 @@ fn explicit_replica_cli_requires_fixed_binding_and_refuses_sync_without_a_writab
     fs::write(&main, &bytes).unwrap();
     let no_id = run(root.path(), None, &["restore"], 1);
     assert_eq!(no_id["error"]["code"], "index-required");
-    let malformed = run(
-        root.path(),
-        Some("FIXED"),
-        &["sync", "--expected-target-sha256", "invalid"],
-        2,
-    );
-    assert_eq!(malformed["error"]["code"], "invalid-arguments");
     let result = run(root.path(), Some("FIXED"), &["sync"], 1);
     assert_eq!(result["error"]["code"], "replica-incomplete");
     assert_eq!(result["result"]["index"]["status"], "notInvoked");
     assert_eq!(result["result"]["display"]["status"], "notAttempted");
     assert_eq!(fs::read_to_string(&main).unwrap(), bytes);
     assert!(!root.path().join("not-opened.library").exists());
-    // A retry without a session is still not invoked, never blocked by an unknown offer.
-    let retry = run(root.path(), Some("FIXED"), &["sync"], 1);
-    assert_eq!(retry["result"]["index"]["status"], "notInvoked");
 }

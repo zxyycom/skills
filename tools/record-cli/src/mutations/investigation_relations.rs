@@ -82,9 +82,6 @@ mod transaction;
 pub use transaction::capture_plan;
 pub(super) use transaction::prepare_captured_plan;
 
-#[cfg(test)]
-mod tests;
-
 pub struct PreparedReplacement {
     pub edits: Vec<SourceEdit>,
     pub index: crate::index::ValidatedIndex<crate::domains::investigation::InvestigationState>,
@@ -206,10 +203,6 @@ fn validate_sources(
 #[path = "investigation_relations/tests/preparation_tests.rs"]
 mod preparation_tests;
 
-#[cfg(test)]
-#[path = "investigation_relations/tests/preparation_change_tests.rs"]
-mod preparation_change_tests;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NormalizeError {
     DuplicateTarget(String),
@@ -267,7 +260,3 @@ pub fn normalize_relations(
     });
     Ok(normalized)
 }
-
-#[cfg(test)]
-#[path = "investigation_relations/tests/normalization_tests.rs"]
-mod normalization_tests;

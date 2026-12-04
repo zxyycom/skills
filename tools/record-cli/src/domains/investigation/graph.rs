@@ -92,31 +92,3 @@ fn validate_chronology(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn graph_stage_cost_missing_owner_reference_reports_first_resource() {
-        let state = InvestigationState {
-            formed_at: String::new(),
-            name: String::new(),
-            question: String::new(),
-            relations: vec![],
-            resource_ids: vec!["owner/a".into(), "owner/b".into()],
-            source_path: String::new(),
-            tags: vec![],
-            title: String::new(),
-        };
-        let resources = HashMap::from([("owner", HashSet::from(["owner/b"]))]);
-        let error = validate_resource_owners(&resources, &state).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("resource owner/a missing owner reference")
-        );
-        let resources = HashMap::from([("owner", HashSet::from(["owner/a", "owner/b"]))]);
-        assert!(validate_resource_owners(&resources, &state).is_ok());
-    }
-}

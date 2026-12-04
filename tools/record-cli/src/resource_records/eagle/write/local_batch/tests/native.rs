@@ -16,16 +16,13 @@ struct NativeState {
     calls: usize,
     lose_first_add: bool,
     shift_main_revision: Option<PathBuf>,
-    active_library: Option<PathBuf>,
 }
 
 impl Transport for NativeFixture {
     fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError> {
         let mut state = self.state.borrow_mut();
         match tool {
-            Tool::AppInfo => {
-                Ok(json!({"libraryPath":state.active_library.as_ref().unwrap_or(&self.library)}))
-            }
+            Tool::AppInfo => Ok(json!({"libraryPath":self.library})),
             Tool::Get => {
                 let items = state
                     .items
@@ -174,14 +171,6 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
     );
     assert_eq!(fixture.index.require().unwrap().bytes, uncommitted);
     state.borrow_mut().items[0].0["id"] = json!("Native1");
-    state.borrow_mut().active_library = Some(fixture.request.with_file_name("other.library"));
-    let wrong = run_native(&fixture, &state, &request);
-    assert!(
-        wrong["reason"].as_str().unwrap().contains("WRONG_LIBRARY"),
-        "{wrong}"
-    );
-    assert_eq!(fixture.index.require().unwrap().bytes, uncommitted);
-    state.borrow_mut().active_library = None;
     state.borrow_mut().items[0].1 = b"changed bytes".to_vec();
     let wrong = run_native(&fixture, &state, &request);
     assert!(

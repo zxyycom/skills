@@ -1,13 +1,13 @@
-### Case INVESTIGATION-PUBLISH-BASELINE-RECOVERY-001: 发布基线异常需显式恢复
+### Case INVESTIGATION-PUBLISH-BASELINE-RECOVERY-001: 已有正式报告但缺失发布索引时不得发布
 
 Tests:
-- `test:2eee9b6cb79430df8d38863401ea32fbb06dfc9bd6a68e4774d856270297380b`
+- `test:e7b78c4dfa7dd31f886259b9f840ee151ea77fdd637dfd2c4741d97c2ab8429d`
 
 Tags:
 - `investigation-report`
 
 Contract:
-- 已有正式来源时，缺失或损坏发布索引不能隐式作为候选发布基线。
+- 已有正式来源而发布索引缺失时，调查 publish 不得隐式使用空基线。
 
 Proves:
-- 真实 CLI 在索引缺失、损坏两种情况下分别返回 index-missing、index-invalid；既有正式来源、候选和索引现场保持，未创建测试检查的目标文件。节点不覆盖旧 schema 或显式同步后的发布重试。
+- 真实 CLI 返回退出 1 和 `index-missing`；既有正式来源和候选原文不变，没有创建测试检查的目标正式文件或索引。

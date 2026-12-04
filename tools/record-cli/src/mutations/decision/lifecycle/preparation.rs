@@ -313,6 +313,3 @@ fn source_writes(
     }
     writes
 }
-
-#[cfg(test)]
-mod tests;

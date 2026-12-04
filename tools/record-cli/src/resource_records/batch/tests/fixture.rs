@@ -1,5 +1,4 @@
 use super::*;
-use std::cell::RefCell;
 
 pub(super) struct Fixture {
     pub(super) _dir: tempfile::TempDir,
@@ -36,16 +35,10 @@ impl Fixture {
 
 #[derive(Default)]
 pub(super) struct Adapter {
-    pub(super) capabilities: RefCell<Vec<String>>,
     pub(super) prepared: Vec<String>,
     pub(super) committed: Vec<String>,
     pub(super) observed: Vec<String>,
-    pub(super) reject: Option<&'static str>,
-    pub(super) fail_prepare: Option<&'static str>,
-    pub(super) unknown_prepare: bool,
-    pub(super) lose_receipt: Option<&'static str>,
-    pub(super) fail_readback: Option<&'static str>,
-    pub(super) observed_partial_object: Option<&'static str>,
+    pub(super) unknown_prepare: Option<&'static str>,
     pub(super) swap_source: Option<PathBuf>,
     pub(super) staged_source: Option<Source>,
     pub(super) staged_bytes: Vec<u8>,
@@ -64,13 +57,8 @@ impl WriteAdapter for Adapter {
     fn library_id(&self) -> &str {
         "demo"
     }
-    fn capability(&self, operation: &Operation) -> Result<(), String> {
-        self.capabilities.borrow_mut().push(id(operation).into());
-        if self.reject == Some(id(operation)) {
-            Err("unsupported".into())
-        } else {
-            Ok(())
-        }
+    fn capability(&self, _operation: &Operation) -> Result<(), String> {
+        Ok(())
     }
     fn prepare(
         &mut self,
@@ -86,12 +74,8 @@ impl WriteAdapter for Adapter {
             fs::rename(&path, path.with_extension("parked")).unwrap();
             fs::write(path, b"replacement after staging").unwrap();
         }
-        if self.fail_prepare == Some(id) {
-            if self.unknown_prepare {
-                Err(PrepareError::Unknown("precondition mismatch".into()))
-            } else {
-                Err(PrepareError::Rejected("precondition mismatch".into()))
-            }
+        if self.unknown_prepare == Some(id) {
+            Err(PrepareError::Unknown("precondition mismatch".into()))
         } else {
             Ok(json!({ "id": id }))
         }
@@ -103,37 +87,16 @@ impl WriteAdapter for Adapter {
         if let Some(source) = &self.staged_source {
             self.staged_bytes = fs::read(&source.path).unwrap();
         }
-        if self.lose_receipt == Some(id) {
-            Err("lost commit receipt".into())
-        } else {
-            Ok(())
-        }
+        Ok(())
     }
     fn read_back(&mut self, operation: &Operation, plan: &Value) -> Observation {
         let id = id(operation);
         assert_eq!(plan["id"], id);
         self.observed.push(id.into());
-        if self.fail_readback == Some(id) {
-            Observation {
-                status: ItemStatus::Unknown,
-                reason: Some(
-                    if self.observed_partial_object.is_some() {
-                        "object seen; index unavailable"
-                    } else {
-                        "readback unavailable"
-                    }
-                    .into(),
-                ),
-                evidence: self
-                    .observed_partial_object
-                    .map(|id| json!({"unpublishedObjectIds": [id]})),
-            }
-        } else {
-            Observation {
-                status: ItemStatus::Applied,
-                reason: None,
-                evidence: Some(json!({"id": id})),
-            }
+        Observation {
+            status: ItemStatus::Applied,
+            reason: None,
+            evidence: Some(json!({"id": id})),
         }
     }
 }

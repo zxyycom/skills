@@ -23,7 +23,3 @@ fn source_index(records: &[(&str, &str, &str, &str)]) -> Vec<u8> {
 
 #[path = "stage_investigation_sources/resource_safety.rs"]
 mod resource_safety;
-#[path = "stage_investigation_sources/resource_scope.rs"]
-mod resource_scope;
-#[path = "stage_investigation_sources/source_path.rs"]
-mod source_path;

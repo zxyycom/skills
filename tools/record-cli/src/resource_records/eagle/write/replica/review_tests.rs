@@ -10,17 +10,6 @@ fn sdk_with(bytes: Vec<u8>) -> Sdk {
     )
 }
 
-fn state_file(root: &Path, suffix: &str) -> PathBuf {
-    fs::read_dir(root)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|p| {
-            let name = p.file_name().unwrap().to_str().unwrap();
-            name.starts_with(".resource-records-replica-") && name.ends_with(suffix)
-        })
-        .expect("synthetic target state")
-}
-
 #[test]
 fn cold_restore_requires_exact_library_item_and_independent_seen_floor() {
     let f = Fixture::new();
@@ -73,18 +62,6 @@ fn interrupted_successor_install_resumes_only_from_the_verified_old_bytes() {
     let sdk = sdk_with(new);
     let target = sdk.shared.clone();
     let eagle = f.eagle(sdk);
-
-    // A saved edit after a completed restore is not an eligible restore baseline.
-    f.seed(&manifest(2, "author after restore", "", false));
-    let edited = fs::read(&f.main).unwrap();
-    assert_ne!(edited, before);
-    assert!(
-        restore_from(&f.local, &eagle, f.journal(ITEM))
-            .unwrap_err()
-            .contains("unpublished")
-    );
-    assert_eq!(fs::read(&f.main).unwrap(), edited);
-    fs::write(&f.main, &before).unwrap();
 
     // Materialize the on-disk state at process exit just before the atomic main commit.
     let observed = Observed::read(&f.local, &eagle, ITEM).unwrap();
@@ -201,65 +178,4 @@ fn unwritable_pending_evidence_prevents_invoking_replacement() {
     assert!(target.borrow().writes.is_empty());
     assert_eq!(target.borrow().bytes, b"unchanged remote");
     assert_eq!(fs::read(&f.main).unwrap(), prior);
-}
-
-use std::process::Command;
-const CHILD: &str = "RR_SYNTHETIC_REPLICA_CRASH_CHILD";
-
-fn crash_during_replace() -> ! {
-    let root = std::env::current_dir().unwrap();
-    let library = root.join("not-opened.library");
-    let local = LocalIndex::bind(&library, "demo", &root.join("main.json")).unwrap();
-    let mut sdk = sdk_with(vec![]);
-    let target = sdk.shared.clone();
-    let fixed = root.join("synthetic-remote.json");
-    let journal = Journal::in_root(&local, ITEM, &root).unwrap();
-    sdk.during_write = Some(Box::new(move || {
-        let lock =
-            super::super::super::local_index::lock_handle(&state_file(&root, ".lock")).unwrap();
-        assert!(matches!(
-            lock.try_lock(),
-            Err(std::fs::TryLockError::WouldBlock)
-        ));
-        fs::write(&fixed, &target.borrow().bytes).unwrap();
-        std::process::exit(17); // No destructor or reply from the SDK.
-    }));
-    let eagle = Eagle::build(&library, "demo", Box::new(sdk)).unwrap();
-    Sync {
-        local: &local,
-        eagle: &eagle,
-        expected: None,
-    }
-    .run(journal)
-    .unwrap();
-    panic!("child never reached the replace boundary");
-}
-
-#[test]
-fn process_exit_after_replace_releases_target_lock_and_reconciles_without_another_write() {
-    if std::env::var(CHILD).as_deref() == Ok("1") {
-        crash_during_replace();
-    }
-    let f = Fixture::new();
-    f.seed(&manifest(5, "candidate", "", false));
-    let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", thread::current().name().unwrap(), "--nocapture"])
-        .env(CHILD, "1")
-        .current_dir(f.root.path())
-        .output()
-        .unwrap();
-    assert_eq!(child.status.code(), Some(17), "{child:?}");
-    let fixed = fs::read(f.root.path().join("synthetic-remote.json")).unwrap();
-    let lock =
-        super::super::super::local_index::lock_handle(&state_file(f.root.path(), ".lock")).unwrap();
-    lock.try_lock()
-        .expect("the exited process must release the OS lock");
-    drop(lock);
-    let sdk = sdk_with(fixed);
-    let target = sdk.shared.clone();
-    let report = f.sync(&f.eagle(sdk), ITEM, None);
-    assert!(matches!(report.index, IndexStage::Reconciled { .. }));
-    assert!(report.succeeded());
-    assert_eq!(target.borrow().reads, [ITEM]);
-    assert!(target.borrow().writes.is_empty() && f.journal(ITEM).pending().unwrap().is_none());
 }

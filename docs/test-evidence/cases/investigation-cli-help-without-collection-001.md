@@ -1,13 +1,13 @@
-### Case INVESTIGATION-CLI-HELP-WITHOUT-COLLECTION-001: help 渲染不读取集合状态
+### Case INVESTIGATION-CLI-HELP-WITHOUT-COLLECTION-001: 调查 show 帮助不读取集合状态
 
 Tests:
-- `test:2dfd48c79c1d1110d13aa7a23dbfae990286309490720cb51802b13bd7fc659b`
+- `test:9be6cc566c92e613ead2184d12dafdfe71937c7f4895986be1240c2526362369`
 
 Tags:
 - `investigation-report`
 
 Contract:
-- help 与版本信息不要求可用工作区或调查集合。
+- 调查 CLI 的 `help show` 不要求当前目录有工作区或调查集合。
 
 Proves:
-- 真实程序对 --help、help stage、--version 及带不存在 root 的顶层和 stage help 均成功输出；缺失命令返回 usage 状态。
+- 真实程序从空临时目录执行 `help show`，退出 0 且 stdout 非空。

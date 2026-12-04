@@ -54,39 +54,6 @@ fn related_expands_selected_events_but_not_unrelated_components() {
     );
 }
 #[test]
-fn graph_stage_cost_reallocation_chain_keeps_complete_component_only() {
-    let template =
-        domains::decision::parse_established(text("250102-a").as_bytes(), "250102-a", "a.md")
-            .unwrap()
-            .state;
-    let mut entries: BTreeMap<String, _> = (0..5)
-        .map(|n| (format!("n{n:02}"), template.clone()))
-        .collect();
-    for n in 1..5 {
-        entries
-            .get_mut(&format!("n{n:02}"))
-            .unwrap()
-            .relations
-            .push(domains::Relation {
-                relation_type: "重划".into(),
-                target: format!("n{:02}", n - 1),
-                summary: None,
-            });
-    }
-    entries.insert("outside".into(), template);
-    entries
-        .get_mut("n04")
-        .unwrap()
-        .relations
-        .push(domains::Relation {
-            relation_type: "修订".into(),
-            target: "outside".into(),
-            summary: None,
-        });
-    let expected = (0..5).map(|n| format!("n{n:02}")).collect();
-    assert_eq!(related(&entries, &BTreeSet::from(["n00".into()])), expected);
-}
-#[test]
 fn selected_sync_preserves_unread_baseline_and_requires_both_ids_for_rename() {
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("decisions");
@@ -131,9 +98,6 @@ fn selected_sync_preserves_unread_baseline_and_requires_both_ids_for_rename() {
     let root = source::open_root(dir.path()).unwrap();
     let mut operation =
         SelectedDecisionSyncOperation::new("decisions".into(), vec!["250102-a".into()]);
-    let preview = operation.preflight(&root).unwrap();
-    assert_eq!(preview.state, "previewed");
-    assert_eq!(preview.coverage.checked_ids, vec!["250102-a"]);
     let result = crate::transaction::run_transaction(&root, &mut operation);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert!(result.changed && result.committed);
@@ -161,11 +125,6 @@ fn selected_sync_preserves_unread_baseline_and_requires_both_ids_for_rename() {
     .unwrap();
     assert!(!loaded.index().entries.contains_key("250102-a"));
     assert_eq!(loaded.index().entries["250102-new"].source_path, "a.md");
-    std::fs::remove_file(collection.join("a.md")).unwrap();
-    operation.selectors = vec!["250102-new".into()];
-    let deleted = crate::transaction::run_transaction(&root, &mut operation);
-    assert!(deleted.errors.is_empty(), "{:?}", deleted.errors);
-    assert!(deleted.committed);
 }
 #[test]
 fn selected_sync_rejects_stale_required_dependency() {

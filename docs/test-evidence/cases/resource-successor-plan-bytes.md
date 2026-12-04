@@ -1,4 +1,4 @@
-### Case RESOURCE-SUCCESSOR-PLAN-BYTES-001: 带原件的预览与应用使用获准摘要
+### Case RESOURCE-SUCCESSOR-PLAN-BYTES-001: 带源文件的后继计划仅按批准摘要应用
 
 Tests:
 - `test:621c5579ebe5d8b001e8dd2dac843b8cc0c16bbe43dce7cfab164f0129ba6eeb`
@@ -7,7 +7,7 @@ Tags:
 - `resource-records`
 
 Contract:
-- 首次自动登记和后继换件只按已核对的计划及原件应用。
+- 有外部源文件的后继换件需以被审摘要约束应用；重试也不放行变更的文件。
 
 Proves:
-- 替身记录只读预览、准备、提交和回读顺序；核对私有暂存文件字节和文件名，过期摘要不到提交，公开预览不含私有计划字段。
+- 适配器记录预览未提交且公开结果不泄露私有字段；准备阶段读取独立暂存副本，确认合法摘要时提交并回读；源文件改变后用原摘要仅准备、不提交，即使标记为 replay。

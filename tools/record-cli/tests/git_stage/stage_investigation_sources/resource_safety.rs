@@ -13,15 +13,15 @@ fn investigation_stage_checks_selected_symlink_but_not_unselected_owner_tree() {
     let old = source_doc("240229-alpha", "Old");
     let current = source_doc("240229-alpha", "Current");
     let index = "investigation-index.json";
-    let dir = fixture_with_baseline(|root| {
-        fs::write(root.join("report.md"), &old).unwrap();
-        fs::write(
-            root.join(index),
-            source_index(&[("240229-alpha", "report.md", "Old", &old)]),
-        )
-        .unwrap();
-    });
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    fs::write(root.join("report.md"), &old).unwrap();
+    fs::write(
+        root.join(index),
+        source_index(&[("240229-alpha", "report.md", "Old", &old)]),
+    )
+    .unwrap();
+    commit_fixture(root);
     fs::write(root.join("report.md"), &current).unwrap();
     fs::write(
         root.join(index),

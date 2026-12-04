@@ -10,4 +10,4 @@ Contract:
 - Git 子进程失败的外部 stderr 不得直接泄露到调查 CLI 输出。
 
 Proves:
-- Unix 私有 Git fixture 中假 Git 实际运行并向 stderr 写入无害模拟 token 后失败；真实 stage JSON 调用失败，stdout 和 stderr 均不含该 token，并保留 Git 失败提示。
+- 在 Unix 临时工作目录中，真实 `stage --json` 启动假 Git；假 Git 向 stderr 写入无害标记后使工作区探测失败。命令的 stdout 和 stderr 均不含该标记，JSON 保留工作区探测失败的提示。

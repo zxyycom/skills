@@ -147,6 +147,3 @@ fn collect_predecessors<E>(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

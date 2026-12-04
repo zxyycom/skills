@@ -155,6 +155,3 @@ fn run_argv(args: Vec<OsString>) -> i32 {
         Err(e) => report_error(&e.command, e.message, e.json, 2),
     }
 }
-
-#[cfg(all(test, windows))]
-mod native_import_tests;

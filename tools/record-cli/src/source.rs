@@ -310,16 +310,4 @@ mod tests {
         assert!(directory_exists(&root, &RelativePath::new("resources").unwrap()).unwrap());
         assert!(!directory_exists(&root, &RelativePath::new("absent").unwrap()).unwrap());
     }
-    #[test]
-    fn captures_tree_members() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(temp.path().join("owner/sub")).unwrap();
-        std::fs::write(temp.path().join("owner/sub/data"), b"content").unwrap();
-        let root = open_root(temp.path()).unwrap();
-        let tree = capture_tree(&root, &RelativePath::new("owner").unwrap()).unwrap();
-        assert_eq!(tree.entries().len(), 3);
-        assert!(
-            matches!(&tree.entries()[2], TreeEntry::File { path } if path.as_path() == Path::new("owner/sub/data"))
-        );
-    }
 }

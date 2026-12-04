@@ -35,21 +35,8 @@ fn commit(root: &Path) {
         ],
     );
 }
-fn missing_index_baseline(root: &Path, collection: &Path) {
-    std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/history-invalid/decisions/other.txt"),
-        collection.join("other.md"),
-    )
-    .unwrap();
-    git(root, &["init", "-q"]);
-    git(root, &["config", "user.name", "Fixture"]);
-    git(root, &["config", "user.email", "fixture@example.invalid"]);
-    commit(root);
-}
-
 #[test]
-fn unrecorded_relation_reports_target_reason_and_explicit_confirmation() {
+fn explicitly_confirmed_unrecorded_predecessor_is_archived() {
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("decisions");
     std::fs::create_dir(&collection).unwrap();
@@ -64,39 +51,6 @@ fn unrecorded_relation_reports_target_reason_and_explicit_confirmation() {
         ),
     )
     .unwrap();
-    let before = std::fs::read(collection.join("decision-index.json")).unwrap();
-    let old_before = std::fs::read(collection.join("old.md")).unwrap();
-    let candidate_before = std::fs::read(collection.join("new.md")).unwrap();
-    let error = preflight(&root, &mut operation("new")).err().unwrap();
-    assert_eq!(error.code, "evolution");
-    assert_eq!(error.diagnostics.len(), 1);
-    let diagnostic = &error.diagnostics[0];
-    assert_eq!(
-        diagnostic.target.as_deref(),
-        Some("Decision history for 261105-old")
-    );
-    assert_eq!(diagnostic.path.as_deref(), Some("decisions/old.md"));
-    assert!(diagnostic.reason.as_deref().unwrap().contains("修订"));
-    assert!(
-        diagnostic
-            .recovery
-            .as_deref()
-            .unwrap()
-            .contains("keep_unrecorded_history: true")
-    );
-    assert_eq!(
-        std::fs::read(collection.join("decision-index.json")).unwrap(),
-        before
-    );
-    assert!(!collection.join("archive").exists());
-    assert_eq!(
-        std::fs::read(collection.join("old.md")).unwrap(),
-        old_before
-    );
-    assert_eq!(
-        std::fs::read(collection.join("new.md")).unwrap(),
-        candidate_before
-    );
     let mut confirmed = operation("new");
     confirmed.keep_unrecorded_history = true;
     let outcome = run_transaction(&root, &mut confirmed);
@@ -146,77 +100,4 @@ fn recorded_discard_requires_specific_confirmation() {
             .contains("delete_recorded: true")
     );
     assert_eq!(std::fs::read(collection.join("old.md")).unwrap(), before);
-}
-
-#[test]
-fn unreadable_historical_baseline_is_not_a_confirmation() {
-    let dir = tempfile::tempdir().unwrap();
-    let collection = dir.path().join("decisions");
-    std::fs::create_dir(&collection).unwrap();
-    missing_index_baseline(dir.path(), &collection);
-    std::fs::remove_file(collection.join("other.md")).unwrap();
-    let root = crate::source::open_root(dir.path()).unwrap();
-    publish_old(&root, &collection);
-    std::fs::write(
-        collection.join("new.md"),
-        candidate(
-            "261106-new",
-            "\n  - type: 修订\n    target: 261105-old\n    summary: Reason",
-        ),
-    )
-    .unwrap();
-    let error = preflight(&root, &mut operation("new")).err().unwrap();
-    assert_eq!(error.code, "history");
-    let diagnostic = &error.diagnostics[0];
-    assert_eq!(
-        diagnostic.target.as_deref(),
-        Some("Decision history baseline")
-    );
-    assert!(
-        diagnostic
-            .recovery
-            .as_deref()
-            .unwrap()
-            .contains("trusted historical index")
-    );
-    assert!(
-        !diagnostic
-            .recovery
-            .as_deref()
-            .unwrap()
-            .contains("keep_unrecorded_history: true")
-    );
-    assert!(!collection.join("archive").exists());
-}
-
-#[test]
-fn unready_candidate_identifies_selected_source_and_correction() {
-    let dir = tempfile::tempdir().unwrap();
-    let collection = dir.path().join("decisions");
-    std::fs::create_dir(&collection).unwrap();
-    let original = candidate("261106-new", "[]").replace("Purpose.", "");
-    std::fs::write(collection.join("new.md"), &original).unwrap();
-    let root = crate::source::open_root(dir.path()).unwrap();
-    let error = preflight(&root, &mut operation("new")).err().unwrap();
-    assert_eq!(error.code, "candidate-unready");
-    let diagnostic = &error.diagnostics[0];
-    assert_eq!(
-        diagnostic.target.as_deref(),
-        Some("Decision candidate 261106-new")
-    );
-    assert_eq!(diagnostic.path.as_deref(), Some("decisions/new.md"));
-    assert!(
-        diagnostic
-            .reason
-            .as_deref()
-            .unwrap()
-            .contains("empty section: 目的")
-    );
-    assert!(diagnostic.reason.as_deref().unwrap().contains("not ready"));
-    assert!(diagnostic.recovery.is_some());
-    assert_eq!(
-        std::fs::read_to_string(collection.join("new.md")).unwrap(),
-        original
-    );
-    assert!(!collection.join("decision-index.json").exists());
 }

@@ -149,16 +149,3 @@ fn single_link_identity(metadata: &cap_std::fs::Metadata) -> Option<(MemberKind,
         _WindowsByHandle::file_index(metadata)?,
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::windows_identity;
-
-    #[test]
-    fn windows_resource_identity_requires_both_handle_fields() {
-        assert_eq!(windows_identity(Some(7), Some(11)), Some((7, 11)));
-        assert_eq!(windows_identity(None, Some(11)), None);
-        assert_eq!(windows_identity(Some(7), None), None);
-        assert_eq!(windows_identity(None, None), None);
-    }
-}

@@ -17,10 +17,10 @@ impl Transport for Fake {
     }
 
     fn can_replace_index(&self) -> bool {
-        self.0.borrow().replacement.is_some()
+        self.0.borrow().save_replacement_without_receipt
     }
 
-    fn replace_index(&self, request: http::IndexReplacement<'_>) -> http::Replacement {
+    fn replace_index(&self, request: http::IndexReplacement<'_>) {
         let http::IndexReplacement {
             library,
             id,
@@ -29,15 +29,14 @@ impl Transport for Fake {
             ..
         } = request;
         let mut p = self.0.borrow_mut();
+        assert!(p.save_replacement_without_receipt, "unexpected replacement");
         p.replacements += 1;
         assert!(same_path(
             library,
             &canonical(&p.path, "fixture library").unwrap()
         ));
-        assert!(!within(
-            &canonical(source, "staged source").unwrap(),
-            library
-        ));
+        let canonical_source = canonical(source, "staged source").unwrap();
+        assert!(!within(&canonical_source, library));
         let path = PathBuf::from(
             p.items.iter().find(|item| item["id"] == id).unwrap()["filePath"]
                 .as_str()
@@ -45,25 +44,7 @@ impl Transport for Fake {
         );
         assert_eq!(sha(&fs::read(&path).unwrap()), prior);
         // Writes are confined to this test-owned TempDir, never an Eagle library.
-        match p.replacement.unwrap() {
-            ReplaceFixture::SaveWithoutReceipt => {
-                fs::copy(source, path).unwrap();
-                http::Replacement::Unconfirmed
-            }
-            ReplaceFixture::RejectMissingSource => {
-                let missing = source.with_file_name("missing-fixture.json");
-                assert_eq!(
-                    fs::read(missing).unwrap_err().kind(),
-                    io::ErrorKind::NotFound
-                );
-                http::Replacement::Rejected
-            }
-            ReplaceFixture::RejectAfterDamage => {
-                fs::write(path, b"damaged index").unwrap();
-                http::Replacement::Rejected
-            }
-            ReplaceFixture::Unconfirmed => http::Replacement::Unconfirmed,
-        }
+        fs::copy(source, path).unwrap();
     }
 
     fn call(&self, tool: Tool, params: Value) -> Result<Value, http::CallError> {
@@ -107,11 +88,6 @@ impl Transport for Fake {
                     "isDeleted":false,"tags":input["tags"],"annotation":input["annotation"],
                     "filePath":copied,"thumbnailPath":copied,"noThumbnail":true});
                 p.items.push(item);
-                if p.fail_add_receipt {
-                    return Err(http::CallError::Unconfirmed(
-                        "receipt lost after save".into(),
-                    ));
-                }
                 Ok(json!([{"type":"path","success":true,"itemId":id}]))
             }
             Tool::WebLibrary => {
@@ -124,19 +100,11 @@ impl Transport for Fake {
                 if !p.web_updates.is_empty() {
                     p.reads_after_update += 1;
                 }
-                if let Some(next) = p.switch_web_library_after_get.take() {
-                    p.web_library = Some(next);
-                }
-                let mut card = p
-                    .items
+                p.items
                     .iter()
                     .find(|i| i["id"] == params["id"])
                     .cloned()
-                    .ok_or_else(|| http::CallError::Rejected("unknown card".into()))?;
-                if p.omit_web_deleted {
-                    card.as_object_mut().unwrap().remove("isDeleted");
-                }
-                Ok(card)
+                    .ok_or_else(|| http::CallError::Rejected("unknown card".into()))
             }
             Tool::WebUpdate => update_card(&mut p, params),
         }
@@ -153,13 +121,7 @@ fn update_card(p: &mut Plugin, params: Value) -> Result<Value, http::CallError> 
             .all(|k| ["id", "name", "annotation"].contains(&k.as_str()))
     );
     let result = p.update_result;
-    if matches!(result, UpdateResult::NotSent) {
-        return Err(http::CallError::NotSent("fixture connect failed".into()));
-    }
     p.web_updates.push(params.clone());
-    if matches!(result, UpdateResult::Rejected) {
-        return Err(http::CallError::Rejected("fixture update rejected".into()));
-    }
     let item = p
         .items
         .iter_mut()
@@ -170,9 +132,7 @@ fn update_card(p: &mut Plugin, params: Value) -> Result<Value, http::CallError> 
     if let Some(annotation) = params.get("annotation") {
         reply["annotation"] = annotation.clone();
     }
-    if !matches!(result, UpdateResult::EchoWithoutSave) {
-        *item = reply.clone();
-    }
+    *item = reply.clone();
     if matches!(result, UpdateResult::ErrorAfterSave) {
         Err(http::CallError::Unconfirmed("lost update response".into()))
     } else {

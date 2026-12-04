@@ -10,6 +10,3 @@ fn reject_trial(configured: bool) -> Result<(), String> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

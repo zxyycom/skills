@@ -1,4 +1,4 @@
-### Case DECISION-SELECTED-SYNC-001: 所选 Decision 同步验证必要依赖并发布局部变化
+### Case DECISION-SELECTED-SYNC-001: 所选决策同步核验必要依赖并保留未选修订
 
 Tests:
 - `test:1485e8f104936cefa55fddb1d0195c5dbcf2ed9c459492faae1e00eb3625f767`
@@ -9,8 +9,8 @@ Tags:
 - `decision-records`
 
 Contract:
-- Decision `sync-index --select` 在合法发布基线上验证所选已知路径与必要依赖，只接纳所选变化并验完整组合图；`--preflight` 同范围只读预演。
+- 选定同步只接纳所选变化，必要依赖须仍匹配已发布事实，最终组合不得产生悬空关系。
 
 Proves:
-- 原生 selected preflight 对必要依赖漂移返回 dependency-stale；依赖恢复后 coverage 包含所选与依赖。另一个实际文件 fixture 验证预演状态、所选提交与未选 revision 保留。
-- 构建组合投影时，独立图校验拒绝指向不存在目标的所选条目。上述节点调用原生事务和领域接口，不证明 CLI 文本渲染或与 full sync 的字节等价。
+- 真实文件中的必要依赖漂移让预检返回 `dependency-stale`，恢复后覆盖所选项及依赖；另一事务更新所选来源而保留已编辑的未选来源的旧修订。
+- 组合投影拒绝指向不存在目标的所选条目。

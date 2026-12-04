@@ -1,6 +1,6 @@
 use super::*;
 
-fn indexed_formal_fixture(variant: &str) -> tempfile::TempDir {
+fn indexed_formal_fixture() -> tempfile::TempDir {
     use record_cli::{
         domains::investigation::{self, Definition},
         index::{IndexV4, Revision, build_index, serialize_index},
@@ -15,12 +15,6 @@ fn indexed_formal_fixture(variant: &str) -> tempfile::TempDir {
     std::fs::write(
         dir.join("_resources/261106-new/unreferenced.txt"),
         b"leave untouched",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(
-        "missing-target",
-        dir.join("_resources/261106-new/unsafe-link"),
     )
     .unwrap();
     let formal = ready_report(
@@ -54,74 +48,34 @@ fn indexed_formal_fixture(variant: &str) -> tempfile::TempDir {
         serialize_index(&index, &Definition).unwrap(),
     )
     .unwrap();
-    match variant {
-        "corrupt" => std::fs::write(dir.join("owner.md"), [0xff, 0xfe]).unwrap(),
-        "stale" => std::fs::write(dir.join("owner.md"), b"modified outside index").unwrap(),
-        #[cfg(unix)]
-        "symlink" => std::os::unix::fs::symlink("does-not-exist", dir.join("owner.md")).unwrap(),
-        _ => {}
-    }
+    std::fs::write(dir.join("owner.md"), [0xff, 0xfe]).unwrap();
     let candidate = ready_report(
         "261106-new",
         "relations:\n  - type: \"补充\"\n    target: \"261106-owner\"",
-        if variant == "missing" {
-            ""
-        } else {
-            "\n## 随附资源\n- [shared](./_resources/261106-owner/shared.txt)\n"
-        },
+        "\n## 随附资源\n- [shared](./_resources/261106-owner/shared.txt)\n",
     );
     std::fs::write(dir.join("_candidate.261106-new"), candidate).unwrap();
     fixture
 }
 
 #[test]
-fn publication_uses_formal_index_not_unselected_bodies_or_unreferenced_resources() {
-    use record_cli::{
-        mutations::authoring::investigation_publish::InvestigationPublishOperation,
-        transaction::preflight,
-    };
-    let variants = if cfg!(unix) {
-        vec!["missing", "corrupt", "stale", "symlink"]
-    } else {
-        vec!["missing", "corrupt", "stale"]
-    };
-    for variant in variants {
-        let fixture = indexed_formal_fixture(variant);
-        let dir = fixture.path().join("reports");
-        let root = open_root(fixture.path()).unwrap();
-        let mut op = InvestigationPublishOperation {
+fn publication_preserves_invalid_unselected_body_and_unreferenced_resource() {
+    use record_cli::mutations::authoring::investigation_publish::InvestigationPublishOperation;
+    let fixture = indexed_formal_fixture();
+    let dir = fixture.path().join("reports");
+    let root = open_root(fixture.path()).unwrap();
+    let result = run_transaction(
+        &root,
+        &mut InvestigationPublishOperation {
             collection: RelativePath::new("reports").unwrap(),
             selectors: vec!["new".into()],
-        };
-        let preview = preflight(&root, &mut op).unwrap();
-        assert!(
-            preview
-                .value
-                .warnings
-                .iter()
-                .any(|w| w.contains("unreferenced.txt")),
-            "{variant}"
-        );
-        #[cfg(unix)]
-        assert!(
-            preview
-                .value
-                .warnings
-                .iter()
-                .any(|w| w.contains("unsafe-link"))
-        );
-        let result = run_transaction(&root, &mut op);
-        assert_eq!(
-            result.status,
-            TxStatus::Ok,
-            "{variant}: {:?}",
-            result.errors
-        );
-        assert!(result.committed);
-        assert_eq!(
-            std::fs::read(dir.join("_resources/261106-new/unreferenced.txt")).unwrap(),
-            b"leave untouched"
-        );
-        assert!(!dir.join("_resources/261106-owner/missing.txt").exists());
-    }
+        },
+    );
+    assert_eq!(result.status, TxStatus::Ok, "{:?}", result.errors);
+    assert!(dir.join("261106-new.md").is_file());
+    assert_eq!(std::fs::read(dir.join("owner.md")).unwrap(), [0xff, 0xfe]);
+    assert_eq!(
+        std::fs::read(dir.join("_resources/261106-new/unreferenced.txt")).unwrap(),
+        b"leave untouched"
+    );
 }

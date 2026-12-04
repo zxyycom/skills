@@ -23,25 +23,6 @@ const WEB_ADDRESS: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::L
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_CONTROL: usize = 64 * 1024;
 
-#[cfg(all(test, windows))]
-static NATIVE_FIXTURE_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
-
-#[cfg(all(test, windows))]
-pub(in crate::resource_records) fn set_native_fixture_port(port: u16) {
-    assert!(![0, ADDRESS.port(), WEB_ADDRESS.port()].contains(&port));
-    NATIVE_FIXTURE_PORT
-        .set(port)
-        .expect("one fixture per CLI child");
-}
-
-fn native_address() -> SocketAddr {
-    #[cfg(all(test, windows))]
-    if let Some(&port) = NATIVE_FIXTURE_PORT.get() {
-        return SocketAddr::new(ADDRESS.ip(), port);
-    }
-    ADDRESS
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Tool {
     AppInfo,
@@ -65,13 +46,7 @@ impl Tool {
     }
 }
 
-// Explicit historical maintenance fixtures, not the production transport.
-#[cfg(test)]
-pub(super) enum Replacement {
-    Rejected,
-    Unconfirmed,
-}
-
+// Explicit historical maintenance fixture input, not the production transport.
 #[cfg(test)]
 pub(super) struct IndexReplacement<'a> {
     pub(super) library: &'a Path,
@@ -91,8 +66,8 @@ pub(super) trait Transport {
     }
 
     #[cfg(test)]
-    fn replace_index(&self, _request: IndexReplacement<'_>) -> Replacement {
-        Replacement::Unconfirmed
+    fn replace_index(&self, _request: IndexReplacement<'_>) {
+        panic!("unexpected historical fixed-index replacement");
     }
 
     fn replica_write_unavailable(&self) -> Option<String> {
@@ -202,7 +177,7 @@ struct WireRequest {
 fn wire_request(tool: Tool, params: Value) -> Result<WireRequest, String> {
     let (address, method, path, body) = match tool {
         Tool::AppInfo | Tool::Get | Tool::Add => (
-            native_address(),
+            ADDRESS,
             "POST",
             "/api/tools/call".into(),
             ascii_json(&json!({"tool":tool.name(),"params":params}).to_string()),

@@ -2,30 +2,6 @@
   "version": 2,
   "entities": [
     {
-      "platform": "windows",
-      "locator": "cargo:lib:record_cli > resource_records::cli::entry::native_import_tests::blocked_native_add_excludes_same_key_but_leaves_another_cli_free_to_edit"
-    },
-    {
-      "platform": "windows",
-      "locator": "cargo:lib:record_cli > resource_records::cli::entry::native_import_tests::confirmed_add_retains_receipt_when_edit_lock_cannot_be_reacquired"
-    },
-    {
-      "platform": "windows",
-      "locator": "cargo:lib:record_cli > resource_records::cli::entry::native_import_tests::disconnected_add_without_item_id_reuses_key_after_edit_lock_timeout"
-    },
-    {
-      "platform": "windows",
-      "locator": "cargo:test:eagle_original_cli > native_fetch_uses_plugin_sdk_and_never_reuses_unbound_or_damaged_cache"
-    },
-    {
-      "platform": "windows",
-      "locator": "cargo:test:eagle_replace_cli > native_sync_uses_the_replacement_receipt_and_reconciles_a_lost_reply_without_replay"
-    },
-    {
-      "platform": "windows",
-      "locator": "cargo:lib:record_cli > resources::tests::case_mismatch_aliases_do_not_repeat_directory_enumeration"
-    },
-    {
       "platform": "unix",
       "locator": "cargo:lib:record_cli > resources::tests::refreshed_namespace_and_selected_types_preserve_path_safety"
     },
@@ -55,7 +31,7 @@
     },
     {
       "platform": "unix",
-      "locator": "cargo:test:cli_entry > non_unicode_arguments_use_structured_usage_error_when_json_is_requested"
+      "locator": "cargo:test:cli_entry > non_unicode_inline_root_preserves_structured_usage_error"
     },
     {
       "platform": "unix",

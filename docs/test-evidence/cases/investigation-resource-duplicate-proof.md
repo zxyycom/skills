@@ -8,7 +8,7 @@ Tags:
 - `record-rust`
 
 Contract:
-- 不同路径完全相同的判断须有完整字节确认；抽样或预算不足不得报告为已确认副本。
+- 不同路径完全相同的判断须有完整字节确认，采样和预算不足不能作副本结论。
 
 Proves:
-- 两个 4 MiB 多一字节的文件只在采样外一字节不同，2 MiB 预算为每个文件取得 1 MiB 的相同样本且总预留量恰为预算；扫描入口不返回副本组，明确标记 duplicateCheck 未完成和 complete=false。
+- 两个 16 KiB 文本仅在样窗之外一字节不同，预算足够压缩采样但不够完整比较；无副本组，两文件均显示 `Sampled`、`NotChecked`，整体 `complete=false`。

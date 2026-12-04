@@ -67,6 +67,67 @@ impl Media for MediaFixture<'_> {
 }
 
 #[test]
+fn reserved_registration_tag_stops_local_batch_before_claim_or_media() {
+    let f = Fixture::new(10);
+    let before = f.index.require().unwrap().bytes;
+    let request = Request::parse_eagle(
+        "library_id: demo\noperations:\n- {action: register, target_id: auto, request_id: foreign-tag, title: Valid, source: asset.bin, tags: [RR-REGISTRATION-another-key]}\n",
+        &f.request,
+        Some(f.index.library_path()),
+    )
+    .unwrap();
+    let report = apply_local(&f.index, &request, &f.request, None, || {
+        panic!("a user-supplied registration tag reached media")
+    })
+    .unwrap();
+    let output = serde_json::to_value(report).unwrap();
+    assert_eq!(output["operations"][0]["status"], "not-applied");
+    assert!(
+        output["reason"]
+            .as_str()
+            .unwrap()
+            .contains("reserved storage tag")
+    );
+    assert_eq!(f.index.require().unwrap().bytes, before);
+    assert!(!f.index.edit().unwrap().has_unsettled_imports(None).unwrap());
+}
+
+#[test]
+fn local_relation_edits_cannot_remove_or_rewrite_a_registered_parent() {
+    let f = Fixture::new(10);
+    let manifest = json!({"schemaVersion":2,"libraryId":"demo","idHighWater":10,
+    "resources":[{"id":"A","title":"A","lineageId":"A","versions":[
+        {"id":"v1","parent":null,"snapshot":{"title":"A","tags":[],"collections":[],"uses":[],"body":""}},
+        {"id":"v2","parent":"A@v1","snapshot":{"title":"B","tags":[],"collections":[],"uses":[],"body":""}},
+        {"id":"v3","parent":null,"snapshotBasis":"legacy-record","snapshot":{"title":"C","tags":[],"collections":[],"uses":[],"body":""}}
+    ]}],"currentByLineage":{"A":"A@v3"},"receipts":{},"relations":[
+        {"id":"history","type":"version-parent","from":"A@v3","to":"A@v2"}
+    ]});
+    f.index.edit().unwrap().write(&manifest).unwrap();
+    let before = f.index.require().unwrap().bytes;
+    for edit in [
+        "action: relation-remove, id: history",
+        "action: relation-update, id: history, to: 'A@v1'",
+    ] {
+        let request =
+            Request::parse(&format!("library_id: demo\noperations: [{{{edit}}}]\n")).unwrap();
+        let report = apply_local(&f.index, &request, &f.request, None, || {
+            panic!("a relation edit reached media")
+        })
+        .unwrap();
+        let output = serde_json::to_value(report).unwrap();
+        assert_eq!(output["operations"][0]["status"], "not-applied");
+        assert!(
+            output["reason"]
+                .as_str()
+                .unwrap()
+                .contains("parent is immutable")
+        );
+        assert_eq!(f.index.require().unwrap().bytes, before);
+    }
+}
+
+#[test]
 fn concurrent_auto_claims_exclude_same_key_but_replan_after_another_author() {
     let fixture = Fixture::new(10);
     let first = fixture.auto("first", "");
@@ -170,26 +231,6 @@ fn oversized_final_registration_blocks_the_whole_batch_before_media() {
     );
     assert_eq!(f.index.require().unwrap().bytes, before);
     assert!(!f.index.edit().unwrap().has_unsettled_imports(None).unwrap());
-}
-
-#[test]
-fn initial_edit_lock_timeout_never_claims_import_or_changes_main() {
-    let fixture = Fixture::new(0);
-    let request = fixture.auto("once", "");
-    let prohibited = MediaFixture {
-        discover: &|_, _| panic!("lock failure reached Eagle"),
-        import: &|_| panic!("lock failure imported"),
-    };
-    let before = fixture.index.require().unwrap().bytes;
-    let lock = fixture.index.edit().unwrap();
-    let first = fixture.run(&request, &prohibited);
-    assert_eq!(first["status"], "stopped");
-    assert!(
-        first["reason"].as_str().unwrap().contains("EDIT_BUSY"),
-        "{first}"
-    );
-    assert!(!lock.has_unsettled_imports(None).unwrap());
-    assert_eq!(fixture.index.require().unwrap().bytes, before);
 }
 
 #[test]

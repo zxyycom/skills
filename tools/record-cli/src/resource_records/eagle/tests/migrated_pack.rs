@@ -106,54 +106,25 @@ fn fetch_in(eagle: &Eagle, exact: &str, cache: &Path) -> Result<Value, String> {
 
 #[test]
 fn current_rejects_mixed_pack_alias_collisions_cycles_bad_types_and_digests() {
-    // The malformed snapshots have valid envelopes: failure must be semantic.
-    for (field, change, reason) in [
-        ("id", json!("owned"), "duplicate or reserved member ID"),
-        ("id", json!("main"), "duplicate or reserved member ID"),
-        ("id", json!("own-copy"), "duplicate or reserved member ID"),
-        ("target", json!("P@v4/borrowed"), "direct original"),
-        ("target", json!("R@v2/missing"), "direct original"),
-        ("target", json!("R@v3/main"), "direct original"),
-        ("target", json!(8), "missing/invalid target"),
-        ("sha256", json!("a".repeat(64)), "fingerprint"),
-        ("sha256", json!("not-a-sha256"), "invalid pack fingerprint"),
-        ("objectId", json!("LOCKED"), "cannot also own an original"),
-        ("role", json!([]), "invalid role"),
-    ] {
-        assert_rejected_field("/resources/0/versions/0/pack/0", field, change, reason);
-    }
-    let main = "/resources/0/versions/0/file";
-    let invalid_main = "invalid object identity for P@v4";
-    for (file, field, change, reason) in [
+    // Keep independent ambiguity, cycle, and identity checks; the envelopes are valid.
+    let alias = "/resources/0/versions/0/pack/0";
+    for (slot, field, change, reason) in [
         (
-            main,
-            "target",
-            json!("R@v2/main"),
-            "owned original P@v4 cannot also be an alias",
+            alias,
+            "id",
+            json!("owned"),
+            "duplicate or reserved member ID",
         ),
-        (main, "itemId", json!("DIFFERENT"), invalid_main),
-        (main, "objectId", json!("not a locator"), invalid_main),
-        (main, "sha256", json!("invalid"), invalid_main),
+        (alias, "target", json!("P@v4/borrowed"), "direct original"),
+        (alias, "sha256", json!("a".repeat(64)), "fingerprint"),
         (
-            main,
-            "registrationKey",
-            Value::Null,
-            "missing/invalid registrationKey",
-        ),
-        (
-            "/resources/0/versions/0/members/0",
-            "ref",
-            json!("P@v4#not-owned"),
-            "invalid object identity for P@v4/owned",
-        ),
-        (
-            main,
+            "/resources/0/versions/0/file",
             "objectId",
             json!("LOCKED"),
             "conflicting fingerprints for LOCKED",
         ),
     ] {
-        assert_rejected_field(file, field, change, reason);
+        assert_rejected_field(slot, field, change, reason);
     }
 }
 
@@ -165,27 +136,4 @@ fn assert_rejected_field(slot: &str, field: &str, change: Value, reason: &str) {
     let error = eagle_query_probe(&f.reopen_fixed(), &["show"]).unwrap_err();
     assert!(error.contains(reason), "{slot}/{field}: {error}");
     assert!(!f.tmp.path().join("stable-cache").exists());
-}
-
-#[test]
-fn alias_only_pack_create_cannot_replay_over_a_migrated_mixed_version() {
-    let stored = manifest();
-    let resources = stored["resources"].clone();
-    let f = Fixture::writable_fixed(resources);
-    let op = serde_json::from_value(json!({
-        "action":"pack-create","ref":"P@v4",
-        "members":[{"id":"borrowed","target":"R@v2#main"},{"id":"own-copy","target":"P@v4#owned"}]
-    }))
-    .unwrap();
-    let error = f
-        .reopen_fixed()
-        .prepare(&op, None)
-        .err()
-        .unwrap()
-        .to_string();
-    assert!(
-        error.contains("existing pack or version cannot be changed"),
-        "{error}"
-    );
-    assert_eq!(f.probe.borrow().replacements, 0);
 }

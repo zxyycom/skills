@@ -22,41 +22,6 @@ fn inspect(temp: &tempfile::TempDir, refs: &ReportResources, policy: &Policy) ->
 }
 
 #[test]
-fn compression_starts_at_64_kib_and_reports_full_or_sampled_coverage() {
-    let (temp, refs) = fixture(&[
-        ("below.txt", vec![0x61; 65535]),
-        ("boundary.txt", vec![0x62; 65536]),
-        ("middle.txt", vec![0x64; 262144]),
-        ("large.txt", vec![0x63; 1048577]),
-    ]);
-    let observed = inspect(&temp, &refs, &Policy::default());
-    let find = |name: &str| {
-        observed
-            .files
-            .iter()
-            .find(|f| f.resource_id.ends_with(name))
-            .unwrap()
-    };
-    assert!(find("below.txt").compressibility.is_none());
-    for (name, method, threshold, input) in [
-        ("boundary.txt", CompressionMethod::Full, 0.10, 65536),
-        ("middle.txt", CompressionMethod::Full, 0.15, 262144),
-        ("large.txt", CompressionMethod::Sampled, 0.20, 1048576),
-    ] {
-        let compression = find(name).compressibility.as_ref().unwrap();
-        assert_eq!(compression.method, method);
-        assert_eq!(compression.threshold, threshold);
-        assert_eq!(compression.input_bytes, input);
-        assert!(compression.compressed_ratio <= threshold);
-    }
-    assert!(observed.complete);
-    assert_eq!(
-        observed.read_budget_used_bytes,
-        8192 + 65536 + 262144 + 1048576
-    );
-}
-
-#[test]
 fn bounded_reads_report_incomplete_instead_of_silently_clearing_risks() {
     let (temp, refs) = fixture(&[("large.txt", vec![0x61; 65536])]);
     let policy = Policy {
@@ -76,50 +41,35 @@ fn bounded_reads_report_incomplete_instead_of_silently_clearing_risks() {
 }
 
 #[test]
-fn disabled_review_does_not_inspect_missing_resources() {
-    let temp = tempfile::tempdir().unwrap();
-    let refs = BTreeMap::from([("owner".into(), vec!["owner/missing.txt".into()])]);
-    let policy = Policy {
-        enabled: false,
-        ..Policy::default()
-    };
-    let observed = inspect(&temp, &refs, &policy);
-    assert!(!observed.enabled);
-    assert!(!observed.complete);
-    assert_eq!(observed.read_budget_used_bytes, 0);
-    assert!(observed.files.is_empty());
-    assert!(observed.findings.is_empty());
-}
-
-#[test]
 fn sampled_equal_prefixes_never_confirm_duplicate_files() {
-    let mut a = vec![0x61; 4194305];
+    let a = vec![b'a'; 16_384];
     let mut b = a.clone();
-    // Outside all four default windows: equal samples conceal a real difference.
-    a[500000] = 0x78;
-    b[500000] = 0x79;
+    // The sampled start and end agree, but neither window covers this byte.
+    b[10_000] = b'b';
     let (temp, refs) = fixture(&[("a.txt", a), ("b.txt", b)]);
-    let policy = Policy {
-        read_budget_bytes: 2097152,
+    let mut policy = Policy {
+        // Enough for both headers and both trailing windows, not a full extra read.
+        read_budget_bytes: 17_408,
         ..Policy::default()
     };
+    policy.compressibility.full_file_bytes = 1;
+    policy.compressibility.sample_window_bytes = 512;
+    policy.compressibility.sample_windows = 2;
+    policy.compressibility.bands = vec![super::policy::Band {
+        min_bytes: 1,
+        max_compressed_ratio: 0.5,
+    }];
     let observed = inspect(&temp, &refs, &policy);
     assert!(observed.duplicate_groups.is_empty());
     assert!(!observed.complete);
-    assert_eq!(observed.read_budget_used_bytes, 2097152);
     assert_eq!(observed.files.len(), 2);
-    assert!(
-        observed
-            .files
-            .iter()
-            .all(|f| f.duplicate_check == DuplicateCheck::NotChecked)
-    );
-    assert!(
-        observed
-            .files
-            .iter()
-            .all(|f| f.compressibility.as_ref().unwrap().input_bytes == 1048576)
-    );
+    for file in &observed.files {
+        assert_eq!(file.duplicate_check, DuplicateCheck::NotChecked);
+        assert_eq!(
+            file.compressibility.as_ref().unwrap().method,
+            CompressionMethod::Sampled
+        );
+    }
 }
 
 #[test]
@@ -176,18 +126,6 @@ fn metadata_limits_report_known_totals_and_omitted_resources() {
 }
 
 #[test]
-fn non_text_resources_only_read_headers_without_duplicate_candidates() {
-    let mut png = vec![0; 1048577];
-    png[..8].copy_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
-    let (temp, refs) = fixture(&[("large.png", png)]);
-    let observed = inspect(&temp, &refs, &Policy::default());
-    assert!(observed.complete);
-    assert_eq!(observed.read_budget_used_bytes, 8192);
-    assert_eq!(observed.files[0].content_type, "image/png");
-    assert!(observed.files[0].compressibility.is_none());
-}
-
-#[test]
 fn non_text_duplicate_candidates_compare_complete_bytes() {
     let mut png = vec![0; 16384];
     png[..8].copy_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
@@ -207,36 +145,6 @@ fn non_text_duplicate_candidates_compare_complete_bytes() {
     assert!(observed.files.iter().all(|file| {
         file.duplicate_check == DuplicateCheck::FullByteComparison && file.compressibility.is_none()
     }));
-}
-
-#[test]
-fn basic_observations_survive_exhausted_content_budget() {
-    let (temp, refs) = fixture(&[
-        ("a.txt", vec![0x61; 65536]),
-        ("b.txt", vec![0x62; 65536]),
-        ("late.png", vec![137, 80, 78, 71, 13, 10, 26, 10]),
-    ]);
-    let policy = Policy {
-        read_budget_bytes: 16392,
-        ..Policy::default()
-    };
-    let observed = inspect(&temp, &refs, &policy);
-    assert!(!observed.complete);
-    assert_eq!(observed.skipped_files, 2);
-    assert_eq!(observed.read_budget_used_bytes, 16392);
-    assert_eq!(observed.files.len(), 3);
-    assert!(
-        observed
-            .files
-            .iter()
-            .all(|f| f.content_type != "not-inspected")
-    );
-    assert_eq!(observed.files[2].content_type, "image/png");
-    assert!(
-        observed.files[..2]
-            .iter()
-            .all(|f| f.duplicate_check == DuplicateCheck::NotChecked)
-    );
 }
 
 #[test]

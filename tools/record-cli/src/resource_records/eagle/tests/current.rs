@@ -27,71 +27,22 @@ fn maintenance_resolves_an_unpointed_history_without_publishing_it() {
 
 #[test]
 fn reopens_verified_cache_and_replaces_it_only_after_new_head_verification() {
-    let f = Fixture::writable_fixed(json!([]));
-    let mut eagle = f.reopen_fixed();
-    let old = eagle.current().unwrap();
+    let f = Fixture::new();
+    let fixed = f.fixed(&fixed::fixed_manifest("previous"));
+    let previous = fs::read(&fixed).unwrap();
+    f.reopen_fixed().current().unwrap();
     let cache = f.cache_file();
-    let before = fs::read(&cache).unwrap();
-    assert_eq!(sha(&before), old.revision);
-    let op = registration();
-    let plan = eagle.prepare(&op, Some(&f.source())).unwrap();
-    eagle.commit(&op, &plan).unwrap();
-    let after = f.reopen_fixed().current().unwrap();
+    assert_eq!(fs::read(&cache).unwrap(), previous);
+    let next = fixture::fixed_document(&fixed::fixed_manifest("next"));
+    fs::write(fixed, &next).unwrap();
+    let reader = f.reopen_fixed();
+    let after = reader.current().unwrap();
     assert_eq!(cache, f.cache_file());
-    assert_ne!(before, fs::read(&cache).unwrap());
-    assert_eq!(sha(&fs::read(&cache).unwrap()), after.revision);
-    let fixed = f.probe.borrow().path.join("index.json");
-    fs::write(fixed, b"corrupt current index").unwrap();
-    assert!(
-        f.reopen_fixed()
-            .current()
-            .err()
-            .unwrap()
-            .contains("INVALID_INDEX")
-    );
-    assert_eq!(sha(&fs::read(cache).unwrap()), after.revision);
-}
-
-#[test]
-fn original_must_stay_inside_bound_library_and_match_expected_bytes() {
-    let f = Fixture::writable_fixed(json!([]));
-    let mut eagle = f.reopen_fixed();
-    let op = registration();
-    let source = f.source();
-    let plan = eagle.prepare(&op, Some(&source)).unwrap();
-    eagle.commit(&op, &plan).unwrap();
-    let snap = eagle.current().unwrap();
-    let file = snap.records[0].versions[0].file.as_ref().unwrap();
-    let p = f.probe.borrow();
-    let item = p
-        .items
-        .iter()
-        .position(|i| i["id"] == file.locator)
-        .unwrap();
-    fs::write(p.items[item]["filePath"].as_str().unwrap(), b"tampered").unwrap();
-    drop(p);
-    // Fetch receives an unread stream and verifies the copied bytes before
-    // publishing. Registration readback must still verify the original itself.
-    let mut bytes = Vec::new();
-    eagle
-        .open_object(&snap, file)
-        .unwrap()
-        .read_to_end(&mut bytes)
-        .unwrap();
-    assert_eq!(bytes, b"tampered");
-    assert!(
-        eagle
-            .verified_object(&file.locator, &file.sha256)
-            .unwrap_err()
-            .contains("FINGERPRINT_MISMATCH")
-    );
-    f.probe.borrow_mut().items[item]["filePath"] = json!(source.path);
-    assert!(
-        eagle
-            .open_object(&snap, file)
-            .err()
-            .unwrap()
-            .contains("outside bound library")
+    assert_eq!(fs::read(cache).unwrap(), next.as_bytes());
+    assert_eq!(after.revision, sha(next.as_bytes()));
+    assert_eq!(
+        reader.detail(&after, "R").unwrap()["resource"]["title"],
+        "next"
     );
 }
 

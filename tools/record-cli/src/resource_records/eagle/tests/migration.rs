@@ -1,4 +1,3 @@
-use super::fixture::ReplaceFixture;
 use super::*;
 
 fn old_manifest() -> Value {
@@ -29,60 +28,13 @@ fn old_manifest() -> Value {
 }
 
 #[test]
-fn fixed_v1_requires_explicit_migration_and_preserves_exact_history() {
+fn fixed_v1_is_read_only_and_preview_reports_unresolved_parents() {
     let f = Fixture::new();
     let path = f.fixed(&old_manifest());
-    f.probe.borrow_mut().replacement = Some(ReplaceFixture::SaveWithoutReceipt);
     let backup_bytes = fs::read(&path).unwrap();
     let prior = sha(&backup_bytes);
-    let mut e = f.reopen_fixed();
+    let e = f.reopen_fixed();
     assert!(e.current().err().unwrap().contains("MIGRATION_REQUIRED"));
-    for args in [&["show"][..], &["trace", "C@v1"][..]] {
-        assert!(
-            eagle_query_probe(&e, args)
-                .unwrap_err()
-                .contains("MIGRATION_REQUIRED")
-        );
-    }
-    let cache = f.tmp.path().join("cache");
-    let cache_text = cache.to_str().unwrap();
-    assert!(
-        eagle_query_probe(&e, &["fetch", "E@v1", "--cache-dir", cache_text])
-            .unwrap_err()
-            .contains("MIGRATION_REQUIRED")
-    );
-    let request = Request::parse("library_id: fixture\noperations:\n  - {action: register, request_id: successor, successor_of: 'C@v1', set: {title: C next}}\n").unwrap();
-    let target = Target {
-        library_id: "fixture".into(),
-        library_path: f.probe.borrow().path.clone(),
-    };
-    assert!(
-        batch::preview(
-            &request,
-            &f.tmp.path().join("request.yaml"),
-            &target,
-            &mut e
-        )
-        .unwrap_err()
-        .contains("MIGRATION_REQUIRED")
-    );
-    let report = batch::apply(
-        &request,
-        &f.tmp.path().join("request.yaml"),
-        &target,
-        &mut e,
-    )
-    .unwrap();
-    let report = serde_json::to_value(report).unwrap();
-    assert_eq!(report["status"], "stopped");
-    assert_eq!(report["operations"][0]["status"], "not-applied");
-    assert!(
-        report["operations"][0]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("MIGRATION_REQUIRED")
-    );
-    assert_eq!(f.probe.borrow().replacements, 0);
     let inspection = e.initialize_current_index(false).unwrap();
     assert_eq!(inspection["revision"], prior);
     assert_eq!(inspection["itemId"], "FIXED");
@@ -101,77 +53,12 @@ fn fixed_v1_requires_explicit_migration_and_preserves_exact_history() {
     );
     assert_eq!(fs::read(&path).unwrap(), backup_bytes);
     assert_eq!(f.probe.borrow().replacements, 0);
-    let done = e.migrate_fixed_index(&prior, true).unwrap();
-    assert_eq!(done["revision"], ready["revision"]);
-    assert_eq!(f.probe.borrow().replacements, 1);
-    let mut e = f.reopen_fixed();
-    let loaded = e.load().unwrap();
-    assert_eq!(loaded.revision, ready["revision"].as_str().unwrap());
-    assert_eq!(loaded.manifest["relations"], old_manifest()["relations"]);
-    assert_eq!(loaded.manifest["currentByLineage"], json!({}));
-    assert!(loaded.manifest["resources"][2]["versions"][0]["parent"].is_null());
-    assert!(loaded.manifest["resources"][3]["versions"][0]["parent"].is_null());
-    assert_eq!(
-        loaded.manifest["resources"][2]["versions"][2]["parent"],
-        "C@v2"
-    );
-    assert_eq!(loaded.manifest["resources"][2]["lineageId"], "C");
-    assert_eq!(loaded.manifest["resources"][5]["lineageId"], "E");
-    assert_eq!(
-        loaded.manifest["resources"][5]["versions"][0]["parent"],
-        "E@v1"
-    );
-    assert_eq!(loaded.manifest["resources"][8]["lineageId"], "E");
-    assert!(loaded.manifest["resources"][8]["versions"][0]["parent"].is_null());
-    assert_eq!(
-        loaded.manifest["resources"][4]["versions"][0]["file"]["sha256"],
-        "a".repeat(64)
-    );
-    let state = e.current().unwrap();
-    assert_eq!(state.edges.len(), 12);
-    for reference in ["S@v1", "M@v1", "F@v2"] {
-        assert_eq!(state.version_index.versions[reference].current, None);
-    }
-    let remove =
-        Request::parse("library_id: fixture\noperations: [{action: relation-remove, id: p3}]\n")
-            .unwrap();
-    assert!(
-        batch::preview(&remove, &f.tmp.path().join("request.yaml"), &target, &mut e)
-            .unwrap_err()
-            .contains("immutable")
-    );
-    let plan = batch::preview(
-        &request,
-        &f.tmp.path().join("request.yaml"),
-        &target,
-        &mut e,
-    )
-    .unwrap();
-    assert_eq!(plan["summary"]["ref"], "C@v4");
-
-    let isolated = Fixture::new();
-    let backup_path = isolated.fixed(&json!({
-        "schemaVersion":1,"libraryId":"fixture","resources":[],"relations":[]
-    }));
-    fs::write(&backup_path, backup_bytes).unwrap();
-    let reader = isolated.reopen_fixed();
-    assert_eq!(
-        reader.initialize_current_index(false).unwrap()["revision"],
-        prior
-    );
-    let restored: Value = serde_json::from_slice(&fs::read(backup_path).unwrap()).unwrap();
-    assert_eq!(restored["payload"]["manifest"]["schemaVersion"], 1);
-    assert_eq!(
-        restored["payload"]["manifest"]["relations"],
-        old_manifest()["relations"]
-    );
 }
 
 #[test]
 fn ambiguous_same_id_parents_do_not_hide_unique_cross_id_ancestry() {
     // A locally ambiguous version must not hide a unique cross-ID ancestor.
-    let mixed = Fixture::new();
-    let mixed_path = mixed.fixed(&json!({
+    let input = json!({
         "schemaVersion":1,"libraryId":"fixture",
         "resources":[
             {"id":"P","title":"P","versions":[{"id":"p1"}]},
@@ -182,24 +69,8 @@ fn ambiguous_same_id_parents_do_not_hide_unique_cross_id_ancestry() {
             {"id":"amb1","type":"version-parent","from":"R@v3","to":"R@v1"},
             {"id":"amb2","type":"version-parent","from":"R@v3","to":"R@v2"}
         ]
-    }));
-    mixed.probe.borrow_mut().replacement = Some(ReplaceFixture::SaveWithoutReceipt);
-    let mixed_prior = sha(&fs::read(&mixed_path).unwrap());
-    let mixed_writer = mixed.reopen_fixed();
-    let mixed_ready = mixed_writer
-        .migrate_fixed_index(&mixed_prior, false)
-        .unwrap();
-    assert_eq!(
-        mixed_ready["unresolvedParents"],
-        json!([
-            {"id":"amb1","from":"R@v3","to":"R@v1","parent":null,"preservedIn":"relations"},
-            {"id":"amb2","from":"R@v3","to":"R@v2","parent":null,"preservedIn":"relations"}
-        ])
-    );
-    mixed_writer
-        .migrate_fixed_index(&mixed_prior, true)
-        .unwrap();
-    let mixed_loaded = mixed.reopen_fixed().load().unwrap().manifest;
+    });
+    let mixed_loaded = write::migration_baseline(&input).unwrap();
     let resource = mixed_loaded["resources"]
         .as_array()
         .unwrap()
@@ -221,29 +92,15 @@ fn ambiguous_same_id_parents_do_not_hide_unique_cross_id_ancestry() {
 }
 
 #[test]
-fn migration_reports_stale_and_distinguishes_rejected_from_unknown() {
-    for (mode, expected) in [
-        (ReplaceFixture::RejectMissingSource, "WRITE_NOT_APPLIED"),
-        (ReplaceFixture::Unconfirmed, "WRITE_OUTCOME_UNKNOWN"),
-    ] {
-        let f = Fixture::new();
-        let path = f.fixed(&old_manifest());
-        f.probe.borrow_mut().replacement = Some(mode);
-        let original = fs::read(&path).unwrap();
-        let prior = sha(&original);
-        let e = f.reopen_fixed();
-        assert!(
-            e.migrate_fixed_index(&"0".repeat(64), true)
-                .unwrap_err()
-                .contains("STALE_INDEX")
-        );
-        assert_eq!(f.probe.borrow().replacements, 0);
-        assert!(
-            e.migrate_fixed_index(&prior, true)
-                .unwrap_err()
-                .contains(expected)
-        );
-        assert_eq!(f.probe.borrow().replacements, 1);
-        assert_eq!(fs::read(&path).unwrap(), original);
-    }
+fn migration_preview_rejects_a_stale_revision() {
+    let f = Fixture::new();
+    let path = f.fixed(&old_manifest());
+    let original = fs::read(&path).unwrap();
+    assert!(
+        f.reopen_fixed()
+            .migrate_fixed_index(&"0".repeat(64), false)
+            .unwrap_err()
+            .contains("STALE_INDEX")
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
 }

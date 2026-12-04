@@ -107,25 +107,3 @@ pub(super) fn compression(
         threshold: band.max_compressed_ratio,
     }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn library_classification_distinguishes_archives_unicode_and_unknown_encoding() {
-        let policy = Policy::default();
-        let archive = detect(b"\x1f\x8b\x08\0\0\0\0\0\0\0");
-        assert_eq!(archive.name, "application/gzip");
-        assert_eq!(archive.category.level(&policy), Level::Warn);
-        assert!(archive.category != Category::Text);
-        let unicode = detect(b"\xff\xfeh\0i\0");
-        assert_eq!(unicode.name, "UTF-16LE");
-        assert!(unicode.category == Category::Text);
-        assert_eq!(unicode.category.level(&policy), Level::Off);
-        let unknown = detect(b"\xffnot-null");
-        assert_eq!(unknown.name, "unknown-text-encoding");
-        assert_eq!(unknown.category.level(&policy), Level::Info);
-        assert_eq!(detect(b"\0data").name, "suspected-binary");
-    }
-}

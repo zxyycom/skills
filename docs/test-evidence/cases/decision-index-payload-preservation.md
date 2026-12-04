@@ -1,14 +1,13 @@
-### Case DR-INDEX-PAYLOAD-PRESERVATION-001: index scope 保留未选 pending 索引投影
+### Case DR-INDEX-PAYLOAD-PRESERVATION-001: Index scope 合成保留未选 pending 投影
 
 Tests:
-- `test:b37b6d1c4f0bb55d2f224e45312110c04ceb7d7ee6f65b28ec1f4650da7ac8e6`
 - `test:f33c933c17e5acde3da6af37c9c3527783cd4d574dad9ba15d7bc4d4d59a9150`
 
 Tags:
 - `decision-records`
 
 Contract:
-- index scope 更新所选索引投影并保留未选 pending 投影。
+- Index scope 合成时仅更新所选记录的索引投影及来源版本。
 
 Proves:
-- 真实决策 CLI index 步骤只写所选索引项；逻辑合成验证已有的未选 pending 投影及来源版本保持。
+- 共享索引合成单元验证所选新增、更新、删除，并保留未选 pending 投影和来源版本；已从 pending 删除但仍在工作区的未选记录也不会恢复。

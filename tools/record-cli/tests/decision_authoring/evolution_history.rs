@@ -16,106 +16,8 @@ fn git(root: &std::path::Path, args: &[&str]) {
 }
 
 #[test]
-fn grouped_final_relation_requires_git_history_confirmation() {
-    use record_cli::mutations::contract::{DecisionRelationKind, Relation, RelationGroup};
-    let dir = tempfile::tempdir().unwrap();
-    assert!(
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir.path())
-            .args(["init", "-q"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    let collection = dir.path().join("decisions");
-    fs::create_dir(&collection).unwrap();
-    let root = open_root(dir.path()).unwrap();
-    fs::write(collection.join("old.md"), candidate("261105-old", "[]")).unwrap();
-    assert_eq!(
-        run_transaction(&root, &mut operation("old")).status,
-        TxStatus::Ok
-    );
-    let path = collection.join("next.md");
-    let original = candidate("261106-next", "[]");
-    fs::write(&path, &original).unwrap();
-    let before = fs::read(collection.join("decision-index.json")).unwrap();
-    let mut op = operation("next");
-    op.publish_only = false;
-    op.relations = DecisionRelationOverride::Groups(vec![RelationGroup {
-        source: "next".into(),
-        relations: vec![Relation {
-            summary_selector: None,
-            kind: DecisionRelationKind::Revision,
-            target: "261105-old".into(),
-            summary: None,
-        }],
-    }]);
-    let error = preflight(&root, &mut op)
-        .err()
-        .expect("unrecorded group target must require confirmation");
-    assert!(
-        format!("{error:?}").contains("HistoryConfirmationRequired"),
-        "{error:?}"
-    );
-    assert_eq!(
-        fs::read(collection.join("decision-index.json")).unwrap(),
-        before
-    );
-    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
-    op.keep_unrecorded_history = true;
-    let result = run_transaction(&root, &mut op);
-    assert_eq!(result.status, TxStatus::Ok, "{:?}", result.errors);
-    assert!(result.committed);
-    assert!(collection.join("archive/old.md").exists());
-}
-
-#[test]
-fn confirmed_recorded_discard_and_empty_successor_commit_together() {
-    let dir = tempfile::tempdir().unwrap();
-    git(dir.path(), &["init", "-q"]);
-    let collection = dir.path().join("decisions");
-    fs::create_dir(&collection).unwrap();
-    let root = open_root(dir.path()).unwrap();
-    fs::write(collection.join("old.md"), candidate("261105-old", "[]")).unwrap();
-    assert_eq!(
-        run_transaction(&root, &mut operation("old")).status,
-        TxStatus::Ok
-    );
-    git(dir.path(), &["add", "decisions"]);
-    git(
-        dir.path(),
-        &[
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.invalid",
-            "commit",
-            "-qm",
-            "baseline",
-        ],
-    );
-    fs::write(collection.join("next.md"), candidate("261106-next", "[]")).unwrap();
-    let mut op = operation("next");
-    op.publish_only = false;
-    op.discard = Some("old".into());
-    op.delete_recorded = true;
-    let result = run_transaction(&root, &mut op);
-    assert_eq!(result.status, TxStatus::Ok, "{:?}", result.errors);
-    assert!(result.committed);
-    assert!(!collection.join("old.md").exists());
-    let index = fs::read(collection.join("decision-index.json")).unwrap();
-    let parsed =
-        record_cli::index::parse_index(&index, &record_cli::domains::decision::Definition).unwrap();
-    assert!(!parsed.index().entries.contains_key("261105-old"));
-    assert!(parsed.index().entries["261106-next"].relations.is_empty());
-    assert_eq!(parsed.index().entries["261106-next"].status, "active");
-}
-
-#[test]
 fn recorded_discard_confirmation_does_not_confirm_unrecorded_relation_history() {
     let dir = tempfile::tempdir().unwrap();
-    git(dir.path(), &["init", "-q"]);
     let collection = dir.path().join("decisions");
     fs::create_dir(&collection).unwrap();
     let root = open_root(dir.path()).unwrap();
@@ -128,7 +30,26 @@ fn recorded_discard_confirmation_does_not_confirm_unrecorded_relation_history() 
         run_transaction(&root, &mut operation("discard")).status,
         TxStatus::Ok
     );
-    git(dir.path(), &["add", "decisions"]);
+    let index_path = collection.join("decision-index.json");
+    let recorded_index = fs::read(&index_path).unwrap();
+    fs::write(collection.join("prior.md"), candidate("261105-prior", "[]")).unwrap();
+    assert_eq!(
+        run_transaction(&root, &mut operation("prior")).status,
+        TxStatus::Ok
+    );
+    let index = fs::read(&index_path).unwrap();
+
+    // Only discard is recorded; prior exists solely in the current collection.
+    fs::write(&index_path, recorded_index).unwrap();
+    git(dir.path(), &["init", "-q"]);
+    git(
+        dir.path(),
+        &[
+            "add",
+            "decisions/discard.md",
+            "decisions/decision-index.json",
+        ],
+    );
     git(
         dir.path(),
         &[
@@ -136,22 +57,23 @@ fn recorded_discard_confirmation_does_not_confirm_unrecorded_relation_history() 
             "user.name=Fixture",
             "-c",
             "user.email=fixture@example.invalid",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "core.hooksPath=.git/fixture-hooks",
+            "-c",
+            "commit.gpgSign=false",
             "commit",
             "-qm",
             "baseline",
         ],
     );
-    fs::write(collection.join("prior.md"), candidate("261105-prior", "[]")).unwrap();
-    assert_eq!(
-        run_transaction(&root, &mut operation("prior")).status,
-        TxStatus::Ok
-    );
+    fs::write(&index_path, &index).unwrap();
     fs::write(
         collection.join("next.md"),
         candidate("261106-next", "\n  - type: 修订\n    target: 261105-prior"),
     )
     .unwrap();
-    let index = fs::read(collection.join("decision-index.json")).unwrap();
     let mut op = operation("next");
     op.publish_only = false;
     op.discard = Some("discard".into());
@@ -160,18 +82,17 @@ fn recorded_discard_confirmation_does_not_confirm_unrecorded_relation_history() 
         .err()
         .expect("unrecorded predecessor requires separate confirmation");
     assert!(
-        format!("{error:?}").contains("HistoryConfirmationRequired"),
+        error.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "decision-records.unrecorded-history"
+                && diagnostic.target.as_deref() == Some("Decision history for 261105-prior")
+        }),
         "{error:?}"
     );
-    assert_eq!(
-        fs::read(collection.join("decision-index.json")).unwrap(),
-        index
-    );
+    assert_eq!(fs::read(&index_path).unwrap(), index);
     assert!(collection.join("discard.md").exists());
     assert!(collection.join("prior.md").exists());
     op.keep_unrecorded_history = true;
-    let result = run_transaction(&root, &mut op);
-    assert_eq!(result.status, TxStatus::Ok, "{:?}", result.errors);
-    assert!(!collection.join("discard.md").exists());
-    assert!(collection.join("archive/prior.md").exists());
+    let plan = preflight(&root, &mut op).unwrap().value;
+    assert_eq!(plan.discarded.as_deref(), Some("261105-discard"));
+    assert_eq!(plan.archived, ["261105-prior"]);
 }

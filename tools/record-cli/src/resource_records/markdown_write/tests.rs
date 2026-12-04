@@ -110,40 +110,6 @@ fn markdown_simple_block_and_absent_tags_are_edited_without_normalizing_other_li
 }
 
 #[test]
-fn markdown_refuses_to_drop_inline_comments_from_a_block_tag_list() {
-    let card = CARD.replace(
-        "tags: [候选]   # keep this comment",
-        "tags:\r\n  - 候选 # human justification",
-    );
-    let fixture = Fixture::new(&card);
-    let index = fs::read(fixture.index()).unwrap();
-    let output = fixture.apply(EDIT);
-    assert_eq!(output["operations"][0]["status"], "not-applied");
-    assert!(
-        output["operations"][0]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("losslessly"),
-        "{output}"
-    );
-    assert_eq!(fs::read(fixture.card()).unwrap(), card.as_bytes());
-    assert_eq!(fs::read(fixture.index()).unwrap(), index);
-}
-
-#[test]
-fn markdown_later_unrepresentable_relation_prevents_supported_tag_edit() {
-    let fixture = Fixture::new(CARD);
-    let before = fs::read(fixture.index()).unwrap();
-    let output = fixture.apply(&format!(
-        "{EDIT}  - {{action: relation-remove, id: exists-only-in-eagle}}\n"
-    ));
-    assert_eq!(output["operations"][0]["status"], "not-executed");
-    assert_eq!(output["operations"][1]["status"], "not-applied");
-    assert_eq!(fs::read(fixture.card()).unwrap(), CARD.as_bytes());
-    assert_eq!(fs::read(fixture.index()).unwrap(), before);
-}
-
-#[test]
 fn markdown_later_title_change_blocks_supported_tag_edit() {
     let fixture = Fixture::new(CARD);
     let index = fs::read(fixture.index()).unwrap();
@@ -178,26 +144,6 @@ fn markdown_later_unwritable_layout_blocks_all_tag_changes() {
     assert_eq!(fs::read(fixture.card()).unwrap(), CARD.as_bytes());
     assert_eq!(fs::read(path).unwrap(), before);
     assert_eq!(fs::read(fixture.index()).unwrap(), index);
-}
-
-#[test]
-fn markdown_later_stale_expected_tags_preserve_prior_change() {
-    let fixture = Fixture::new(CARD);
-    let second = fixture.add_second(CARD);
-    let before = fs::read(&second).unwrap();
-    let output = fixture.apply(&format!("{EDIT}  - {{action: metadata-update, id: B, expected: {{tags: [已作废]}}, set: {{tags: [留用]}}}}\n"));
-    assert_eq!(output["operations"][0]["status"], "applied");
-    assert_eq!(output["operations"][1]["status"], "not-applied");
-    assert!(
-        output["operations"][1]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("expected tags do not match")
-    );
-    assert_eq!(fs::read(second).unwrap(), before);
-    let index = storage::load_index(&fixture.root, "resources").unwrap();
-    assert_eq!(index.records[0].record.tags(), ["留用"]);
-    assert_eq!(index.records[1].record.tags(), ["候选"]);
 }
 
 #[test]

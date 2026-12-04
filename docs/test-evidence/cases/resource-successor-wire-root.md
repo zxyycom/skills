@@ -1,4 +1,4 @@
-### Case RESOURCE-SUCCESSOR-WIRE-ROOT-001: 请求根只有一个来源且在重试身份中保留
+### Case RESOURCE-SUCCESSOR-WIRE-ROOT-001: 后继重试身份只采信请求声明的相对根
 
 Tests:
 - `test:77ad44e6de5af9c054cdede37c907fb06a3e9866d8415299b7a016667002bb80`
@@ -7,7 +7,7 @@ Tags:
 - `resource-records`
 
 Contract:
-- 带请求键的操作身份使用请求声明的相对原件根；调用者不能在操作内部伪造该字段。
+- 后继操作的路径根来自请求级声明，不接受绝对根或操作级根伪造。
 
 Proves:
-- 逐项核对省略和不同显式根对应的操作序列化值，拒绝绝对根和伪造的操作级字段；不把主机路径放入身份。
+- 同一后继操作在省略根与声明 `media/inputs` 时，序列化只相差请求声明的路径根；绝对根和操作内部伪造字段均拒绝。

@@ -15,7 +15,7 @@
 | `checks/**/process.log` | 单个命令完整 stdout/stderr transcript。 |
 | `diagnostics/core.log`、`scheduler.log` | 仅 `--diagnostic-log` 启用并回显。 |
 
-自动 changed 中，`tool-triggered` 是共享能力 flag 带入，`prerequisite-triggered` 是成功前置带入；full/CI 的范围投影覆盖 base 66 项。quick 直接运行固定基线；selected 在性能摘要的 `selection` 中记录 `requestedScopes`、`eligibleCheckIds`、`executedCheckIds` 和 `dependencyCheckIds`，依据原生终态区分选择、实际执行和前置，不以全域影响计划决定执行。计划与结算、执行与被阻断分别解释。性能统计见[性能政策](gate-policy.md#性能报告与快速预算)。
+自动 changed 中，计划上的 `tool-triggered` 表示共享能力 flag 带入，`prerequisite-triggered` 表示作为其他 Check 的成功前置带入；要确认实际执行与结果，回查 `machine/run.json`。full/CI 的范围投影以[完整 base](gate-execution.md#catalog-与选择)为准。显式选组时，在性能摘要的 `selection` 对照 `requestedScopes`、`eligibleCheckIds`、`executedCheckIds` 和 `dependencyCheckIds`，分别读取请求、入选、实际执行和前置。性能统计见[性能政策](gate-policy.md#性能报告与快速预算)。
 
 ## 输入证明诊断
 

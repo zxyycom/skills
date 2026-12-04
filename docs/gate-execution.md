@@ -21,7 +21,7 @@ bun run check -- --scope mcpshell --scope generated-file
 
 ### Catalog 与选择
 
-每次 invocation 构造相同的 66 项 Definition：环境 1 项、原生材料 8 项、维护脚本 20 项、语义测试 34 项、release 交付 3 项。base 范围为前四类共 63 项；普通产品验证属于 base，只有 snapshot prepare、version authorization 和 packaging 由 `release` tag 独占。
+所有执行范围使用同一份 [Check 声明](../scripts/lib/vibe-gate/impact/impact-catalog.ts)。base 包含环境、原生材料、维护脚本与语义测试；snapshot prepare、version authorization 和 packaging 只在 `release` 范围执行。Check 清单以实现为准，每次实际执行范围按下表选择。
 
 `gate-environment` 无 flag、每轮执行，复用 `node scripts/environment.js gate` 检查 Git、Node、可运行的 Bun、精确 pnpm 与精确 SCC；其余所有 Check 都显式依赖它。该窄 action 的工具版本 owner 和恢复路径见[环境自举](tooling-environment.md#环境自举)。环境失败作为真实 failed outcome 保留 transcript，其他 Check 因前置未通过而不启动。
 

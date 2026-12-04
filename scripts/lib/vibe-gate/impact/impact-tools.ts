@@ -34,6 +34,12 @@ const searchOutputInputs = [
 ];
 
 export const markdownLintToolSubscription = ["markdown-content"] as const;
+export const eagleCompanionProductCode =
+  "tools/record-cli/eagle-replace-service/*.cjs";
+export const eagleCompanionFixtureCode =
+  "tools/record-cli/tests/fixtures/eagle-{loopback-http,original-service.test,write-service.test,plugin-fixture}.cjs";
+export const eagleAclFixtureCode =
+  "tools/record-cli/tests/fixtures/eagle-settings-acl.test.cjs";
 
 export type GateToolScope = Readonly<{
   kind: "code" | "declarations" | "material";
@@ -161,6 +167,15 @@ export const gateToolScopes = {
     domainRuntimeInputs
   ),
   "record-search-output": toolScope(searchOutputInputs, domainRuntimeInputs),
+  "eagle-companion": toolScope([
+    eagleCompanionProductCode,
+    "tools/record-cli/eagle-replace-service/windows-path.ps1",
+    eagleCompanionFixtureCode
+  ]),
+  "eagle-settings-acl": toolScope([
+    "tools/record-cli/eagle-replace-service/{settings.cjs,paths.cjs,windows-settings.ps1,windows-path.ps1}",
+    eagleAclFixtureCode
+  ]),
   "record-rust": toolScope(
     [
       "tools/record-cli/**",

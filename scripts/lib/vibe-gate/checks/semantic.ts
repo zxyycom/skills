@@ -29,6 +29,33 @@ const bunTest = (file: string): GateCommand => ({
 
 export const semanticGateChecks = [
   {
+    checkId: "test:eagle-companion:service",
+    toolIds: ["eagle-companion"],
+    displayName: "Eagle companion service",
+    requiredTag: undefined,
+    command: {
+      command: "node",
+      args: [
+        "--test",
+        "./tools/record-cli/tests/fixtures/eagle-original-service.test.cjs",
+        "./tools/record-cli/tests/fixtures/eagle-write-service.test.cjs"
+      ]
+    }
+  },
+  {
+    checkId: "test:eagle-companion:settings-acl",
+    toolIds: ["eagle-settings-acl"],
+    displayName: "Eagle Windows settings ACL",
+    requiredTag: undefined,
+    command: {
+      command: "node",
+      args: [
+        "--test",
+        "./tools/record-cli/tests/fixtures/eagle-settings-acl.test.cjs"
+      ]
+    }
+  },
+  {
     checkId: "test:record-rust:delivery",
     toolIds: ["record-rust"],
     requiredTag: undefined,

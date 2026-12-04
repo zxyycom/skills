@@ -11,7 +11,7 @@ relations: []
 
 ## 形成时背景
 
-2026-11-08 检查本机原生 decision-records 时，正文就绪的决策候选将自身声明为修订目标，仍被读取并计入就绪数量。现行[决策关系规则](../../skills/decision-records/references/decision-record-rules.md)要求候选起草阶段检查自环；目标尚未建立可以保留，但自环不是这种情况。
+2026-11-08 检查本机原生 decision-records 时，正文就绪的决策候选将自身声明为修订目标，仍被读取并计入就绪数量。候选起草阶段允许尚未建立的关系目标，但须拒绝自环；规则见[决策关系规则](../../skills/decision-records/references/decision-record-rules.md)。
 
 ## 调查目的
 
@@ -70,4 +70,6 @@ tools/record-cli/target/debug/decision-records show-candidate 260101-one --root 
 cargo +1.98.1 test --manifest-path tools/record-cli/Cargo.toml --locked --test queries decision_candidate_self_relation_is_not_readable_or_ready -- --nocapture
 ```
 
-测试断言 `parse_candidate` 拒绝该输入，`check` 与 `show-candidate` 返回非零且 JSON `ok` 为 false；无选择器 `candidates` 仍成功退出，返回空 records 并在 stderr 警告 `cannot target itself`，符合非法候选跳过协议。稳定测试义务见 [Case 账本](../test-evidence/cases/decision-candidate-relation-self-001.md)，其身份为 `test:e220a04ecd94aa66e4c31e6f7aba7845dc7ee281233b8c7ea1ddf793fa23496c`。这是实施者报告的定向测试结果，不等于完整门禁、发布路径或已分发环境已验证；若需确认那些范围，应分别执行对应验证。
+当时的测试断言 `parse_candidate` 拒绝该输入，`check` 与 `show-candidate` 返回非零且 JSON `ok` 为 false；无选择器 `candidates` 仍成功退出，返回空 records 并在 stderr 警告 `cannot target itself`，符合非法候选跳过协议。这是实施者报告的定向验证；完整门禁、发布路径和已分发程序未在本轮验证。
+
+该用例已从常规测试退役。在本仓库使用 `git show 6d4fb2de:docs/test-evidence/cases/decision-candidate-relation-self-001.md` 可核对旧 Case 和测试 ID `test:e220a04ecd94aa66e4c31e6f7aba7845dc7ee281233b8c7ea1ddf793fa23496c`，仅用于追溯当时的证据。
