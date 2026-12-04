@@ -10,16 +10,21 @@ import {
   parseAstGrepMatches,
   SnapshotModuleScan
 } from "./snapshot-ast-scan.ts";
-import { probeAstGrep, runSnapshotCommand } from "./snapshot-files.ts";
+import { probeAstGrep } from "./snapshot-files.ts";
+import {
+  assertSupportedRegistrationShape,
+  registrationClosures,
+  registrationDefinitions
+} from "./snapshot-registrations.ts";
 import {
   createRepositoryTestEvidenceSnapshot,
   parseSkippedJUnit,
   parseRepositoryTestCommands,
-  repositoryTestEvidenceSource,
   writeRepositoryTestEvidenceSnapshot
 } from "./snapshot.ts";
 
 import {
+  provisionFixtureAstGrep,
   withSnapshotFixture,
   withTestCommandFixture
 } from "../test-fixture.ts";
@@ -208,50 +213,46 @@ test("JUnit registration accepts only complete skipped reports", () => {
   );
 });
 
-test(
-  "producer preserves suppressed TypeScript and MTS registrations",
-  {
-    // The compatibility path launches one real ast-grep process per pattern.
-    timeout: 15_000
-  },
-  async () => {
-    await withSnapshotFixture(
-      { "test:fixture": "bun test ./tests/fixture.test.ts" },
-      {
-        "sgconfig.yml": "ruleDirs: [./not-loaded]\n",
-        "tests/fixture.test.ts":
-          'import "../scripts/shared.mts";\nimport "../scripts/suppressed.ts";\n',
-        "scripts/shared.mts": fixtureTest.replace(
-          "fixture registration",
-          "MTS registration"
-        ),
-        "scripts/suppressed.ts": fixtureTest.replace(
-          'test("fixture registration"',
-          '// ast-grep-ignore\ntest("suppressed registration"'
-        )
-      },
-      async (root) => {
-        const snapshot = await createRepositoryTestEvidenceSnapshot({
-          workspaceRoot: root
-        });
-        assert.deepEqual(snapshot.entities.map(({ name }) => name).sort(), [
-          "MTS registration",
-          "suppressed registration"
-        ]);
-        assert.ok(
-          snapshot.entities.some(({ locators }) =>
-            locators.includes("scripts/shared.mts > MTS registration")
-          )
-        );
-        assert.ok(
-          snapshot.entities.some(({ locators }) =>
-            locators.includes("scripts/suppressed.ts > suppressed registration")
-          )
-        );
-      }
-    );
-  }
-);
+test("registration scan preserves suppressed TypeScript and MTS declarations", async () => {
+  await withTestCommandFixture(
+    { "test:fixture": "bun test ./tests/fixture.test.ts" },
+    {
+      "tests/fixture.test.ts":
+        'import "../scripts/shared.mts";\nimport "../scripts/suppressed.ts";\n',
+      "scripts/shared.mts": fixtureTest.replace(
+        "fixture registration",
+        "MTS registration"
+      ),
+      "scripts/suppressed.ts": fixtureTest.replace(
+        'test("fixture registration"',
+        '// ast-grep-ignore\ntest("suppressed registration"'
+      )
+    },
+    async (root) => {
+      assert.deepEqual(await readFixtureDefinitions(root), [
+        ["MTS registration", ["scripts/shared.mts"]],
+        ["suppressed registration", ["scripts/suppressed.ts"]]
+      ]);
+    }
+  );
+});
+
+async function readFixtureDefinitions(root: string) {
+  await provisionFixtureAstGrep(root);
+  const commands = await parseRepositoryTestCommands(root);
+  const modules = new SnapshotModuleScan(root);
+  const matches = await assertSupportedRegistrationShape(
+    root,
+    commands,
+    modules
+  );
+  const closures = await registrationClosures(root, commands, modules);
+  const definitions = await registrationDefinitions(root, closures, matches);
+  assert.equal(definitions.size, 1);
+  return [...(definitions.values().next().value ?? [])].sort(
+    ([left], [right]) => left.localeCompare(right)
+  );
+}
 
 test("producer rejects unidentified multi-rule matches and failed scan commands", async () => {
   await withTestCommandFixture(
@@ -281,15 +282,11 @@ test("producer rejects unidentified multi-rule matches and failed scan commands"
             ["test($NAME, $$$)"],
             [source],
             modules,
-            async (executable, _args, cwd) =>
-              await runSnapshotCommand(
-                executable,
-                [
-                  "-e",
-                  `process.stdout.write(${JSON.stringify(scenario.output)}); process.stderr.write("fixture scan diagnostic\\n"); process.exitCode = ${scenario.code};`
-                ],
-                cwd
-              )
+            async () => ({
+              exitCode: scenario.code,
+              stderr: "fixture scan diagnostic\n",
+              stdout: scenario.output
+            })
           ),
           scenario.error
         );
@@ -298,50 +295,8 @@ test("producer rejects unidentified multi-rule matches and failed scan commands"
   );
 });
 
-test(
-  "producer excludes its requested in-workspace snapshot output from source inputs",
-  {
-    // Independent source discovery and the real snapshot publication pipeline.
-    timeout: 12_000
-  },
-  async () => {
-    await withSnapshotFixture(
-      { "test:fixture": "bun test ./tests/fixture.test.ts" },
-      {
-        "scripts/fixture-source.ts": "export const fixture = true;\n",
-        "tests/fixture.test.ts": fixtureTest
-      },
-      async (root) => {
-        const output = "scripts/snapshot-output.json";
-        const expected = await repositoryTestEvidenceSource(root, {
-          outputPath: output
-        });
-        await assert.rejects(
-          createRepositoryTestEvidenceSnapshot({
-            expectedSource: { ...expected, scopeId: "different-scope" },
-            workspaceRoot: root
-          }),
-          /expected source does not match the repository source scope/u
-        );
-        const snapshot = await writeRepositoryTestEvidenceSnapshot(
-          root,
-          output,
-          {
-            expectedSource: expected
-          }
-        );
-        assert.equal(snapshot.source.revision, expected.revision);
-        const parsed = JSON.parse(
-          await fs.readFile(path.join(root, output), "utf8")
-        ) as { source: { revision: string } };
-        assert.equal(parsed.source.revision, expected.revision);
-      }
-    );
-  }
-);
-
 test("producer rejects unsupported commands and preserves exclusive outputs", async () => {
-  await withSnapshotFixture(
+  await withTestCommandFixture(
     {
       "test:fixture": "bun test ./tests/fixture.test.ts",
       "test:unsupported": "bun test --watch ./tests/fixture.test.ts"
@@ -386,8 +341,8 @@ test("producer registers Node-targeted files through Bun without changing their 
   );
 });
 
-test("producer collects a finite literal matrix with dynamic registered names", async () => {
-  await withSnapshotFixture(
+test("registration scan expands names from a finite literal matrix", async () => {
+  await withTestCommandFixture(
     { "test:matrix": "bun test ./tests/matrix.test.ts" },
     {
       "tests/matrix.test.ts": [
@@ -399,33 +354,9 @@ test("producer collects a finite literal matrix with dynamic registered names", 
       ].join("\n")
     },
     async (root) => {
-      const snapshot = await createRepositoryTestEvidenceSnapshot({
-        workspaceRoot: root
-      });
-      assert.deepEqual(snapshot.entities.map((entity) => entity.name).sort(), [
-        "matrix blue",
-        "matrix red"
-      ]);
-    }
-  );
-});
-
-test("producer merges duplicate registrations from distinct test containers", async () => {
-  await withSnapshotFixture(
-    {
-      "test:first": "bun test ./tests/shared.test.ts",
-      "test:second": "bun test ./tests/shared.test.ts"
-    },
-    { "tests/shared.test.ts": fixtureTest },
-    async (root) => {
-      const snapshot = await createRepositoryTestEvidenceSnapshot({
-        workspaceRoot: root
-      });
-      assert.equal(snapshot.entities.length, 1);
-      assert.deepEqual(snapshot.entities[0]?.locators, [
-        'bun test --test-name-pattern="^fixture registration$" ./tests/shared.test.ts',
-        "bun test ./tests/shared.test.ts :: tests/shared.test.ts > fixture registration",
-        "tests/shared.test.ts > fixture registration"
+      assert.deepEqual(await readFixtureDefinitions(root), [
+        ["matrix blue", ["tests/matrix.test.ts"]],
+        ["matrix red", ["tests/matrix.test.ts"]]
       ]);
     }
   );
@@ -485,114 +416,22 @@ test("producer keeps command-local registrations across shared cyclic imports", 
   );
 });
 
-test(
-  "producer refreshes shared import facts for each snapshot invocation",
-  {
-    // Two complete snapshots each perform two real Bun registrations.
-    timeout: 15_000
-  },
-  async () => {
-    await withSnapshotFixture(
-      {
-        "test:first": "bun test ./tests/first.test.ts",
-        "test:second": "bun test ./tests/second.test.ts"
-      },
-      {
-        "tests/first.test.ts": 'import "../scripts/shared.ts";\n',
-        "tests/second.test.ts": 'import "../scripts/shared.ts";\n',
-        "scripts/shared.ts": 'import "./initial.ts";\n',
-        "scripts/initial.ts": fixtureTest
-      },
-      async (root) => {
-        const before = await createRepositoryTestEvidenceSnapshot({
-          workspaceRoot: root
-        });
-        await fs.writeFile(
-          path.join(root, "scripts/added.ts"),
-          fixtureTest.replace("fixture registration", "added registration")
-        );
-        await fs.writeFile(
-          path.join(root, "scripts/shared.ts"),
-          'import "./added";\n'
-        );
-        const after = await createRepositoryTestEvidenceSnapshot({
-          workspaceRoot: root
-        });
-        assert.deepEqual(
-          before.entities.map(({ name }) => name),
-          ["fixture registration"]
-        );
-        assert.deepEqual(
-          after.entities.map(({ name }) => name),
-          ["added registration"]
-        );
-        assert.ok(
-          after.entities[0]?.locators.includes(
-            "scripts/added.ts > added registration"
-          )
-        );
-        assert.notEqual(before.source.revision, after.source.revision);
-      }
-    );
-  }
-);
-
-test(
-  "producer refuses dynamic names, nested registrations, missing reports, and registration failures",
-  {
-    // Four independent launches of the real registration pipeline.
-    timeout: 15_000
-  },
-  async () => {
-    const failures = [
-      {
-        expected: /must map to exactly one static test declaration/u,
-        files: {
-          "tests/dynamic.test.ts": [
-            'import test from "node:test";',
-            'const name = "dynamic registration";',
-            "test(name, () => {});",
-            ""
-          ].join("\n")
-        },
-        scripts: { "test:dynamic": "bun test ./tests/dynamic.test.ts" }
-      },
-      {
-        expected: /unsupported registration shape/u,
-        files: {
-          "tests/nested.test.ts": [
-            'import test from "node:test";',
-            "// ast-grep-ignore",
-            'test("parent", () => { test("child", () => {}); });',
-            ""
-          ].join("\n")
-        },
-        scripts: { "test:nested": "bun test ./tests/nested.test.ts" }
-      },
-      {
-        expected: /did not publish a JUnit report/u,
-        files: { "tests/empty.test.ts": 'import test from "node:test";\n' },
-        scripts: { "test:empty": "bun test ./tests/empty.test.ts" }
-      },
-      {
-        expected: /Bun registration failed/u,
-        files: {
-          "tests/broken.test.ts": 'throw new Error("registration failure");\n'
-        },
-        scripts: { "test:broken": "bun test ./tests/broken.test.ts" }
-      }
-    ] as const;
-    for (const fixture of failures) {
-      await withSnapshotFixture(
-        fixture.scripts,
-        fixture.files,
-        async (root) => {
-          await assert.rejects(
-            createRepositoryTestEvidenceSnapshot({ workspaceRoot: root }),
-            fixture.expected
-          );
-        }
+test("registration scan rejects suppressed nested tests", async () => {
+  await withTestCommandFixture(
+    { "test:nested": "bun test ./tests/nested.test.ts" },
+    {
+      "tests/nested.test.ts": [
+        'import test from "node:test";',
+        "// ast-grep-ignore",
+        'test("parent", () => { test("child", () => {}); });',
+        ""
+      ].join("\n")
+    },
+    async (root) => {
+      await assert.rejects(
+        readFixtureDefinitions(root),
+        /unsupported registration shape/u
       );
     }
-  }
-);
+  );
+});

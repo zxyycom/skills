@@ -10,4 +10,4 @@ Contract:
 - 已删除 tracked 根或额外 Markdown 的 missing 路径仍有合法规则归属，但不属于当前原生源集合。
 
 Proves:
-- 删除 tracked 文档后无 unknown、执行 lint、允许发布，未再变化时下一轮 lint 复用。
+- 删除 Git 已跟踪的 `extra/tracked.markdown` 后，该路径记录为 `missing` 而非未知归属；计划选择 lint，发布 receipt 后稳定输入可复用。

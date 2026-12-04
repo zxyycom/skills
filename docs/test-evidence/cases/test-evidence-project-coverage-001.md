@@ -10,4 +10,4 @@ Contract:
 - 项目 wrapper 必须要求每个注册实体都有有效 Case，并在覆盖完整时成功；Case 变化后重新判断覆盖。
 
 Proves:
-- 同一夹具注册两个实体、只为一个建 Case 时得到 entity-without-case；补齐 Case 和索引后，这两个实体都通过覆盖检查。
+- 固定完整清单含两个实体、只为一个建 Case 时得到 `project.entity-without-case`；补齐 Case 和索引后，这两个实体都通过覆盖检查。

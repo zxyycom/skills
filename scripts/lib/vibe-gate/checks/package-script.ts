@@ -48,7 +48,7 @@ export type GatePackageScriptCheckId = `script:${GatePackageScript}`;
 export const packageScriptToolSubscriptions = {
   "test:environment": ["environment"],
   "test:index-runtime": ["index-runtime"],
-  "test:check": ["gate-tests", "record-rust"],
+  "test:check": ["gate-tests"],
   "test:skill-updater": ["skill-updater"],
   "test:skill-validator": ["skill-validator"],
   "test:relation-graph": ["relation-graph", "relation-graph-tests"],

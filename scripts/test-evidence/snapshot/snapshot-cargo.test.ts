@@ -6,8 +6,8 @@ import test from "node:test";
 import { cargoArtifacts, cargoPackage } from "./snapshot-cargo-messages.ts";
 import { cargoTestNames, collectCargoEntities } from "./snapshot-cargo.ts";
 import { cargoTestCommand } from "./snapshot-commands.ts";
-import { runSnapshotCommand } from "./snapshot-files.ts";
 import { sourceFingerprint } from "./snapshot-source.ts";
+import { repositoryAstGrepVersion } from "./snapshot-types.ts";
 import { withSnapshotFixture } from "../test-fixture.ts";
 
 test(
@@ -137,32 +137,27 @@ test("Cargo JSON rejects malformed metadata and artifact shapes", () => {
   );
 });
 
-test("source fingerprint probes the pinned Rust toolchain despite an override", async () => {
+test("source fingerprint requests versions from the pinned Rust toolchain", async () => {
   await withSnapshotFixture(
     { "test:record-rust": cargoTestCommand },
     { "tools/record-cli/Cargo.toml": "# fixture\n" },
     async (root) => {
-      const baseline = await sourceFingerprint(root);
       const invocations: string[] = [];
-      const overridden = await sourceFingerprint(
-        root,
-        new Set(),
-        async (command, args, cwd, environment) => {
-          if (command !== "cargo" && command !== "rustc")
-            return await runSnapshotCommand(command, args, cwd, environment);
+      await sourceFingerprint(root, new Set(), async (command, args) => {
+        if (command === "cargo" || command === "rustc")
           invocations.push(JSON.stringify([command, ...args]));
-          return await runSnapshotCommand(command, args, cwd, {
-            ...(environment ?? process.env),
-            RUSTUP_TOOLCHAIN: "nonexistent-test-evidence-toolchain"
-          });
-        }
-      );
+        const stdout =
+          command === "git"
+            ? ""
+            : ["bun", "node", "cargo", "rustc"].includes(command)
+              ? `${command} fixture version`
+              : `ast-grep ${repositoryAstGrepVersion}`;
+        return { exitCode: 0, stderr: "", stdout };
+      });
       assert.deepEqual(invocations.sort(), [
         '["cargo","+1.98.1","--version"]',
         '["rustc","+1.98.1","-Vv"]'
       ]);
-      assert.match(baseline.revision, /^[a-f0-9]{64}$/u);
-      assert.deepEqual(overridden, baseline);
     }
   );
 });

@@ -34,7 +34,7 @@ export async function withTestCommandFixture<T>(
   }
 }
 
-async function provisionFixtureAstGrep(root: string): Promise<void> {
+export async function provisionFixtureAstGrep(root: string): Promise<void> {
   const installed = await requireAstGrepExecutable(process.cwd());
   if (process.platform === "win32") {
     const cli = path.join(root, "node_modules", "@ast-grep", "cli");

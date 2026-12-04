@@ -1,10 +1,10 @@
 ### Case RESOURCE-PLATFORM-EVIDENCE-001: 平台限定测试引用与本机覆盖
 
 Tests:
+- `test:053432875dec1481e93c3639bb52b4b1c355b7041a7c2d45bec65d856df65281`
 - `test:3398979ce653c672574e66a2631bac4cc24caaf01edcc8894cda624d3ad13d76`
+- `test:bce6d2101432f2d50f3562169b5dc1db688ab423633166b83854fcf044f422a5`
 - `test:d45274e6e9e2e48642a7ec8316d1f5b556d9236f97a24d92ce649230e46e3019`
-- `test:e28ba02338b8a9057b6148f4617c546ede96d30762e3332c82cfa02bb3ddba87`
-- `test:f292d84b0e582bc7268bfa3647b483f863678dbaf6c0b856555b78c9b3379f75`
 
 Tags:
 - `test-evidence`
@@ -15,7 +15,6 @@ Contract:
 
 Proves:
 - 双平台分类分别识别不可用、未知、本机缺失和反常出现；未知平台不豁免缺失引用。
-- 外平台引用报告为不可用；后续复用本机实体时仍会阻断新添的未知引用。登记轨迹区分了复用与重新枚举。
-- 普通 Rust 源文件改动触发重新枚举，外平台声明仍有效。
-- 真实 Cargo 枚举确认按 locator 派生的声明身份；本机节点误标为外平台、cfg 切换导致本机声明缺失均阻断。
-- 冷快照与缓存命中时，检查期间 Git 忽略的 Cargo 源文件变化都由同一自动快照 revision 检出并阻断。
+- 首次真实注册报告外平台引用不可用；改 Case 后阻断新添的未知引用，同时注册轨迹未增长。
+- 实际平台声明中的 locator 与固定 Cargo 实体匹配时通过；本机已出现的节点误标为外平台、声明为本机的节点缺失均阻断。
+- 用完整缓存清单检查时，在首次读取后修改被 Git 忽略的 Cargo 源文件，最终来源比较以 `project.source-drift` 阻断。

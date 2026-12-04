@@ -5,6 +5,7 @@ import test from "node:test";
 import { withSnapshotFixture } from "../test-fixture.ts";
 import { cargoTestCommand } from "./snapshot-commands.ts";
 import { runSnapshotCommand } from "./snapshot-files.ts";
+import { repositoryAstGrepVersion } from "./snapshot-types.ts";
 import {
   snapshotGitEnvironment,
   sourceFingerprint
@@ -194,12 +195,26 @@ test("source fingerprint tracks the native Rust fixture but not unrelated Markdo
     {},
     { [fixture]: "first\n", [unrelated]: "other\n" },
     async (root) => {
-      const first = await repositoryTestEvidenceSource(root);
+      const fingerprint = () =>
+        sourceFingerprint(
+          root,
+          new Set(),
+          async (command, args, cwd, environment) => {
+            if (command === "git")
+              return await runSnapshotCommand(command, args, cwd, environment);
+            const version =
+              command === "bun" || command === "node"
+                ? `${command} fixture version`
+                : `ast-grep ${repositoryAstGrepVersion}`;
+            return { exitCode: 0, stderr: "", stdout: version };
+          }
+        );
+      const first = await fingerprint();
       await fs.writeFile(path.join(root, unrelated), "changed unrelated\n");
-      const afterUnrelated = await repositoryTestEvidenceSource(root);
+      const afterUnrelated = await fingerprint();
       assert.equal(afterUnrelated.revision, first.revision);
       await fs.writeFile(path.join(root, fixture), "changed fixture\n");
-      const afterFixture = await repositoryTestEvidenceSource(root);
+      const afterFixture = await fingerprint();
       assert.notEqual(afterFixture.revision, first.revision);
     }
   );

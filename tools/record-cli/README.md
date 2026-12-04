@@ -21,7 +21,7 @@ bun run check -- --scope record-rust
 
 `smoke:record-rust` 默认读取 `tools/record-cli/target/release` 下的三个领域可执行文件，并自行创建私有 Git fixture；若构建时指定了 `--target` 或其他目标目录，用 `RECORD_CLI_BIN_DIR` 指向三份同版可执行文件所在的 release 目录。验证写操作用独立 fixture；涉及 Git 的验收使用真实 Git 状态。`test:record-rust` 运行 Cargo 全 target 测试及 ignored 节点；`record-rust` scope 还包含格式、Clippy、离线交付和项目代码质量检查。quick 不要求 Rust 工具链。
 
-修改 Eagle Windows 原件服务或其夹具时，按[插件隔离验证](eagle-replace-service/README.md#隔离验证)选择独立的 Node 验证。
+修改 Gate 命令、测试入口清单或查询源码的重复豁免时，追加 `--scope gate-tests`。修改 Eagle Windows 原件服务或其夹具时，按[插件隔离验证](eagle-replace-service/README.md#隔离验证)选择独立的 Node 验证。
 
 ## 仓库运行时
 

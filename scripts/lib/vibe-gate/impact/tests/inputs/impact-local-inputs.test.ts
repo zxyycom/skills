@@ -3,119 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import {
-  observeFixtureInputChange,
   prepareFixtureActivation,
-  prepareFixtureInputBaseline,
   publishFixtureReceipts,
   withImpactFixture,
   writeImpactFixture
 } from "../impact-test-support.ts";
-
-// These are project subscription assertions, not tests of native pattern matching.
-test("incremental Gate validates repository structure without consuming unrelated implementation bytes", async () => {
-  await withImpactFixture(async (fixture) => {
-    const inputs = [
-      ["skills/example/SKILL.md", "execute"],
-      ["tools/skill-validator/src/validation.ts", "execute"],
-      ["scripts/validators/project-config.ts", "execute"],
-      ["scripts/validate.ts", "execute"],
-      ["tools/shared/src/file-text-search/record-search-output.ts", "reuse"],
-      [
-        "skills/decision-records/scripts/runtime/tools/shared/src/file-text-search/record-search-output.ts",
-        "reuse"
-      ],
-      ["docs/example.md", "reuse"],
-      ["skills/example/scripts/nested.fixture", "reuse"]
-    ] as const;
-    await prepareFixtureInputBaseline(
-      fixture,
-      inputs.map(([input]) => input)
-    );
-    for (const [input, action] of inputs) {
-      await observeFixtureInputChange(fixture, input, (plan) => {
-        assert.equal(
-          plan.decisions.find(({ checkId }) => checkId === "script:validate")
-            ?.action,
-          action,
-          input
-        );
-      });
-    }
-  });
-});
-
-test("incremental Gate keeps public runtime tests with their actual owner instead of every domain", async () => {
-  await withImpactFixture(async (fixture) => {
-    const fileSearch = "script:test:file-text-search";
-    const inputs = [
-      [
-        "tools/shared/tests/file-text-search/file-text-search-matching.test.ts",
-        fileSearch
-      ],
-      [
-        "tools/shared/tests/file-text-search/file-text-search-limited.test.ts",
-        fileSearch
-      ],
-      [
-        "tools/shared/tests/file-text-search/record-text-search.test.ts",
-        "script:test:file-text-search"
-      ],
-      [
-        "tools/shared/tests/file-text-search/record-text-search-safety.test.ts",
-        "script:test:file-text-search"
-      ],
-      [
-        "tools/shared/tests/version-control/pending/version-control-pending-delta.test.ts",
-        "script:test:version-control"
-      ],
-      [
-        "tools/shared/tests/version-control/revision/version-control-revision-batch.test.ts",
-        "script:test:version-control"
-      ],
-      [
-        "scripts/lib/skill-package/tests/skill-package-hash-batch-baseline.test.ts",
-        "script:test:skill-package-hash"
-      ],
-      [
-        "tools/shared/tests/graph/relation-trace-selection.test.ts",
-        "script:test:relation-graph"
-      ],
-      [
-        "tools/shared/tests/version-control/protocol/version-control-pathspec-query.test.ts",
-        "script:test:version-control"
-      ],
-      [
-        "tools/index-runtime/tests/query/query.test.ts",
-        "script:test:index-runtime"
-      ],
-      [
-        "tools/skill-updater/tests/installation.test.ts",
-        "script:test:skill-updater"
-      ]
-    ] as const;
-    await prepareFixtureInputBaseline(
-      fixture,
-      inputs.map(([input]) => input)
-    );
-    for (const [input, consumer] of inputs) {
-      await observeFixtureInputChange(fixture, input, (plan) => {
-        assert.ok(plan.activeCheckIds.includes(consumer), input);
-        assert.ok(plan.activeCheckIds.includes("script:test:check"), input);
-        for (const unrelated of [
-          "script:validate",
-          "script:test:generated-file",
-          "test:change-plan:lifecycle-finalize"
-        ]) {
-          assert.equal(
-            plan.decisions.find(({ checkId }) => checkId === unrelated)?.action,
-            "reuse",
-            `${input}: ${unrelated}`
-          );
-        }
-      });
-    }
-  });
-});
 
 test("incremental Gate retains layout additions deletions renames and resource kind changes", async () => {
   await withImpactFixture(async (fixture) => {

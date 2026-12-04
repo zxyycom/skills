@@ -1,13 +1,13 @@
-### Case NATIVE-RECORD-GATE-FIXTURE-INPUT-001: Rust 外部测试 fixture 的精确输入闭包
+### Case NATIVE-RECORD-GATE-FIXTURE-INPUT-001: Rust 测试证明跟踪 Git 忽略的 fixture
 
 Tests:
-- `test:aad270c2ed75b80d4f42d5496a994e1abbedcb95a5b31b84fe5298ee704b6333`
+- `test:1541dc4537b568d092405493b82e0295b61c34005333c312cf54e0c90a5ad34d`
 
 Tags:
 - `record-rust`
 
 Contract:
-- Cargo 测试读取的外部 fixture 变化须使对应测试证明失效，且不扩大 Rust 指标源码投影。
+- Cargo 测试的外部 fixture 即使被 Git 忽略，内容变化也必须使对应证明失效。
 
 Proves:
-- 私有 Git fixture 验证该路径激活 Cargo 测试、无关测试继续复用，并核对指标路径包含 Rust 工具及原生准备/调度自身，不把外部 fixture 纳入指标范围。
+- 私有 Git 仓库内修改被忽略的 Rust fixture 字节后，计划保持增量模式、无未知归属，并将 Cargo 测试判定为 `execute`。

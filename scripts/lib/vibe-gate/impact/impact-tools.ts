@@ -85,6 +85,11 @@ export const gateToolScopes = {
       ...commonGateInputPatterns,
       "scripts/**",
       "tools/*/tests/**/*.test.ts",
+      // The catalog checks Node entry files; the release adapter imports native delivery.
+      "tools/record-cli/tests/fixtures/eagle-{original-service,write-service,settings-acl}.test.cjs",
+      "tools/record-cli/delivery/{build,manifest,version,delivery.test}.ts",
+      // The duplicate waiver test reads these reviewed fragments from the working tree.
+      "tools/record-cli/src/queries/{decision,investigation}.rs",
       "tools/*/tests/{run,checks/*}.ts",
       "tools/shared/tests/git-fixture.ts",
       "tools/shared/tests/fixtures/**"

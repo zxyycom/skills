@@ -7,7 +7,7 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- 测试 catalog 的实际 wrapper/run/leaf 输入不能漏，未读 helper 内容不扩大它的证明域。
+- catalog 的 leaf 从磁盘消失时不得复用旧证明；未读 helper 内容不扩大证明域。
 
 Proves:
-- 未读 helper/fixture 内容变化可复用 catalog；wrapper/run/leaf 变化及真实 leaf 删除使其重跑。
+- 私有 Git 仓库内放入匹配 catalog 测试 leaf 路径规则的文件和同目录 helper。只修改 helper 字节时，计划判定 catalog 可复用；实际删除 leaf 文件后，计划判定 catalog 必须执行。测试不导入 fixture，也不运行 catalog。

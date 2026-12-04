@@ -1,13 +1,13 @@
 ### Case TEST-EVIDENCE-PROJECT-SCAN-SCOPE-001: 项目注册扫描包含 MTS 与被 suppression 标记的 TypeScript
 
 Tests:
-- `test:6bf534cf2b74318a59ef9cf7961154f924bac52a38d49570b1eb17e22e1ce0a2`
+- `test:fc0e2596abc48caac0bfad290f66fac107d6858a09fdc3c8f174424483988682`
 
 Tags:
 - `repository-tooling`
 
 Contract:
-- 项目注册采集按自己的固定规则发现 TypeScript 与 MTS 闭包中的测试，不由工作区 ast-grep 配置或 suppression 注释删去合法注册。
+- 项目注册采集发现 TypeScript 与 MTS 闭包中的测试；suppression 注释不能删去合法注册声明。
 
 Proves:
-- fixture 设置指向不存在目录的 sgconfig.yml，并导入 MTS 与带 ast-grep-ignore 的 TypeScript 测试；快照仍精确产生两个注册实体，分别保留各自真实来源 locator。
+- 同一入口导入 MTS 与带 `ast-grep-ignore` 的 TypeScript 测试；实际扫描得到两个测试声明，各自归于原始源文件。

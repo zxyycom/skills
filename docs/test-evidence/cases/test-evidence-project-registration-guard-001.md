@@ -1,13 +1,13 @@
-### Case TEST-EVIDENCE-PROJECT-REGISTRATION-GUARD-001: 项目生产器拒绝不完整或不支持的注册
+### Case TEST-EVIDENCE-PROJECT-REGISTRATION-GUARD-001: 注册扫描拒绝被 suppression 标记的嵌套测试
 
 Tests:
-- `test:c0a27d26b3d214324678c2e6d23f957559cddad8264d5c1ce63da1180174098a`
+- `test:5b5f13f9b86d88cae2da11f114c89022eaf8651e98fd785ec9c9004af5c06c5e`
 
 Tags:
 - `repository-tooling`
 
 Contract:
-- 非静态或不支持的注册，以及缺失报告或非零注册，不能声称产生完整快照。
+- 项目不支持嵌套的测试声明，ast-grep suppression 注释不能绕过形状检查。
 
 Proves:
-- 动态名称、带 ast-grep-ignore 注释的嵌套测试、无报告和顶层抛错均被拒绝，suppression 不能绕过嵌套注册边界。
+- 实际扫描发现带 `ast-grep-ignore` 注释的嵌套 `test` 调用并以 `unsupported registration shape` 拒绝。

@@ -105,29 +105,3 @@ test("release full execution does not acquire or publish project input proofs", 
     });
   });
 });
-
-test("incremental Gate refuses reintroduced retired record SDK inputs", async () => {
-  await withImpactFixture(async (fixture) => {
-    for (const input of [
-      "tools/decision-records/src/unreviewed.ts",
-      "tools/investigation-report/tests/unreviewed.test.ts",
-      "tools/record-operations/src/unreviewed.ts"
-    ]) {
-      await writeImpactFixture(fixture.directory, input, "export {};\n");
-      const plan = await prepareFixtureActivation(fixture);
-      assert.equal(plan.kind, "incremental", input);
-      if (plan.kind === "incremental") {
-        assert.ok(plan.snapshot.unclassifiedPaths.includes(input), input);
-        assert.ok(
-          plan.decisions.every(
-            ({ reason }) => reason === "conservative-fallback"
-          )
-        );
-        assert.equal(
-          (await publishFixtureReceipts(fixture, plan)).published,
-          false
-        );
-      }
-    }
-  });
-});

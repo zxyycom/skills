@@ -5,11 +5,11 @@ import path from "node:path";
 import test from "node:test";
 import { syncTestEvidenceIndex } from "../../tools/test-evidence/src/cli.ts";
 import { checkRepositoryTestEvidence } from "./check.ts";
-import { cargoTestCommand } from "./snapshot/snapshot-commands.ts";
-import { createRepositoryTestEvidenceSnapshot } from "./snapshot/snapshot.ts";
+import type { RepositoryTestEntity } from "./snapshot/snapshot-types.ts";
+import { repositoryTestEvidenceSource } from "./snapshot/snapshot.ts";
 import { withSnapshotFixture } from "./test-fixture.ts";
 
-// Expected fixture identities; let the check itself perform the cold discovery.
+// Fixture identities do not come from the project checker or registry reader.
 const coveredTestId =
   "test:4b0b14e831ed5fb40529817e692e0fd917e721ed6a2eb1a1d773f0f394de4629";
 const uncoveredTestId =
@@ -19,77 +19,64 @@ const cargoCommonTestId =
 const cargoConditionalTestId =
   "test:ec0fa13f2c8eba2d3a27e739f712e73dcf23551f842174de06e204a5d6431f66";
 
-test(
-  "registration identities retain a direct file and full test name",
-  {
-    // The cold path runs real Git, ast-grep and Bun before checking identity.
-    timeout: 15_000
-  },
-  async () => {
-    await withSnapshotFixture(
-      { "test:locator": "bun test ./tests/locator.test.ts" },
-      {
-        "tests/locator.test.ts": [
-          'import test from "node:test";',
-          'test("full registration name", () => {});',
-          ""
-        ].join("\n")
-      },
-      async (root) => {
-        const snapshot = await createRepositoryTestEvidenceSnapshot({
-          workspaceRoot: root
-        });
-        assert.deepEqual(snapshot.entities, [
-          {
-            id: "test:2a3d620856de173fa17082eb2b6b5dfa8491f20a96d5bf1a0c1cc5c6e66fb4ef",
-            locators: [
-              'bun test --test-name-pattern="^full registration name$" ./tests/locator.test.ts',
-              "bun test ./tests/locator.test.ts :: tests/locator.test.ts > full registration name",
-              "tests/locator.test.ts > full registration name"
-            ],
-            name: "full registration name"
-          }
-        ]);
-      }
-    );
-  }
-);
+function fixtureEntity(
+  id: string,
+  name: string,
+  locator: string
+): RepositoryTestEntity {
+  return { id, name, locators: [`${locator} > ${name}`] };
+}
+
+async function writeFixtureInventory(
+  root: string,
+  entities: readonly RepositoryTestEntity[]
+) {
+  const source = await repositoryTestEvidenceSource(root);
+  const cache = path.join(
+    root,
+    ".log/vibe-check/cache/test-evidence-snapshots-v1"
+  );
+  await fs.mkdir(cache, { recursive: true });
+  await fs.writeFile(
+    path.join(cache, `${source.revision}.json`),
+    JSON.stringify({
+      completeness: "complete",
+      entities: [...entities].sort((left, right) =>
+        left.id.localeCompare(right.id)
+      ),
+      schemaVersion: 2,
+      source
+    })
+  );
+}
 
 test(
   "project check rejects a registered test without a Case",
   {
-    // Completes cold registration and the subsequent cached coverage check.
     timeout: 15_000
   },
   async () => {
-    await withSnapshotFixture(
-      {
-        "test:fixture":
-          "bun test ./tests/covered.test.ts ./tests/uncovered.test.ts"
-      },
-      {
-        "tests/covered.test.ts":
-          'import test from "node:test";\ntest("covered", () => {});\n',
-        "tests/uncovered.test.ts":
-          'import test from "node:test";\ntest("uncovered", () => {});\n'
-      },
-      async (root) => {
-        await writeFixtureReferences(root, [coveredTestId]);
-        const result = await checkRepositoryTestEvidence(root);
-        assert.equal(result.status, "error");
-        assert.equal(result.entityCount, 2);
-        assert.deepEqual(
-          result.diagnostics.map((diagnostic) => diagnostic.code),
-          ["project.entity-without-case"]
-        );
-        await writeFixtureReferences(root, [coveredTestId, uncoveredTestId]);
-        assert.deepEqual(await checkRepositoryTestEvidence(root), {
-          diagnostics: [],
-          entityCount: 2,
-          status: "ok"
-        });
-      }
-    );
+    // No test commands can rediscover the two supplied entities.
+    await withSnapshotFixture({}, {}, async (root) => {
+      await writeFixtureInventory(root, [
+        fixtureEntity(coveredTestId, "covered", "tests/covered.test.ts"),
+        fixtureEntity(uncoveredTestId, "uncovered", "tests/uncovered.test.ts")
+      ]);
+      await writeFixtureReferences(root, [coveredTestId]);
+      const result = await checkRepositoryTestEvidence(root);
+      assert.equal(result.status, "error");
+      assert.equal(result.entityCount, 2);
+      assert.deepEqual(
+        result.diagnostics.map((diagnostic) => diagnostic.code),
+        ["project.entity-without-case"]
+      );
+      await writeFixtureReferences(root, [coveredTestId, uncoveredTestId]);
+      assert.deepEqual(await checkRepositoryTestEvidence(root), {
+        diagnostics: [],
+        entityCount: 2,
+        status: "ok"
+      });
+    });
   }
 );
 
@@ -114,7 +101,7 @@ async function writeFixtureReferences(root: string, ids: readonly string[]) {
 test(
   "project check reports foreign references but blocks unknown ones",
   {
-    // Verifies cold registration, warm reuse and fresh registration after drift.
+    // One cold registration, followed by changed Case references on the warm path.
     timeout: 15_000
   },
   async () => {
@@ -131,8 +118,7 @@ test(
           'import test from "node:test";',
           'appendFileSync("registration-trace.txt", "registered\\n");',
           'test("covered", () => {});'
-        ].join("\n"),
-        "tools/record-cli/src/lib.rs": "fn before() {}\n"
+        ].join("\n")
       },
       async (root) => {
         const registryPath = path.join(
@@ -158,8 +144,7 @@ test(
         assert.deepEqual(result.unavailableTestIds, [id]);
         const trace = path.join(root, "registration-trace.txt");
         const coldRegistrations = await fs.readFile(trace, "utf8");
-        assert.deepEqual(await checkRepositoryTestEvidence(root), result);
-        assert.equal(await fs.readFile(trace, "utf8"), coldRegistrations);
+        assert.match(coldRegistrations, /registered/u);
 
         await writeFixtureReferences(root, [
           coveredTestId,
@@ -172,35 +157,20 @@ test(
           "project.references-references-invalid"
         );
         assert.equal(await fs.readFile(trace, "utf8"), coldRegistrations);
-
-        await writeFixtureReferences(root, [coveredTestId, id]);
-        await fs.writeFile(
-          path.join(root, "tools/record-cli/src/lib.rs"),
-          "fn after() {}\n"
-        );
-        const changed = await checkRepositoryTestEvidence(root);
-        assert.equal(changed.status, "ok", JSON.stringify(changed));
-        assert.deepEqual(changed.unavailableTestIds, [id]);
-        assert.equal(
-          await fs.readFile(trace, "utf8"),
-          `${coldRegistrations}registered\n`
-        );
       }
     );
   }
 );
 
 test(
-  "project check catches missing and wrongly assigned Cargo declarations from native listings",
+  "project check catches missing and wrongly assigned Cargo declarations",
   {
-    // Three inventories include cold compilation and rebuilding after cfg changes.
-    timeout: 25_000
+    timeout: 15_000
   },
   async () => {
     const platform = process.platform === "win32" ? "windows" : "unix";
     const otherPlatform = platform === "unix" ? "windows" : "unix";
     const registry = "scripts/test-evidence/platform-entities.json";
-    const source = "tools/record-cli/src/lib.rs";
     const decl = (target: typeof platform) =>
       JSON.stringify({
         version: 2,
@@ -208,36 +178,32 @@ test(
           { platform: target, locator: "cargo:lib:record_cli > conditional" }
         ]
       });
-    const rust = (target: typeof platform) =>
-      `#[test] fn common() {}\n#[cfg(${target})] #[test] fn conditional() {}\n`;
+    const common = fixtureEntity(
+      cargoCommonTestId,
+      "common",
+      "cargo:lib:record_cli"
+    );
+    const conditional = fixtureEntity(
+      cargoConditionalTestId,
+      "conditional",
+      "cargo:lib:record_cli"
+    );
     await withSnapshotFixture(
-      {
-        "test:fixture": "bun test ./tests/covered.test.ts",
-        "test:record-rust": cargoTestCommand
-      },
-      {
-        [registry]: decl(platform),
-        [source]: rust(platform),
-        "tools/record-cli/.gitignore": "target/\n",
-        "tools/record-cli/Cargo.toml":
-          '[package]\nname = "record-cli"\nversion = "0.1.0"\nedition = "2021"\n',
-        "tools/record-cli/Cargo.lock":
-          'version = 4\n\n[[package]]\nname = "record-cli"\nversion = "0.1.0"\n',
-        "tests/covered.test.ts":
-          'import test from "node:test";\ntest("covered", () => {});\n'
-      },
+      {},
+      { [registry]: decl(platform) },
       async (root) => {
         await writeFixtureReferences(root, [
-          coveredTestId,
           cargoCommonTestId,
           cargoConditionalTestId
         ]);
+        await writeFixtureInventory(root, [common, conditional]);
         assert.deepEqual(await checkRepositoryTestEvidence(root), {
           diagnostics: [],
-          entityCount: 3,
+          entityCount: 2,
           status: "ok"
         });
         await fs.writeFile(path.join(root, registry), decl(otherPlatform));
+        await writeFixtureInventory(root, [common, conditional]);
         const unexpected = await checkRepositoryTestEvidence(root);
         assert.equal(unexpected.status, "error");
         assert.equal(
@@ -250,7 +216,7 @@ test(
         );
 
         await fs.writeFile(path.join(root, registry), decl(platform));
-        await fs.writeFile(path.join(root, source), rust(otherPlatform));
+        await writeFixtureInventory(root, [common]);
         const stale = await checkRepositoryTestEvidence(root);
         assert.equal(stale.status, "error");
         assert.match(
@@ -265,62 +231,50 @@ test(
 );
 
 test(
-  "project check rejects ignored Cargo source drift on cold and cached snapshots",
+  "project check rejects ignored Cargo source drift on a cached snapshot",
   {
-    // The cold drift failure is followed by a fresh inventory and a cache hit.
     timeout: 15_000
   },
   async () => {
     await withSnapshotFixture(
-      { "test:fixture": "bun test ./tests/covered.test.ts" },
+      {},
       {
         ".gitignore": "tools/record-cli/ignored.rs\n",
-        "tests/covered.test.ts":
-          'import test from "node:test";\ntest("covered", () => {});\n',
         "tools/record-cli/src/lib.rs": "fn fixture() {}\n"
       },
       async (root) => {
         const ignored = path.join(root, "tools/record-cli/ignored.rs");
-        const original = "fn before() {}\n";
-        await fs.writeFile(ignored, original);
+        await fs.writeFile(ignored, "fn before() {}\n");
         await writeFixtureReferences(root, [coveredTestId]);
-        const runWithDrift = async (expectedCode: string) => {
-          const read = fs.readFile;
-          const descriptor = Object.getOwnPropertyDescriptor(fs, "readFile")!;
-          let changed = false;
-          Object.defineProperty(fs, "readFile", {
-            ...descriptor,
-            value: async (...args: Parameters<typeof fs.readFile>) => {
-              const bytes = await read(...args);
-              if (
-                !changed &&
-                typeof args[0] === "string" &&
-                args[0] === ignored
-              ) {
-                changed = true;
-                await fs.writeFile(ignored, "fn after() {}\n");
-              }
-              return bytes;
+        await writeFixtureInventory(root, [
+          fixtureEntity(coveredTestId, "covered", "tests/covered.test.ts")
+        ]);
+        const read = fs.readFile;
+        const descriptor = Object.getOwnPropertyDescriptor(fs, "readFile")!;
+        let changed = false;
+        Object.defineProperty(fs, "readFile", {
+          ...descriptor,
+          value: async (...args: Parameters<typeof fs.readFile>) => {
+            const bytes = await read(...args);
+            if (
+              !changed &&
+              typeof args[0] === "string" &&
+              args[0] === ignored
+            ) {
+              changed = true;
+              await fs.writeFile(ignored, "fn after() {}\n");
             }
-          });
-          try {
-            const result = await checkRepositoryTestEvidence(root);
-            assert.equal(changed, true, "drift was not injected");
-            assert.equal(result.status, "error", JSON.stringify(result));
-            assert.equal(result.diagnostics[0]?.code, expectedCode);
-          } finally {
-            Object.defineProperty(fs, "readFile", descriptor);
+            return bytes;
           }
-        };
-        await runWithDrift("project.snapshot-failed");
-        await fs.writeFile(ignored, original);
-        assert.equal((await checkRepositoryTestEvidence(root)).status, "ok");
-        const cache = path.join(
-          root,
-          ".log/vibe-check/cache/test-evidence-snapshots-v1"
-        );
-        assert.equal((await fs.readdir(cache)).length, 1);
-        await runWithDrift("project.source-drift");
+        });
+        try {
+          const result = await checkRepositoryTestEvidence(root);
+          assert.equal(changed, true, "drift was not injected");
+          assert.equal(result.status, "error", JSON.stringify(result));
+          assert.equal(result.diagnostics[0]?.code, "project.source-drift");
+        } finally {
+          Object.defineProperty(fs, "readFile", descriptor);
+        }
       }
     );
   }

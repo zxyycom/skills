@@ -146,10 +146,12 @@ test("semantic Gate catalog matches its aggregate native entry points", async ()
     )
   ];
   const imports = collectCatalogImports([...wrapperFiles, ...aggregatePaths]);
-  const semanticLeafFiles: string[] = [];
+  const semanticLeafFiles = semanticGateChecks
+    .filter(({ command }) => command.command === "node")
+    .flatMap(({ command }) => command.args.slice(1));
   const aggregateFilesByTool = new Map<string, string[]>();
   for (const [checkId, command, commandPath] of expectedSemanticChecks) {
-    if (command === "cargo") continue;
+    if (command !== "bun") continue;
     const leafFiles = commandPath.includes("/checks/")
       ? importedTestFiles(imports, commandPath)
       : [commandPath];
@@ -165,13 +167,11 @@ test("semantic Gate catalog matches its aggregate native entry points", async ()
       );
     }
     semanticLeafFiles.push(...leafFiles);
-    if (command === "bun") {
-      const tool = /^\.\/tools\/([^/]+)\/tests\//u.exec(commandPath)?.[1];
-      if (tool !== undefined) {
-        const aggregateFiles = aggregateFilesByTool.get(tool) ?? [];
-        aggregateFiles.push(...leafFiles);
-        aggregateFilesByTool.set(tool, aggregateFiles);
-      }
+    const tool = /^\.\/tools\/([^/]+)\/tests\//u.exec(commandPath)?.[1];
+    if (tool !== undefined) {
+      const aggregateFiles = aggregateFilesByTool.get(tool) ?? [];
+      aggregateFiles.push(...leafFiles);
+      aggregateFilesByTool.set(tool, aggregateFiles);
     }
   }
 

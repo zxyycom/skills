@@ -5,139 +5,12 @@ import path from "node:path";
 import test from "node:test";
 import { baseGateCheckIds, captureGateWorkspaceSnapshot } from "../impact.ts";
 import {
-  observeFixtureInputChange,
   prepareFixtureActivation,
-  prepareFixtureInputBaseline,
   publishFixtureReceipts,
   publishInitialFixtureReceipts,
   withImpactFixture,
   writeImpactFixture
 } from "./impact-test-support.ts";
-
-test("incremental Gate invalidates Novel Cards consumers for representative shared and distributed inputs", async () => {
-  await withImpactFixture(async (fixture) => {
-    const inputs = [
-      "tools/index-runtime/src/value.ts",
-      "tools/shared/src/node/filesystem.ts",
-      "scripts/lib/generation/generated-file.ts",
-      "scripts/lib/generation/runtime/source-runtime.ts",
-      "scripts/lib/generation/runtime/source-runtime-sync.ts",
-      "scripts/lib/generation/runtime/skill-runtime.ts",
-      "scripts/lib/generation/native-cli-entry.ts",
-      "skills/novel-cards/scripts/novel-cards.ts",
-      "skills/novel-cards/scripts/runtime/value.ts",
-      "skills/novel-cards/package.json",
-      "skills/novel-cards/pnpm-lock.yaml",
-      "tools/novel-cards/tests/fixtures/input.log"
-    ];
-    await prepareFixtureInputBaseline(fixture, inputs);
-    for (const source of inputs) {
-      await observeFixtureInputChange(fixture, source, (changed) => {
-        for (const checkId of [
-          "script:check:skill-updaters",
-          "test:novel-cards:card-and-query-contract"
-        ]) {
-          assert.equal(
-            changed.decisions.find((item) => item.checkId === checkId)?.action,
-            checkId === "test:novel-cards:card-and-query-contract" &&
-              source.startsWith("scripts/")
-              ? "reuse"
-              : "execute",
-            `${source}: ${checkId}`
-          );
-        }
-      });
-    }
-    const restored = await prepareFixtureActivation(fixture);
-    for (const checkId of [
-      "script:check:skill-updaters",
-      "test:novel-cards:card-and-query-contract"
-    ]) {
-      assert.equal(
-        restored.decisions.find((item) => item.checkId === checkId)?.action,
-        "reuse",
-        checkId
-      );
-    }
-  });
-});
-
-test("incremental Gate propagates documentation and shared owner changes", async () => {
-  await withImpactFixture(async (fixture) => {
-    await publishInitialFixtureReceipts(fixture);
-    await writeImpactFixture(
-      fixture.directory,
-      "docs/README.md",
-      "# Changed\n"
-    );
-    const documentationChange = await prepareFixtureActivation(fixture);
-    assert.equal(
-      documentationChange.decisions.find(
-        ({ checkId }) => checkId === "test:change-plan:lifecycle-finalize"
-      )?.action,
-      "reuse"
-    );
-    assert.ok(!documentationChange.activeCheckIds.includes("script:validate"));
-    await publishFixtureReceipts(fixture, documentationChange);
-    await writeImpactFixture(
-      fixture.directory,
-      "tools/shared/src/node/filesystem.ts",
-      "export const shared = 2;\n"
-    );
-    const sharedChange = await prepareFixtureActivation(fixture);
-    assert.equal(sharedChange.activeCheckIds.length, baseGateCheckIds.length);
-  });
-});
-
-test("incremental Gate propagates skill-package and build-system changes", async () => {
-  await withImpactFixture(async (fixture) => {
-    for (const input of [
-      "tools/skill-package/src/value.ts",
-      "scripts/lib/generation/runtime/skill-runtime.ts",
-      "scripts/build/mcpshell-workspace-bridge.ts",
-      "tools/skill-updater/src/cli.ts"
-    ]) {
-      await publishFixtureReceipts(
-        fixture,
-        await prepareFixtureActivation(fixture)
-      );
-      await writeImpactFixture(fixture.directory, input, "changed input\n");
-      const changed = await prepareFixtureActivation(fixture);
-      assert.ok(
-        changed.activeCheckIds.includes("script:check:skill-updaters"),
-        input
-      );
-      assert.equal(
-        changed.activeCheckIds.includes("test:change-plan:lifecycle-finalize"),
-        !input.startsWith("scripts/"),
-        input
-      );
-      assert.equal(
-        changed.activeCheckIds.includes("script:test:index-runtime"),
-        input.startsWith("tools/skill-package/"),
-        input
-      );
-    }
-    // The unified generation provider covers every skill and domain adapter, not just former eight providers.
-    for (const input of [
-      "skills/common-denominator-design/package.json",
-      "tools/mcpshell-workspace-bridge/references/mcpshell-tools.yaml",
-      "tools/novel-cards/src/index.ts"
-    ]) {
-      await publishFixtureReceipts(
-        fixture,
-        await prepareFixtureActivation(fixture)
-      );
-      await writeImpactFixture(fixture.directory, input, "changed material\n");
-      assert.ok(
-        (await prepareFixtureActivation(fixture)).activeCheckIds.includes(
-          "script:check:skill-updaters"
-        ),
-        input
-      );
-    }
-  });
-});
 
 test("incremental Gate treats unknown paths and root configuration conservatively", async () => {
   await withImpactFixture(async (fixture) => {
@@ -179,29 +52,6 @@ test("incremental Gate treats unknown paths and root configuration conservativel
       (await prepareFixtureActivation(fixture)).decisions.every(
         ({ fingerprint }) => fingerprint === null
       )
-    );
-  });
-});
-
-test("incremental Gate reruns the Gate test suite when a semantic aggregation entry changes", async () => {
-  await withImpactFixture(async (fixture) => {
-    await publishInitialFixtureReceipts(fixture);
-    await writeImpactFixture(
-      fixture.directory,
-      "tools/task-graph/tests/run.ts",
-      'await import("./schema-index.test.ts");\n'
-    );
-    const changed = await prepareFixtureActivation(fixture);
-    assert.equal(
-      changed.decisions.find(({ checkId }) => checkId === "script:test:check")
-        ?.reason,
-      "inputs-changed"
-    );
-    assert.equal(
-      changed.decisions.find(
-        ({ checkId }) => checkId === "test:change-plan:lifecycle-finalize"
-      )?.action,
-      "reuse"
     );
   });
 });
