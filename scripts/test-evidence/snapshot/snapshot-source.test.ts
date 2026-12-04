@@ -2,22 +2,25 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { isolatedGitFixtureEnvironment } from "../../../tools/shared/tests/git-fixture.ts";
 import { withSnapshotFixture } from "../test-fixture.ts";
 import { runSnapshotCommand } from "./snapshot-files.ts";
 import { repositoryAstGrepVersion } from "./snapshot-types.ts";
-import {
-  snapshotGitEnvironment,
-  sourceFingerprint
-} from "./snapshot-source.ts";
+import { sourceFingerprint } from "./snapshot-source.ts";
 
 test("source fingerprint rejects incomplete Git enumeration despite a successful exit", async () => {
   await assert.rejects(
-    sourceFingerprint(process.cwd(), new Set(), async () => ({
-      exitCode: 0,
-      stdout: "scripts/source.ts\0",
-      stderr:
-        "warning: could not open directory 'scripts/hidden/': Permission denied\n"
-    })),
+    sourceFingerprint(process.cwd(), new Set(), async (command, args) => {
+      assert.equal(command, "git");
+      assert.ok(args.includes("ls-files"));
+      return {
+        exitCode: 0,
+        stdout: "scripts/source.ts\0",
+        stderr:
+          "warning: could not open directory 'scripts/hidden/': Permission denied\n"
+      };
+    }),
     /git ls-files failed.*could not open directory/u
   );
 });
@@ -43,7 +46,7 @@ test(
         ].join("\n")
       },
       async (root) => {
-        const environment = await snapshotGitEnvironment(root);
+        const environment = isolatedGitFixtureEnvironment();
         // Only the fixture's own index makes this ignored source visible.
         const staged = await runSnapshotCommand(
           "git",
@@ -59,14 +62,10 @@ test(
           environment
         );
         assert.equal(staged.exitCode, 0, staged.stderr);
-        const snapshotModule = new URL("./snapshot.ts", import.meta.url).href;
-        const program = [
-          `import { createRepositoryTestEvidenceSnapshot } from ${JSON.stringify(snapshotModule)};`,
-          "await createRepositoryTestEvidenceSnapshot({ workspaceRoot: process.cwd() });"
-        ].join("\n");
+        const snapshotModule = new URL("./snapshot.ts", import.meta.url);
         const inherited = await runSnapshotCommand(
           process.execPath,
-          ["-e", program],
+          [fileURLToPath(snapshotModule), "--output", "snapshot.json"],
           root,
           {
             ...environment,
@@ -79,6 +78,14 @@ test(
           inherited.stderr,
           /source inputs changed while collecting/u
         );
+        assert.equal(inherited.stdout, "");
+        assert.equal(
+          await fs.readFile(path.join(root, "scripts/source-input.ts"), "utf8"),
+          "export const changed = true;\n"
+        );
+        await assert.rejects(fs.stat(path.join(root, "snapshot.json")), {
+          code: "ENOENT"
+        });
       }
     );
   }
@@ -95,20 +102,17 @@ test("source fingerprint tracks the native Rust fixture but not unrelated Markdo
       [unrelated]: "other\n"
     },
     async (root) => {
+      const gitEnvironment = isolatedGitFixtureEnvironment();
       const fingerprint = () =>
-        sourceFingerprint(
-          root,
-          new Set(),
-          async (command, args, cwd, environment) => {
-            if (command === "git")
-              return await runSnapshotCommand(command, args, cwd, environment);
-            const version =
-              command === "bun" || command === "node"
-                ? `${command} fixture version`
-                : `ast-grep ${repositoryAstGrepVersion}`;
-            return { exitCode: 0, stderr: "", stdout: version };
-          }
-        );
+        sourceFingerprint(root, new Set(), async (command, args, cwd) => {
+          if (command === "git")
+            return await runSnapshotCommand(command, args, cwd, gitEnvironment);
+          const version =
+            command === "bun" || command === "node"
+              ? `${command} fixture version`
+              : `ast-grep ${repositoryAstGrepVersion}`;
+          return { exitCode: 0, stderr: "", stdout: version };
+        });
       const first = await fingerprint();
       await fs.writeFile(path.join(root, unrelated), "changed unrelated\n");
       const afterUnrelated = await fingerprint();
@@ -116,6 +120,7 @@ test("source fingerprint tracks the native Rust fixture but not unrelated Markdo
       await fs.writeFile(path.join(root, fixture), "changed fixture\n");
       const afterFixture = await fingerprint();
       assert.notEqual(afterFixture.revision, first.revision);
-    }
+    },
+    "version-only"
   );
 });

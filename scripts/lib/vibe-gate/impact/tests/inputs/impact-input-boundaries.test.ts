@@ -8,7 +8,6 @@ import {
   prepareFixtureActivation,
   publishFixtureReceipts,
   withDiskImpactFixture,
-  withImpactFixture,
   writeImpactFixture
 } from "../impact-test-support.ts";
 
@@ -52,11 +51,12 @@ test("incremental Gate refuses invalid Git paths and exhausted input budgets", a
 });
 
 test("release full execution does not acquire or publish project input proofs", async () => {
-  await withImpactFixture(async (fixture) => {
+  await withDiskImpactFixture(async (fixture) => {
     let probeCalls = 0;
     const plan = await prepareGateActivation({
       release: true,
       workspaceRoot: fixture.directory,
+      cacheDirectory: fixture.cacheDirectory,
       captureDependencies: {
         async captureCommand() {
           probeCalls += 1;
@@ -77,5 +77,6 @@ test("release full execution does not acquire or publish project input proofs", 
       published: false,
       reason: "not-incremental"
     });
+    await assert.rejects(fs.stat(fixture.cacheDirectory), { code: "ENOENT" });
   });
 });

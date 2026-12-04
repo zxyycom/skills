@@ -1,4 +1,4 @@
-### Case GATE-RELEASE-FULL-EXECUTION-001: release、cold 与 CI 不按 receipt 省略项目执行
+### Case GATE-RELEASE-FULL-EXECUTION-001: 发布与 CI 不按增量收据省略检查
 
 Tests:
 - `test:4576387f82bd117c6c48a19b7333fd21c998cd404b83041740624f24b0930aca`
@@ -8,8 +8,8 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- release 与 CI 模式不把项目 receipt 计划变成省略选择；release 即使传入 cold 也执行完整 Gate，且不采集或发布项目输入成功证明。
+- CI 与发布运行由各自的完整定义选择检查。发布模式绕过增量快照与收据；`cold` 不缩小发布范围。
 
 Proves:
-- 即使注入可省略全部 Check 的 incremental 计划，CI base、显式 release 与 release cold、兼容 full 与 cold full 仍向 Definition 传入 undefined activeToolIds；命令 flags 保持 base/release 原意，不携带 receipt tool flags，项目 lint 无 activation condition 且违规 Markdown 实际执行失败。
-- release 计划选择完整 74 项、snapshot 为 null，禁止探测 receipt 的 captureCommand 未被调用，发布返回 not-incremental。
+- 注入一份可复用全部检查的增量计划后，CI、显式发布及兼容的 `full` 入口仍按各自模式生成定义，没有按工具缩小范围。在这些定义下运行 Markdown lint，违规文档实际触发失败。
+- 发布计划选中当前发布定义中的全部检查，输入快照为 `null`，探测器未被调用，发布收据返回 `not-incremental`。

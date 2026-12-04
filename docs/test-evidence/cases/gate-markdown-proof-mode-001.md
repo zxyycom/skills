@@ -7,7 +7,7 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- 内容证明必须绑定当前源权限 mode，而非只比较文件字节。
+- 在 POSIX 上，Markdown 内容证明同时取决于源文件字节与权限模式。
 
 Proves:
-- POSIX 下根 Markdown 源从 `0600` 改为 `0644` 而字节不变，计划仍选择 lint；Windows 跳过。
+- 根 Markdown 文件的权限从 `0600` 改为 `0644`，字节不变，计划仍选择 lint。此项在 Windows 跳过。

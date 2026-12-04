@@ -72,13 +72,14 @@ test(
         ] as const) {
           await writeFixtureReferences(root, references);
           const result = await checkRepositoryTestEvidence(root);
-          assert.equal(result.status, "error");
+          assert.equal(result.status, "error", diagnostic);
           assert.deepEqual(
             result.diagnostics.map(({ code }) => code),
-            [diagnostic]
+            [diagnostic],
+            diagnostic
           );
+          assert.equal(await fs.readFile(trace, "utf8"), cold, diagnostic);
         }
-        assert.equal(await fs.readFile(trace, "utf8"), cold);
       }
     );
   }

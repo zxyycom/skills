@@ -7,8 +7,7 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- 内容证明跟踪原生选集及其字节，不能漏掉 Git 忽略或使用混合大小写后缀的 Markdown 源。
+- Markdown lint 的输入包括在维护范围内、被 Git 忽略且扩展名大小写混合的文档。
 
 Proves:
-- 新增根目录 `.MD` 与忽略目录下的 `.mArKdOwN` 文件后，二者进入快照且不落入未知归属；计划选择 lint，发布 receipt 后稳定输入可复用。
-- 忽略源同长度编辑以及改为 `.txt` 从选集移出，均使计划再次选择 lint。
+- `git check-ignore` 确认嵌套的 `.mArKdOwN` 文件被忽略。新增该文件、同长度编辑、改名为 `.txt` 使其退出选集，三步均使计划因输入变化选择 lint。

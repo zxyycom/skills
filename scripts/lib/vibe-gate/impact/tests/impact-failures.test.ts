@@ -112,13 +112,17 @@ test("incremental Gate refuses publication when recapture or cache writing fails
     );
     assert.equal(unavailableFinalSnapshot.published, false);
     assert.equal(unavailableFinalSnapshot.reason, "snapshot-unavailable");
-    assert.ok("detail" in unavailableFinalSnapshot);
+    assert.match(unavailableFinalSnapshot.detail, /final scc probe failed/u);
     await assert.rejects(fs.stat(fixture.cacheDirectory), { code: "ENOENT" });
     await fs.mkdir(path.dirname(fixture.cacheDirectory), { recursive: true });
     await fs.writeFile(fixture.cacheDirectory, "occupied\n");
     const unavailablePublication = await publishFixtureReceipts(fixture, plan);
     assert.equal(unavailablePublication.published, false);
     assert.equal(unavailablePublication.reason, "publication-failed");
-    assert.ok("detail" in unavailablePublication);
+    assert.match(unavailablePublication.detail, /EEXIST|ENOTDIR/u);
+    assert.equal(
+      await fs.readFile(fixture.cacheDirectory, "utf8"),
+      "occupied\n"
+    );
   });
 });

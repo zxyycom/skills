@@ -3,11 +3,34 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const currentWorkspacePath = Buffer.from(process.cwd());
-const fixtureCommitEnvironment = {
-  ...process.env,
-  GIT_AUTHOR_DATE: "946684800 +0000",
-  GIT_COMMITTER_DATE: "946684800 +0000"
-};
+
+// A private worktree must not inherit the caller's index, config, or hook paths.
+export function isolatedGitFixtureEnvironment(): NodeJS.ProcessEnv {
+  return {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key))
+    ),
+    // Git for Windows accepts /dev/null, not Node's native Windows device path.
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_ATTR_NOSYSTEM: "1"
+  };
+}
+
+export function initializeGitFixture(repositoryRoot: string): void {
+  const environment = isolatedGitFixtureEnvironment();
+  runGit(
+    repositoryRoot,
+    ["init", "--quiet", "--template=", "--initial-branch=main"],
+    environment
+  );
+  // A product subprocess may reopen the fixture without this environment.
+  runGit(
+    repositoryRoot,
+    ["config", "--local", "core.excludesFile", "/dev/null"],
+    environment
+  );
+}
 
 export type GitRepositoryFixture = Readonly<{
   baselineRevision: string;
@@ -38,25 +61,22 @@ export async function createGitRepositoryFixture(
   );
   await fs.cp(options.fixtureRoot, repositoryRoot, { recursive: true });
   await options.prepareRepository?.(repositoryRoot);
-  runGit(repositoryRoot, ["init", "--quiet", "--initial-branch=main"]);
-  runGit(repositoryRoot, ["config", "core.autocrlf", "false"]);
-  runGit(repositoryRoot, ["config", "user.email", options.userEmail]);
-  runGit(repositoryRoot, ["config", "user.name", options.userName]);
-  runGit(repositoryRoot, ["add", "."]);
-  runGit(
-    repositoryRoot,
-    ["commit", "--quiet", "--no-verify", "--message", "fixture"],
-    {
-      ...fixtureCommitEnvironment,
-      GIT_AUTHOR_EMAIL: options.userEmail,
-      GIT_AUTHOR_NAME: options.userName,
-      GIT_COMMITTER_EMAIL: options.userEmail,
-      GIT_COMMITTER_NAME: options.userName
-    }
-  );
+  initializeGitFixture(repositoryRoot);
+  const environment = {
+    ...isolatedGitFixtureEnvironment(),
+    GIT_AUTHOR_DATE: "946684800 +0000",
+    GIT_COMMITTER_DATE: "946684800 +0000"
+  };
+  const git = (args: readonly string[]) =>
+    runGit(repositoryRoot, args, environment);
+  git(["config", "core.autocrlf", "false"]);
+  git(["config", "user.email", options.userEmail]);
+  git(["config", "user.name", options.userName]);
+  git(["add", "."]);
+  git(["commit", "--quiet", "--message", "fixture"]);
 
   return {
-    baselineRevision: runGit(repositoryRoot, ["rev-parse", "HEAD"]).trim(),
+    baselineRevision: git(["rev-parse", "HEAD"]).trim(),
     repositoryRoot
   };
 }
@@ -91,7 +111,7 @@ async function assertOrdinaryFixtureTree(root: string): Promise<void> {
 export function runGit(
   workingDirectory: string,
   args: readonly string[],
-  environment?: NodeJS.ProcessEnv
+  environment: NodeJS.ProcessEnv = isolatedGitFixtureEnvironment()
 ): string {
   return execFileSync("git", ["-C", workingDirectory, ...args], {
     encoding: "utf8",

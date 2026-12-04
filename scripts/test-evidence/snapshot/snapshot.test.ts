@@ -354,6 +354,7 @@ test("producer keeps command-local registrations across shared cyclic imports", 
       "tests/second.test.ts": [
         'import "../scripts/shared";',
         'import test from "node:test";',
+        'if (typeof Bun === "undefined") throw new Error("registration must use Bun");',
         'test("command-local registration", () => {});'
       ].join("\n"),
       "scripts/shared.ts": [
@@ -368,29 +369,21 @@ test("producer keeps command-local registrations across shared cyclic imports", 
         workspaceRoot: root
       });
       assert.equal(snapshot.entities.length, 3);
-      const directLocators = snapshot.entities.flatMap(({ locators }) =>
-        locators.filter(
-          (locator) =>
-            !locator.includes(" :: ") && !locator.startsWith("bun test ")
-        )
-      );
-      assert.deepEqual(directLocators.sort(), [
-        "scripts/shared.ts > shared registration",
-        "tests/first.test.ts > command-local registration",
-        "tests/second.test.ts > command-local registration"
-      ]);
-      const shared = snapshot.entities.find(
-        ({ name }) => name === "shared registration"
-      );
-      for (const selector of [
-        "bun test ./tests/first.test.ts",
-        "node --test ./tests/second.test.ts"
-      ]) {
-        assert.ok(
-          shared?.locators.includes(
-            `${selector} :: scripts/shared.ts > shared registration`
-          ),
-          selector
+      const first = "bun test ./tests/first.test.ts";
+      const second = "node --test ./tests/second.test.ts";
+      for (const [direct, selectors] of [
+        ["scripts/shared.ts > shared registration", [first, second]],
+        ["tests/first.test.ts > command-local registration", [first]],
+        ["tests/second.test.ts > command-local registration", [second]]
+      ] as const) {
+        const entity = snapshot.entities.find(({ locators }) =>
+          locators.includes(direct)
+        );
+        assert.ok(entity, direct);
+        assert.deepEqual(
+          entity.locators.filter((locator) => locator.includes(" :: ")),
+          selectors.map((selector) => `${selector} :: ${direct}`),
+          direct
         );
       }
     }

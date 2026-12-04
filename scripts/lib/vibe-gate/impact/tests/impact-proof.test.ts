@@ -69,11 +69,23 @@ test("incremental Gate rejects extra or stale tool components despite an exact C
       ({ checkId }) => checkId === "script:typecheck"
     );
     assert.ok(original);
-    const components: readonly Readonly<Record<string, string>>[] = [
-      { ...original.toolFingerprints, unrelated: "0".repeat(64) },
-      { "typescript-program": "0".repeat(64) }
+    const components: readonly Readonly<{
+      label: string;
+      toolFingerprints: Readonly<Record<string, string>>;
+    }>[] = [
+      {
+        label: "extra component",
+        toolFingerprints: {
+          ...original.toolFingerprints,
+          unrelated: "0".repeat(64)
+        }
+      },
+      {
+        label: "stale component",
+        toolFingerprints: { "typescript-program": "0".repeat(64) }
+      }
     ];
-    for (const toolFingerprints of components) {
+    for (const { label, toolFingerprints } of components) {
       await writeReceiptManifest(
         fixture.cacheDirectory,
         manifest.receipts.map((receipt) =>
@@ -83,12 +95,14 @@ test("incremental Gate rejects extra or stale tool components despite an exact C
         )
       );
       const plan = await prepareFixtureActivation(fixture);
+      assert.equal(plan.kind, "incremental", label);
       assert.equal(
         plan.decisions.find(({ checkId }) => checkId === original.checkId)
-          ?.action,
-        "execute"
+          ?.reason,
+        "inputs-changed",
+        label
       );
-      assert.ok(plan.activeToolIds.includes("typescript-program"));
+      assert.ok(plan.activeToolIds.includes("typescript-program"), label);
     }
   });
 });

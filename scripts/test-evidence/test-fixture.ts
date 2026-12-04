@@ -1,11 +1,8 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  commandDiagnostic,
-  requireAstGrepExecutable,
-  runSnapshotCommand
-} from "./snapshot/snapshot-files.ts";
+import { initializeGitFixture } from "../../tools/shared/tests/git-fixture.ts";
+import { requireAstGrepExecutable } from "./snapshot/snapshot-files.ts";
 
 export async function withTestCommandFixture<T>(
   scripts: Record<string, string>,
@@ -34,17 +31,28 @@ export async function withTestCommandFixture<T>(
   }
 }
 
-export async function provisionFixtureAstGrep(root: string): Promise<void> {
+export async function provisionFixtureAstGrep(
+  root: string,
+  mode: "installed" | "version-only" = "installed"
+): Promise<void> {
+  const windows = process.platform === "win32";
+  const executable = path.join(
+    root,
+    "node_modules",
+    ...(windows ? ["@ast-grep", "cli", "ast-grep.exe"] : [".bin", "ast-grep"])
+  );
+  await fs.mkdir(path.dirname(executable), { recursive: true });
+  if (mode === "version-only") {
+    // The source fingerprint uses an injected version probe, but still requires a regular file.
+    await fs.writeFile(executable, "fixture version probe\n");
+    return;
+  }
   const installed = await requireAstGrepExecutable(process.cwd());
-  if (process.platform === "win32") {
-    const cli = path.join(root, "node_modules", "@ast-grep", "cli");
-    await fs.mkdir(cli, { recursive: true });
-    await fs.copyFile(installed, path.join(cli, "ast-grep.exe"));
+  if (windows) {
+    await fs.copyFile(installed, executable);
   } else {
-    const bin = path.join(root, "node_modules", ".bin");
-    await fs.mkdir(bin, { recursive: true });
     await fs.writeFile(
-      path.join(bin, "ast-grep"),
+      executable,
       `#!/bin/sh\nexec "${installed.replace(/["`$\\]/gu, "\\$&")}" "$@"\n`,
       { mode: 0o755 }
     );
@@ -54,7 +62,8 @@ export async function provisionFixtureAstGrep(root: string): Promise<void> {
 export async function withSnapshotFixture<T>(
   scripts: Record<string, string>,
   files: Record<string, string>,
-  operation: (root: string) => Promise<T>
+  operation: (root: string) => Promise<T>,
+  astGrep: "installed" | "version-only" = "installed"
 ): Promise<T> {
   return await withTestCommandFixture(scripts, files, async (root) => {
     await fs.writeFile(
@@ -65,16 +74,8 @@ export async function withSnapshotFixture<T>(
     await fs.writeFile(path.join(root, "pnpm-workspace.yaml"), "{}\n", "utf8");
     await fs.writeFile(path.join(root, "tsconfig.json"), "{}\n", "utf8");
     // Source discovery only needs ls-files on the worktree, not Git history.
-    const initialized = await runSnapshotCommand(
-      "git",
-      ["init", "--quiet", "--template="],
-      root
-    );
-    if (initialized.exitCode !== 0)
-      throw new Error(
-        `Could not initialize snapshot fixture: ${commandDiagnostic(initialized)}`
-      );
-    await provisionFixtureAstGrep(root);
+    initializeGitFixture(root);
+    await provisionFixtureAstGrep(root, astGrep);
     return await operation(root);
   });
 }

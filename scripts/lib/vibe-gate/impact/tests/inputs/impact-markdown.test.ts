@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { runGit } from "../../../../../tests/gate/vibe-check-test-support.ts";
 import {
   prepareFixtureActivation,
   publishFixtureReceipts,
@@ -16,11 +15,8 @@ const markdownIgnoreRules = ".log/\nignored-root.markdown\nignored-extra/\n";
 
 test("incremental Markdown proof routes content independently of business TypeScript", async () => {
   await withDiskImpactFixture(async (fixture) => {
-    await writeImpactFixture(
-      fixture.directory,
-      "docs/README.md",
-      "# Original\n"
-    );
+    const source = "root-note.MD";
+    await writeImpactFixture(fixture.directory, source, "# Original\n");
     await publishInitialFixtureReceipts(fixture);
     await writeImpactFixture(
       fixture.directory,
@@ -32,14 +28,14 @@ test("incremental Markdown proof routes content independently of business TypeSc
       code.decisions.find(({ checkId }) => checkId === "markdown-lint")?.action,
       "reuse"
     );
-    await writeImpactFixture(
-      fixture.directory,
-      "docs/README.md",
-      "# Changed\n"
-    );
+    await writeImpactFixture(fixture.directory, source, "# Changed\n");
     const markdown = await prepareFixtureActivation(fixture);
     assert.ok(markdown.activeToolIds.includes("markdown-content"));
-    assert.ok(markdown.activeCheckIds.includes("markdown-lint"));
+    assert.equal(
+      markdown.decisions.find(({ checkId }) => checkId === "markdown-lint")
+        ?.reason,
+      "inputs-changed"
+    );
   });
 });
 
@@ -52,29 +48,28 @@ test("incremental Markdown proof observes ignored source addition, edit, and rem
     );
     await publishInitialFixtureReceipts(fixture);
     const source = "ignored-extra/nested/note.mArKdOwN";
-    const extraRoot = "root-note.MD";
-    await writeImpactFixture(fixture.directory, extraRoot, "# Root\n");
     await writeImpactFixture(fixture.directory, source, "# Added\n");
+    assert.equal(fixture.git(["check-ignore", "--", source]).trim(), source);
     const added = await prepareFixtureActivation(fixture);
     assert.equal(added.kind, "incremental");
     assert.deepEqual(added.snapshot.unclassifiedPaths, []);
-    for (const input of [extraRoot, source]) {
-      assert.ok(added.snapshot.files.some(({ path }) => path === input));
-    }
-    assert.ok(added.activeCheckIds.includes("markdown-lint"));
+    assert.ok(added.snapshot.files.some(({ path }) => path === source));
+    assert.equal(
+      added.decisions.find(({ checkId }) => checkId === "markdown-lint")
+        ?.reason,
+      "inputs-changed"
+    );
     assert.equal(
       (await publishFixtureReceipts(fixture, added)).published,
       true
     );
-    const warm = await prepareFixtureActivation(fixture);
-    assert.equal(
-      warm.decisions.find(({ checkId }) => checkId === "markdown-lint")?.action,
-      "reuse"
-    );
-
     await writeImpactFixture(fixture.directory, source, "# Edit!\n");
     const edited = await prepareFixtureActivation(fixture);
-    assert.ok(edited.activeCheckIds.includes("markdown-lint"));
+    assert.equal(
+      edited.decisions.find(({ checkId }) => checkId === "markdown-lint")
+        ?.reason,
+      "inputs-changed"
+    );
     assert.equal(
       (await publishFixtureReceipts(fixture, edited)).published,
       true
@@ -90,7 +85,11 @@ test("incremental Markdown proof observes ignored source addition, edit, and rem
       removed.snapshot.files.some(({ path }) => path === source),
       false
     );
-    assert.ok(removed.activeCheckIds.includes("markdown-lint"));
+    assert.equal(
+      removed.decisions.find(({ checkId }) => checkId === "markdown-lint")
+        ?.reason,
+      "inputs-changed"
+    );
   });
 });
 
@@ -114,7 +113,11 @@ test("incremental Markdown proof applies native exclusions without pruning commo
       "export const policy = 'changed';\n"
     );
     const changed = await prepareFixtureActivation(fixture);
-    assert.ok(changed.activeCheckIds.includes("markdown-lint"));
+    assert.equal(
+      changed.decisions.find(({ checkId }) => checkId === "markdown-lint")
+        ?.reason,
+      "inputs-changed"
+    );
   });
 });
 
@@ -122,7 +125,7 @@ test("incremental Markdown proof keeps deleted tracked extra documents owned but
   await withImpactFixture(async (fixture) => {
     const source = "extra/tracked.markdown";
     await writeImpactFixture(fixture.directory, source, "# Original\n");
-    runGit(fixture.directory, ["add", source]);
+    fixture.git(["add", "--", source]);
     await publishInitialFixtureReceipts(fixture);
     await fs.rm(path.join(fixture.directory, source));
     const deleted = await prepareFixtureActivation(fixture);
@@ -150,7 +153,7 @@ test("incremental Markdown proof does not claim excluded missing paths as source
   await withImpactFixture(async (fixture) => {
     const excluded = "build/excluded.md";
     await writeImpactFixture(fixture.directory, excluded, "# Excluded\n");
-    runGit(fixture.directory, ["add", excluded]);
+    fixture.git(["add", "--", excluded]);
     await fs.rm(path.join(fixture.directory, excluded));
     const unknown = await prepareFixtureActivation(fixture);
     assert.equal(unknown.kind, "incremental");
@@ -169,10 +172,11 @@ test(
       await fs.chmod(absolute, 0o600);
       await publishInitialFixtureReceipts(fixture);
       await fs.chmod(absolute, 0o644);
-      assert.ok(
-        (await prepareFixtureActivation(fixture)).activeCheckIds.includes(
-          "markdown-lint"
-        )
+      const changed = await prepareFixtureActivation(fixture);
+      assert.equal(
+        changed.decisions.find(({ checkId }) => checkId === "markdown-lint")
+          ?.reason,
+        "inputs-changed"
       );
     });
   }

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import {
-  runGit,
-  withTemporaryDirectory
-} from "../../../../tests/gate/vibe-check-test-support.ts";
-import { captureCommand as captureGateCommand } from "../impact-toolchain.ts";
+  initializeGitFixture,
+  isolatedGitFixtureEnvironment,
+  runGit
+} from "../../../../../tools/shared/tests/git-fixture.ts";
+import { withTemporaryDirectory } from "../../../../tests/gate/vibe-check-test-support.ts";
 import {
   baseGateCheckIds,
   prepareGateActivation,
@@ -30,15 +30,8 @@ export type ImpactTestFixture = Readonly<{
   passedCheckIds: ReadonlySet<string>;
 }>;
 
-function isFixedGitIdentityProbe(args: readonly string[]): boolean {
-  return (
-    (args.length === 1 && args[0] === "--version") ||
-    (args.length === 3 &&
-      args[0] === "config" &&
-      args[1] === "--null" &&
-      args[2] === "--list")
-  );
-}
+type GitImpactTestFixture = ImpactTestFixture &
+  Readonly<{ git: (args: readonly string[]) => string }>;
 
 export async function writeImpactFixture(
   directory: string,
@@ -76,16 +69,12 @@ export async function withDiskImpactFixture(
 }
 
 export async function withImpactFixture(
-  operation: (fixture: ImpactTestFixture) => Promise<void>
+  operation: (fixture: GitImpactTestFixture) => Promise<void>
 ): Promise<void> {
-  const directory = await fs.mkdtemp(
-    path.join(os.tmpdir(), "skills-gate-impact-")
-  );
-  const gitCaptures: Promise<Buffer>[] = [];
-  // Version and bootstrap config are fixed for this private Git fixture.
-  // Index, worktree and membership queries must read Git on every snapshot.
-  const gitIdentity = new Map<string, Buffer>();
-  try {
+  await withTemporaryDirectory("skills-gate-impact-", async (directory) => {
+    const environment = isolatedGitFixtureEnvironment();
+    const git = (args: readonly string[]) =>
+      runGit(directory, args, environment);
     await writeImpactFixture(directory, ".gitignore", ".log/\n");
     await writeImpactFixture(directory, "package.json", '{"private":true}\n');
     await writeImpactFixture(directory, "docs/README.md", "# Fixture\n");
@@ -99,36 +88,25 @@ export async function withImpactFixture(
       "tools/shared/src/value.ts",
       "export const shared = 1;\n"
     );
-    runGit(directory, ["init", "--quiet", "--template="]);
+    initializeGitFixture(directory);
     await operation({
       cacheDirectory: path.join(directory, ".log", "gate-cache"),
       captureDependencies: {
-        async captureCommand(command, arguments_, cwd) {
-          if (command !== "git")
-            return Buffer.from(JSON.stringify([command, arguments_]));
-          const identityKey = isFixedGitIdentityProbe(arguments_)
-            ? JSON.stringify([cwd, arguments_])
-            : undefined;
-          const saved =
-            identityKey === undefined
-              ? undefined
-              : gitIdentity.get(identityKey);
-          if (saved !== undefined) return saved;
-          const capture = captureGateCommand(command, arguments_, cwd);
-          gitCaptures.push(capture);
-          const result = await capture;
-          if (identityKey !== undefined) gitIdentity.set(identityKey, result);
-          return result;
-        }
+        async captureCommand(command, args) {
+          // Only path membership needs real Git; malformed bytes are tested separately.
+          return Buffer.from(
+            command === "git" && args[0] === "ls-files"
+              ? git(args)
+              : JSON.stringify([command, args])
+          );
+        },
+        environment: {}
       },
       directory,
+      git,
       passedCheckIds: new Set(baseGateCheckIds)
     });
-  } finally {
-    // A failed snapshot can settle before other probes release this directory.
-    await Promise.allSettled(gitCaptures);
-    await fs.rm(directory, { force: true, recursive: true });
-  }
+  });
 }
 
 export async function prepareFixtureActivation(
@@ -161,7 +139,13 @@ export async function publishInitialFixtureReceipts(
   fixture: ImpactTestFixture
 ): Promise<void> {
   const first = await prepareFixtureActivation(fixture);
-  assert.equal(first.kind, "incremental");
+  assert.equal(
+    first.kind,
+    "incremental",
+    first.kind === "fallback"
+      ? first.fallbackDetail
+      : "expected a receipt-capable plan"
+  );
   assert.equal(first.activeCheckIds.length, baseGateCheckIds.length);
   assert.ok(first.decisions.every(({ action }) => action === "execute"));
   assert.deepEqual(await publishFixtureReceipts(fixture, first), {

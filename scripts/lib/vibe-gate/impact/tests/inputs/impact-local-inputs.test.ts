@@ -12,30 +12,56 @@ import {
 
 test("incremental Gate tracks empty skill directories and resource kind changes", async () => {
   await withDiskImpactFixture(async (fixture) => {
-    const changedLayout = async () => {
+    const changedLayout = async (change: string) => {
       const plan = await prepareFixtureActivation(fixture);
-      assert.ok(plan.activeCheckIds.includes("script:validate"));
       assert.equal(
-        (await publishFixtureReceipts(fixture, plan)).published,
-        true
+        plan.decisions.find(({ checkId }) => checkId === "script:validate")
+          ?.reason,
+        "inputs-changed",
+        change
       );
+      return plan;
     };
     await publishInitialFixtureReceipts(fixture);
     await fs.mkdir(path.join(fixture.directory, "skills/example"), {
       recursive: true
     });
-    await changedLayout();
+    assert.equal(
+      (
+        await publishFixtureReceipts(
+          fixture,
+          await changedLayout("empty skill addition")
+        )
+      ).published,
+      true
+    );
     await fs.rename(
       path.join(fixture.directory, "skills/example"),
       path.join(fixture.directory, "skills/renamed")
     );
-    await changedLayout();
+    assert.equal(
+      (
+        await publishFixtureReceipts(
+          fixture,
+          await changedLayout("empty skill rename")
+        )
+      ).published,
+      true
+    );
     const resource = path.join(fixture.directory, "skills/renamed/assets");
     await fs.mkdir(resource);
-    await changedLayout();
+    assert.equal(
+      (
+        await publishFixtureReceipts(
+          fixture,
+          await changedLayout("resource directory addition")
+        )
+      ).published,
+      true
+    );
     await fs.rmdir(resource);
     await fs.writeFile(resource, "not a directory\n");
-    await changedLayout();
+    await changedLayout("resource kind replacement");
   });
 });
 

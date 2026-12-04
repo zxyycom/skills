@@ -197,13 +197,13 @@ test("updater CLI ignores unselected package damage but reports drift from a sel
       "skills/ai-ready-docs/pnpm-lock.yaml",
       'lockfileVersion: "9.0"\nimporters:\n  ".":\n    dependencies:\n      "@types/node":\n        specifier: 26.0.1\n'
     );
-    const initialized = runtimeFixtureCli(directory, ["--write"]);
+    const initialized = runtimeFixtureCli(directory, "sync:skill-updaters");
     assert.equal(initialized.status, 0, initialized.stderr);
     const args = ["--skill", "ai-ready-docs"];
     const selectedArtifact =
       "skills/ai-ready-docs/scripts/runtime/tools/shared/src/value.ts";
     await fs.mkdir(path.join(directory, "skills/broken"));
-    const passed = runtimeFixtureCli(directory, args, true);
+    const passed = runtimeFixtureCli(directory, "check:skill-updaters", args);
     assert.equal(passed.status, 0, passed.stderr);
     const selectedOutput = path.join(directory, selectedArtifact);
     const generatedBytes = await fs.readFile(selectedOutput);
@@ -212,7 +212,7 @@ test("updater CLI ignores unselected package damage but reports drift from a sel
       "tools/shared/src/value.ts",
       'export const value = "shared source changed";\n'
     );
-    const shared = runtimeFixtureCli(directory, args, true);
+    const shared = runtimeFixtureCli(directory, "check:skill-updaters", args);
     assert.equal(shared.status, 1);
     assert.equal(shared.stdout, "");
     assert.ok(shared.stderr.includes(selectedArtifact));
@@ -235,20 +235,27 @@ test("updater CLI rejects an incomplete selection before loading the first adapt
         "scripts/build/skill-validator.ts",
         'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("../../adapter-loaded", import.meta.url), "loaded");\nexport function syncRuntime() { return false; }\n'
       );
-      const rejected = runtimeFixtureCli(
-        directory,
-        ["--skill", "skill-maintainer", "--skill", "missing"],
-        true
-      );
+      const selection = ["--skill", "skill-maintainer"];
+      const rejected = runtimeFixtureCli(directory, "check:skill-updaters", [
+        ...selection,
+        "--skill",
+        "missing"
+      ]);
       assert.equal(rejected.status, 1, rejected.stderr);
       assert.equal(rejected.stdout, "");
       assert.match(
         rejected.stderr,
         /Unknown or invalid selected skill "missing"/u
       );
-      await assert.rejects(fs.access(path.join(directory, "adapter-loaded")), {
-        code: "ENOENT"
-      });
+      const marker = path.join(directory, "adapter-loaded");
+      await assert.rejects(fs.access(marker), { code: "ENOENT" });
+      const accepted = runtimeFixtureCli(
+        directory,
+        "check:skill-updaters",
+        selection
+      );
+      assert.equal(accepted.status, 0, accepted.stderr);
+      assert.equal(await fs.readFile(marker, "utf8"), "loaded");
     }
   );
 });

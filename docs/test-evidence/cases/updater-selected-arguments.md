@@ -7,7 +7,7 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- updater 无选组保留全量默认 check 与显式 write；重复 --skill 仅能在 check 中追加去重合法名称。
+- 无选组时默认为全量检查，也可显式写入。选组仅用于检查，重复的 `--skill` 按首次出现的顺序去重。
 
 Proves:
-- 默认与 write 解析形态不变，两域加重复形成首次顺序集合；路径、write+skill 和 check+write 被拒绝。
+- 空参数解析为 `check`，`--write` 解析为 `write`。选择两个 skill 并重复第一个，只返回两个名称；越界路径、写入与选组混用、同时指定检查与写入均被拒绝。

@@ -1,4 +1,4 @@
-### Case TEST-EVIDENCE-PROJECT-NODE-REGISTRATION-001: 项目生产器通过 Bun 注册 Node 目标且保留 selector
+### Case TEST-EVIDENCE-PROJECT-NODE-REGISTRATION-001: 实体快照收录 Node 目标并保留重跑入口
 
 Tests:
 - `test:7d6df3e6c710af0a41c2d432be5342d0b9dceb724c4b87d84f9cf01b5323a53b`
@@ -8,7 +8,7 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- Node 目标原生文件必须经 Bun 注册采集，而实体 selector 仍保持 node --test。
+- Node 目标参与统一采集，实体的重跑命令保留公开入口的 `node --test`。
 
 Proves:
-- 项目检查在冷启动时识别 CommonJS 测试。另一个 Bun 与 Node 共用测试源的快照同时保留该实体的源位置和完整 `node --test` 定位符。
+- 冷启动的项目检查识别 CommonJS 测试。另一份夹具要求在 Bun 中采集 Node 目标；共享源的快照同时保留自己的源位置和 Bun、Node 两个公开入口的重跑命令。

@@ -208,7 +208,10 @@ export const gateToolScopes = {
     commonGateInputPatterns,
     "material"
   ),
-  "test-evidence-project": toolScope(["scripts/test-evidence/**"]),
+  "test-evidence-project": toolScope(
+    ["scripts/test-evidence/**"],
+    [...commonGateInputPatterns, "tools/shared/tests/git-fixture.ts"]
+  ),
   "test-evidence": toolScope(
     [
       "tools/test-evidence/**",

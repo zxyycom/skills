@@ -1,7 +1,18 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import * as v from "valibot";
 import { repositoryRoot } from "../vibe-check-test-support.ts";
+
+const runtimeScriptsSchema = v.object({
+  scripts: v.object({
+    "check:skill-updaters": v.string(),
+    "sync:skill-updaters": v.string()
+  })
+});
+type RuntimeScript = keyof v.InferOutput<
+  typeof runtimeScriptsSchema
+>["scripts"];
 
 export async function writeRuntimeFixtureFile(
   directory: string,
@@ -16,7 +27,8 @@ export async function writeRuntimeFixtureFile(
 export async function createRuntimeSelectionFixture(
   directory: string
 ): Promise<void> {
-  // Copy only the real CLI's execution modules, not an alternate generator.
+  // The CLI resolves its workspace from its module URL, not cwd.
+  // Stage its execution modules so the real entry point only sees fixture data.
   const modules = [
     "scripts/build/skill-updaters.ts",
     "scripts/lib/generation/runtime/skill-runtime.ts",
@@ -45,15 +57,19 @@ export async function createRuntimeSelectionFixture(
     path.join(directory, "node_modules"),
     process.platform === "win32" ? "junction" : "dir"
   );
+  const { scripts } = v.parse(
+    runtimeScriptsSchema,
+    JSON.parse(
+      await fs.readFile(path.join(repositoryRoot, "package.json"), "utf8")
+    ) as unknown
+  );
   await writeRuntimeFixtureFile(
     directory,
     "package.json",
     JSON.stringify({
       type: "module",
       packageManager: "pnpm@11.7.0",
-      scripts: {
-        "check:skill-updaters": "bun scripts/build/skill-updaters.ts --check"
-      },
+      scripts,
       devDependencies: { "@types/node": "26.0.1" }
     })
   );
@@ -82,19 +98,13 @@ export async function createRuntimeSelectionFixture(
 
 export function runtimeFixtureCli(
   directory: string,
-  args: readonly string[],
-  packageScript = false
+  script: RuntimeScript,
+  args: readonly string[] = []
 ) {
-  return spawnSync(
-    "bun",
-    packageScript
-      ? ["run", "check:skill-updaters", ...args]
-      : ["scripts/build/skill-updaters.ts", ...args],
-    {
-      cwd: directory,
-      encoding: "utf8",
-      timeout: 30_000,
-      windowsHide: true
-    }
-  );
+  return spawnSync("bun", ["run", script, ...args], {
+    cwd: directory,
+    encoding: "utf8",
+    timeout: 30_000,
+    windowsHide: true
+  });
 }

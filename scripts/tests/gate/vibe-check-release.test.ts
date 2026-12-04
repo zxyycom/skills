@@ -1,22 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { unzipSync } from "fflate";
-import {
-  createGitRepositoryFixture,
-  runGit
-} from "../../../tools/shared/tests/git-fixture.ts";
+import { isolatedGitFixtureEnvironment } from "../../../tools/shared/tests/git-fixture.ts";
 import { releaseSnapshotCheckId } from "../../lib/vibe-gate.ts";
 import {
   createReleasePackageStage,
   packIsolatedSkillSnapshot
 } from "../../lib/record-native/staging.ts";
-import {
-  prepareSkillPackageRelease,
-  type PreparedSkillPackageRelease
-} from "../../lib/skill-package/skill-package-release.ts";
+import type { PreparedSkillPackageRelease } from "../../lib/skill-package/skill-package-release.ts";
 import {
   createReleaseTestDefinition,
   outcomeFor,
@@ -33,62 +27,14 @@ const emptyRelease: PreparedSkillPackageRelease = {
   versionIssues: []
 };
 
-test("release authorization and package use the snapshot captured before the index changes", async () => {
-  await withTemporaryDirectory(
-    "skills-vibe-release-snapshot-",
-    async (directory) => {
-      const { repositoryRoot } = await createGitRepositoryFixture({
-        fixtureRoot: fileURLToPath(
-          new URL("./fixtures/release-repository/", import.meta.url)
-        ),
-        parentDirectory: directory,
-        repositoryName: "repository",
-        userEmail: "skills@example.test",
-        userName: "Skills Test"
-      });
-      const entry = "skills/alpha/SKILL.md";
-      const entryPath = path.join(repositoryRoot, entry);
-      const captured = skillMarkdown(2, "captured content");
-      await fs.writeFile(entryPath, captured);
-      runGit(repositoryRoot, ["add", entry]);
-
-      const result = await runDefinition(
-        createReleaseTestDefinition({
-          prepareRelease: async (workspaceRoot, baselineRef) => {
-            const prepared = await prepareSkillPackageRelease(
-              workspaceRoot,
-              baselineRef
-            );
-            // This update would fail version authorization if it replaced the capture.
-            await fs.writeFile(
-              entryPath,
-              skillMarkdown(1, "later index content")
-            );
-            runGit(workspaceRoot, ["add", entry]);
-            return prepared;
-          }
-        }),
-        repositoryRoot,
-        ["release"]
-      );
-      assert.equal(result.aggregate, "passed");
-      const stagesRoot = path.join(repositoryRoot, "dist", "skill-release");
-      const stages = await fs.readdir(stagesRoot);
-      assert.equal(stages.length, 1);
-      const [stage] = stages;
-      assert.ok(stage?.startsWith("package-"));
-      const zip = unzipSync(
-        await fs.readFile(path.join(stagesRoot, stage, "packages", "alpha.zip"))
-      );
-      assert.equal(
-        Buffer.from(zip["alpha/SKILL.md"] ?? []).toString("utf8"),
-        captured
-      );
-      assert.doesNotMatch(
-        JSON.stringify(result.snapshot),
-        /"(?:handoff|snapshot)"\s*:/u
-      );
-    }
+test("release authorization and package use the snapshot captured before the index changes", () => {
+  const env = isolatedGitFixtureEnvironment();
+  delete env.SKILL_RELEASE_STAGE;
+  // Production Git reads inherit the process environment too.
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL("./fixtures/release-snapshot.ts", import.meta.url))],
+    { env, stdio: "pipe", timeout: 30_000, windowsHide: true }
   );
 });
 

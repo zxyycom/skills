@@ -1,4 +1,4 @@
-### Case UPDATER-SELECTED-CLI-ISOLATION-001: 真实生成 CLI 隔离无关损坏但阻断所选漂移
+### Case UPDATER-SELECTED-CLI-ISOLATION-001: 选组检查区分无关包损坏与所选源码变化
 
 Tests:
 - `test:f25e9435e085dd9e7e00bac84383c4269ce59a5cb0f4ae3a63cf0bbd4b607e94`
@@ -7,8 +7,8 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- 公开 check:skill-updaters --skill 在实际读取之前收窄输入，只读检查所选 skill 的完整 runtime；无关损坏不得阻断，所选或共同依赖漂移必须阻断。
+- `check:skill-updaters --skill` 只读核对所选 skill 的生成物。无关包损坏不应阻断；所选依赖与生成物不一致时应报告差异。
 
 Proves:
-- 在隔离 fixture 用真实生成 CLI 初始化单个 skill 的 runtime；另一个目录缺少 SKILL.md 时，公开命令只检查所选 skill 并退出 0。
-- 修改 selected runtime 的 shared 源后，同一公开命令退出 1、stdout 为空、stderr 定位所选生成物，且该生成文件字节保持不变。
+- 生成一个 skill 的运行时后，添加缺少 `SKILL.md` 的无关包，选组命令仍退出 0。
+- 改写所选运行时依赖的共享源码，同一命令退出 1，标准输出为空，标准错误指出受影响的生成文件；该文件字节保持不变。

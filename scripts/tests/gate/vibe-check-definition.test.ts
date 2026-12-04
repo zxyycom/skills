@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import test from "node:test";
 import { defineCheck } from "@zxyycom/vibe-check";
 import {
@@ -53,7 +52,6 @@ test("a failed quality Check blocks release authorization and packing", async ()
     async (directory) => {
       let packCalls = 0;
       const definition = createReleaseTestDefinition({
-        schedulingStateDirectory: path.join(directory, "scheduler"),
         prepareRelease: async () => ({
           baseline: { revision: "fixture", skills: {} },
           baselineRef: "HEAD",
