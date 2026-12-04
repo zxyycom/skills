@@ -257,14 +257,18 @@ export async function astGrepPatternsJson(
   runCommand = runSnapshotCommand
 ): Promise<ReadonlyMap<string, readonly AstGrepMatch[]>> {
   const combined: string[] = [];
-  const compatible: string[] = [];
+  const compatible: Record<"js" | "ts", string[]> = { js: [], ts: [] };
   for (const filePath of filePaths) {
-    // scan 会处理 suppression；这些文件与其他后缀继续使用原 run 契约。
-    const source = await modules.source(filePath);
-    (filePath.endsWith(".ts") && !source.includes("ast-grep-ignore")
-      ? combined
-      : compatible
-    ).push(filePath);
+    // scan honors suppressions; registration discovery must include suppressed calls.
+    if (
+      filePath.endsWith(".ts") &&
+      !(await modules.source(filePath)).includes("ast-grep-ignore")
+    ) {
+      combined.push(filePath);
+    } else {
+      // ast-grep filters even explicit file arguments by the selected language.
+      compatible[/\.[cm]?js$/u.test(filePath) ? "js" : "ts"].push(filePath);
+    }
   }
   const byPattern = new Map(
     patterns.map((pattern) => [pattern, [] as AstGrepMatch[]])
@@ -305,19 +309,20 @@ export async function astGrepPatternsJson(
       byRule
     );
   }
-  if (compatible.length > 0) {
-    for (const pattern of patterns) {
-      byPattern
-        .get(pattern)
-        ?.push(
-          ...(await astGrepJson(
-            executable,
-            workspaceRoot,
-            pattern,
-            compatible,
-            runCommand
-          ))
-        );
+  for (const language of ["js", "ts"] as const) {
+    const files = compatible[language];
+    if (files.length === 0) continue;
+    for (const [pattern, matches] of byPattern) {
+      matches.push(
+        ...(await astGrepJson(
+          executable,
+          workspaceRoot,
+          pattern,
+          files,
+          language,
+          runCommand
+        ))
+      );
     }
   }
   return byPattern;
@@ -328,6 +333,7 @@ async function astGrepJson(
   workspaceRoot: string,
   pattern: string,
   filePaths: readonly string[],
+  language: "js" | "ts",
   runCommand: typeof runSnapshotCommand
 ): Promise<readonly AstGrepMatch[]> {
   const expectedSourcePaths = new Set(
@@ -341,7 +347,15 @@ async function astGrepJson(
   for (const batch of batches) {
     const result = await runCommand(
       executable,
-      ["run", "--pattern", pattern, "--lang", "ts", ...batch, "--json=compact"],
+      [
+        "run",
+        "--pattern",
+        pattern,
+        "--lang",
+        language,
+        ...batch,
+        "--json=compact"
+      ],
       workspaceRoot
     );
     if (result.exitCode !== 0 && result.exitCode !== 1) {

@@ -365,10 +365,10 @@ test("producer rejects unsupported commands and preserves exclusive outputs", as
 
 test("producer registers Node-targeted files through Bun without changing their selector", async () => {
   await withSnapshotFixture(
-    { "test:node": "node --test ./tests/node-only.test.ts" },
+    { "test:node": "node --test ./tests/node-only.test.cjs" },
     {
-      "tests/node-only.test.ts": [
-        'import test from "node:test";',
+      "tests/node-only.test.cjs": [
+        'const test = require("node:test");',
         'test("Node-only registration", () => {});',
         ""
       ].join("\n")
@@ -379,8 +379,8 @@ test("producer registers Node-targeted files through Bun without changing their 
       });
       assert.equal(snapshot.entities.length, 1);
       assert.deepEqual(snapshot.entities[0]?.locators, [
-        "node --test ./tests/node-only.test.ts :: tests/node-only.test.ts > Node-only registration",
-        "tests/node-only.test.ts > Node-only registration"
+        "node --test ./tests/node-only.test.cjs :: tests/node-only.test.cjs > Node-only registration",
+        "tests/node-only.test.cjs > Node-only registration"
       ]);
     }
   );
