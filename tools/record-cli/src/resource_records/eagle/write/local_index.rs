@@ -10,8 +10,6 @@ use std::{
     fs::{File, TryLockError},
     io::{Read, Write},
     path::{Path, PathBuf},
-    thread,
-    time::Duration,
 };
 
 const BODY_LIMIT: usize = 1000;
@@ -126,26 +124,14 @@ impl LocalIndex {
     pub fn edit(&self) -> Result<EditLock<'_>, String> {
         let path = self.sidecar("edit.lock");
         let handle = lock_handle(&path)?;
-        for attempt in 0..=6 {
-            match handle.try_lock() {
-                Ok(()) => {
-                    return Ok(EditLock {
-                        index: self,
-                        _handle: handle,
-                    });
-                }
-                Err(TryLockError::WouldBlock) if attempt < 6 => {
-                    thread::sleep(Duration::from_millis(500))
-                }
-                Err(TryLockError::WouldBlock) => {
-                    return Err(
-                        "Eagle EDIT_BUSY: local edit lock still held after 6 retries".into(),
-                    );
-                }
-                Err(TryLockError::Error(e)) => return Err(format!("Eagle local edit lock: {e}")),
-            }
-        }
-        unreachable!("the last lock attempt always returns")
+        handle.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock => "Eagle EDIT_BUSY: local edit lock is held".into(),
+            TryLockError::Error(error) => format!("Eagle local edit lock: {error}"),
+        })?;
+        Ok(EditLock {
+            index: self,
+            _handle: handle,
+        })
     }
 
     pub(in crate::resource_records) fn sidecar(&self, suffix: &str) -> PathBuf {

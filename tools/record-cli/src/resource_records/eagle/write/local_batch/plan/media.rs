@@ -25,7 +25,7 @@ pub(super) fn media_facts(
         .into_iter()
         .filter_map(|file| {
             let id = file["objectId"].as_str()?;
-            // New imports are verified independently and must not be read as existing originals.
+            // A planned import gets its identity from its claim's receipt.
             (!file["registrationKey"]
                 .as_str()
                 .is_some_and(|key| planned_imports.contains(key)))

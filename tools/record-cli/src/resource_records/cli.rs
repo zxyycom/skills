@@ -24,7 +24,7 @@ mod render;
 mod show;
 pub(super) mod storage;
 mod trace;
-use args::Args;
+use args::{Args, SyncRead};
 pub use entry::main_entry;
 
 enum Output {
@@ -232,11 +232,11 @@ fn required_local_path(a: &Args) -> Result<&Path, String> {
 
 fn explicit_index_replica(a: &Args) -> Result<Output, String> {
     let index = bind_local_index(a)?;
-    let report = if a.command == "sync" {
-        replica::sync(&index, a.expected_target_sha256.as_deref())?
-    } else {
-        replica::restore(&index)?
-    };
+    let report = match (a.command.as_str(), a.sync_read) {
+        ("sync", Some(read)) => replica::confirm(&index, matches!(read, SyncRead::Display)),
+        ("sync", None) => replica::sync(&index, a.expected_target_sha256.as_deref()),
+        _ => replica::restore(&index),
+    }?;
     let result = serde_json::to_value(&report).map_err(|e| e.to_string())?;
     Ok(if report.succeeded() {
         Output::Json(result)

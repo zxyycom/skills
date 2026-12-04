@@ -26,21 +26,25 @@
 
 请求只接受 `libraryPath`、`itemId`。SDK `getById()` 返回的 ID 须与请求一致，`isDeleted` 可为 `false` 或省略。服务仅打开库内 SDK 提供的原件路径，拒绝缩略图、元数据和链接。以原件作为预览的条目（无独立缩略图）及零字节原件均可读。
 
-成功返回 `200`、`application/octet-stream`、`Content-Length`、`Content-Disposition: attachment; filename*=UTF-8''…` 与 `Connection: close`。文件名取原件 basename。查无条目返回 `404`，诊断阶段为 `lookup`。已找到条目但原件无法打开时，诊断阶段为 `original-open`。会话失效或传输错误会断开原件流，CLI 在验证会话、完整长度及适用摘要后发布缓存。
+成功返回 `200`、`application/octet-stream`、`Content-Length`、`Content-Disposition: attachment; filename*=UTF-8''…` 与 `Connection: close`。文件名取原件 basename。查无条目返回 `404`，诊断阶段为 `lookup`。原件无法打开时，诊断阶段为 `original-open`。同库同条目的替换已进入 SDK 时，读取回 `409 rejected`，诊断阶段为 `original-open`，代码为 `BUSY`。会话失效或传输错误会断开原件流，CLI 在验证会话、完整长度及适用摘要后发布缓存。
 
-## 替换原件 `POST /v1/replace`
+## 替换原件 `POST /v2/replace`
 
 请求要求 `read-write` 会话。JSON 必填 `libraryPath`、`itemId`、`sourcePath`，可选 `expectedSha256`。替换源须为 Eagle 库外非空的本机普通文件，路径各级均须通过重解析点检查。提供 `expectedSha256` 时，服务从同一打开的原件句柄流读一次，比较旧原件整文件 SHA-256（64 个小写十六进制字符）。SDK 使用经验证的源路径，源文件须保持稳定直至结果确认或对账。旧值检查和 SDK 写入之间仍可能发生外部修改。
 
-取得写占用后，条目查询、源文件验证及可选的旧摘要检查共用 6 秒预算。超时回 `500 not_invoked`，诊断代码为 `PREPARATION_TIMEOUT`，迟到的准备结果失效。客户端断开时取消未完成的准备。若已进入 SDK，客户端失联或会话撤销后调用仍可能完成，写占用跨会话保留至调用结束。
+每个插件实例同一时间只处理一项替换，写占用从准备开始，持有至 SDK 调用结束。取得占用后，条目查询、源文件验证及可选的旧摘要检查共用 6 秒预算。超时回 `500 not_invoked`，诊断代码为 `PREPARATION_TIMEOUT`，迟到的准备结果失效。客户端断开时取消未完成的准备。
 
-替换回执使用 `application/json`、固定 `Content-Length` 和 `Connection: close`。CLI 核对完整回执及会话后确认结果。
+已有替换占用，或同库同条目已在读取原件，均在发起 SDK 前返回 `409 not_invoked`，带 `reason: "busy"` 和 `diagnostic.code: "BUSY"`。SDK 调用发起后可跨客户端断开或会话撤销继续，源文件句柄随写占用一并保留至 SDK 调用结束。
+
+替换回执使用 `application/json`、固定 `Content-Length` 和 `Connection: close`。CLI 核对完整回执及会话后记录提交状态。版本不配套时，已认证的旧 `/v1/replace` 调用返回 `409 not_invoked`、`PROTOCOL_MISMATCH`；未提供 `/v2/replace` 的旧插件返回 `404 rejected`。此时成套升级，保持库与未决工作态不变。
 
 | HTTP | JSON `status` | 含义 |
 | --- | --- | --- |
-| `200` | `applied` | 同一有效会话内，SDK 正常兑现为 `undefined`（Windows Eagle 4.0.0 build 20260401）或布尔值 `true`。升级 Eagle 时复核其完成与异常语义。 |
-| `4xx`、调用前 `5xx` | `not_invoked` | 进入 SDK 前拒绝。只读回 `403`，写占用或旧摘要冲突回 `409`，其中写占用含 `reason: "busy"`。空替换源回 `422`。CLI 对 `5xx` 还要求调用前阶段的诊断。 |
-| `502` | `unknown` | SDK 已进入并抛错，或返回未约定值。 |
+| `202` | `submitted` | 已调用 `replaceFile` 且调用未同步抛错。回执在等待 SDK 结果之前送出。 |
+| `4xx`、调用前 `5xx` | `not_invoked` | 进入 SDK 前拒绝。只读回 `403`，占用或旧摘要冲突回 `409`，空替换源回 `422`。CLI 对 `5xx` 还要求调用前阶段的诊断。 |
+| `502` | `unknown` | SDK 已进入并同步抛错。 |
+
+SDK 同步抛错、异步拒绝或返回 `undefined`、`true` 以外的值时，面板显示去敏诊断。已发出的 `202 submitted` 回执不会被异步异常更改。固定副本确认以[独立读回的整文件摘要](../../../skills/resource-records/references/eagle-write.md#显式发布与恢复)为准。
 
 ## 错误反馈
 

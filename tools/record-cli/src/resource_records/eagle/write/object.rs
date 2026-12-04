@@ -1,4 +1,4 @@
-//! Import the private verified batch source once and read back by object ID.
+//! Import the private verified batch source and reconcile earlier imports by object ID.
 
 use super::super::service::ObjectNote;
 pub(super) use super::super::service::{CardIdentity, CardView};
@@ -38,16 +38,12 @@ fn registration_tag(reg: &Registration) -> String {
 }
 
 impl Eagle {
-    /// Native import only: never preflight, replace, or publish a fixed index.
+    /// Return the native Add receipt. Reconciliation and original verification are separate.
     pub(super) fn import_local_object(&self, reg: &Registration) -> Result<String, String> {
         let path = self.verified_registration_source(reg)?;
         let key_tag = registration_tag(reg);
         let annotation = self.encode_object_note(reg)?;
-        let id = self.add_item(&path, &[OBJECT_TAG, &key_tag], &annotation)?;
-        poll(|| self.confirm_object(&id, reg, &[])).map_err(|e| {
-            format!("Eagle WRITE_UNVERIFIED: object {id}; reconcile before retry: {e}")
-        })?;
-        Ok(id)
+        self.add_item(&path, &[OBJECT_TAG, &key_tag], &annotation)
     }
 
     pub(super) fn bind_registration(
@@ -152,8 +148,7 @@ impl Eagle {
                 ));
             }
         };
-        // Query the identified item again by ID, using the same proof as a
-        // fresh import. A tagged hit never authorizes a fallback import.
+        // Reconcile identity and original bytes. A tagged hit never authorizes a fallback import.
         if self
             .confirm_object(&item.id, reg, tags)
             .map_err(&unresolved)?

@@ -40,7 +40,7 @@ New-Item -ItemType Directory originals | Out-Null
 
 ## Eagle 隔离版本登记
 
-只编写请求时，从下表取所需的一份。要演练应用，把四份请求放在同一新目录内，按[离线预检](#yaml-离线预检示例)准备合成 PNG，再按表依次执行。下列空主索引只用于全新的专用隔离库或 SDK 夹具：创建库外 `demo-local/`，将 JSON 保存为其中全新的 `main.json`（UTF-8，无 BOM）。它不是现有库的默认配置或恢复模板。样例路径和 `demo-eagle` 不能证明当前活动库已绑定；在真实 Eagle 执行时先核实隔离库、本地写入和原件导入授权。登记需原生导入接口及同库原件读取会话。只有演练发布才需要固定条目及[替换与展示权限](eagle-write.md#eagle-写入启用门槛)。
+只编写请求时，从下表取一份。要演练应用，把四份请求放在同一新目录内，按[离线预检](#yaml-离线预检示例)准备合成 PNG，再按表依次执行。下列空主索引只用于全新的专用隔离库或 SDK 夹具：创建库外 `demo-local/`，将 JSON 保存为其中全新的 `main.json`（UTF-8，无 BOM）。在真实 Eagle 执行时核实当前活动库、本地写入与 Eagle 原生导入授权。首次导入依靠原生接口；后继复用及 `fetch` 需要同库原件读取会话。演练副本和展示时按各自的[会话与授权](eagle-write.md#eagle-写入启用门槛)准备。
 
 ```json
 {"schemaVersion":2,"libraryId":"demo-eagle","idHighWater":0,"resources":[],"relations":[],"currentByLineage":{},"receipts":{}}
@@ -48,7 +48,7 @@ New-Item -ItemType Directory originals | Out-Null
 
 | 请求（各文件独立，不拼批） | 在全新专用夹具中依次应用时的核对点 |
 | --- | --- |
-| [eagle-first-auto.yaml](../examples/eagle-first-auto.yaml) | 首次自动领号，初始上界须为 0；预览给出 `1@v1`、首版当前，应用后用 `fetch` 核对原件摘要。 |
+| [eagle-first-auto.yaml](../examples/eagle-first-auto.yaml) | 首次自动领号，初始上界须为 0；预览给出 `1@v1`、首版当前。常规应用后 `importStatus: confirmed`、`originalVerified: false`；再用 `fetch` 核对原件摘要。 |
 | [eagle-successor-reuse.yaml](../examples/eagle-successor-reuse.yaml) | 从确切 v1 改标题、清空普通标签并启用 v2；两版的正文、原件摘要一致，不应增加媒体条目。 |
 | [eagle-correct-version.yaml](../examples/eagle-correct-version.yaml) | 仅订正 v1 的正文；无新版，v2 正文不变，当前仍为 v2。 |
 | [eagle-successor-replace.yaml](../examples/eagle-successor-replace.yaml) | 从 v2 换原件并映射到未占用的 `"73"`；结果为 `73@v3`，默认不启用，当前仍在 `1@v2`。旧条目不改绑新原件。 |
@@ -94,6 +94,10 @@ if ($LASTEXITCODE -ne 0) { throw '前序回读失败' }
 
 在 `show` 的 `result.selected` 比对 `snapshot`、`current` 和 `parent`；在 `fetch` 的 `result` 核对 `ref` 与 `sha256`：前两版对应第一张 PNG，第三版对应第二张。追溯应为 `73@v3 → 1@v2 → 1@v1`。这些步骤不发布固定副本。
 
-仅在隔离写传输已验证、获准替换和更新展示后，按[固定项绑定](cli-operations.md#eagle-当前索引)给当前进程设置已核准的同库固定条目 ID，再执行 `& $rr sync @bound --json`。按[发布契约](eagle-write.md#显式发布与恢复)读 `result.index` 和 `result.display`，未知先对账。然后按主索引中的媒体条目 ID 核对两个媒体条目（不计索引），不以同名搜索验收。预期：旧原件条目显示 v2 标题，注释按 v2（当前）、v1 并列；新原件条目显示 v3 标题，注释仅为 v3 的正文，没有版本标题或当前标记。分别记录本地回读、固定副本、API 展示回读及客户端实看。以上是验收预期，不是实机结果。
-
 要试另外两种[后继组合](batch-requests.md#eagle-版本登记与订正)，**分别从已完成订正、尚未执行末行的隔离基线开始**。复制末行请求并给新意图独立的 `request_id`：同号换原件只去掉 `target_id`，预期 `1@v3`、新原件摘要；换号复用只去掉 `source` 和 `expected_sha256`，预期 `73@v3`、仍为 v2 的原件摘要。默认都不启用。
+
+### 隔离副本和展示
+
+1. 按[固定项绑定](cli-operations.md#eagle-当前索引)设置已核准的同库固定条目 ID。获准替换并验证读写会话后，执行 `& $rr sync @bound --json`，预期 `result.index.status: submitted`。保留条目 ID 和候选摘要。
+2. 如果只演练确认，等 SDK 完成后执行 `& $rr sync @bound --confirm --json`，预期 `confirmed` 且 `targetSha256` 匹配候选。占用或结果未知时按[未决提交对账](eagle-write.md#核对未决提交)分流。
+3. 如果演练展示，取得 Eagle 原生展示写入授权后执行 `& $rr sync @bound --display --json`。本次会先确认副本，所以上一步不是前置。核对 `result.display.items[]`，再按媒体条目 ID 回读两条展示：旧原件显示 v2 标题，注释为 v2（当前）、v1；新原件显示 v3 标题，注释仅为 v3 正文。分别记录本地回读、固定副本、原生展示回读与客户端实看的实际覆盖。

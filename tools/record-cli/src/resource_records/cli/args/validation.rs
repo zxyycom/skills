@@ -45,14 +45,24 @@ fn validate_command(a: &Args, seen: &HashSet<String>) -> Result<(), String> {
         "fetch" => validate_read(a),
         "batch" => validate_batch(a),
         "maintenance" => validate_maintenance(a),
-        "sync" | "restore" => validate_replica(a),
+        "sync" | "restore" => validate_replica(a, seen),
         _ => Err("unknown or missing command".into()),
     }
 }
 
-fn validate_replica(a: &Args) -> Result<(), String> {
+fn validate_replica(a: &Args, seen: &HashSet<String>) -> Result<(), String> {
     if !a.eagle || !a.positionals.is_empty() {
         return Err("sync and restore are Eagle-only and accept no positional arguments".into());
+    }
+    if ["--confirm", "--display", "--expected-target-sha256"]
+        .into_iter()
+        .filter(|option| seen.contains(*option))
+        .count()
+        > 1
+    {
+        return Err(
+            "--confirm, --display, and --expected-target-sha256 are mutually exclusive".into(),
+        );
     }
     if a.expected_target_sha256
         .as_deref()
@@ -88,7 +98,7 @@ fn command_options(a: &Args) -> &'static [&'static str] {
         ],
         "fetch" => &["--cache-dir"],
         "batch" => &["--request-file", "--apply", "--preview", "--expect-plan"],
-        "sync" => &["--expected-target-sha256"],
+        "sync" => &["--expected-target-sha256", "--confirm", "--display"],
         "maintenance" => &["--apply"],
         _ => &[],
     }

@@ -3,6 +3,7 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { inside } = require("./paths.cjs");
 const { openPlain, openOriginal, recheckFile, exactChunks, safeSize } = require("./files.cjs");
+const { diagnostic } = require("./diagnostic.cjs");
 
 function outsideLibrary(source, library) {
   return source !== library && !inside(source, library) &&
@@ -53,4 +54,30 @@ async function prepareReplacement(item, target, check, atStage, reject) {
   }
 }
 
-module.exports = { prepareReplacement };
+function recordSdkFailure(writeGate, detail) {
+  const failure = { stage: "replace-sdk", ...detail };
+  writeGate.lastFailure = { ...writeGate.inFlight, completedAt: Date.now(), diagnostic: failure };
+  return failure;
+}
+
+async function releaseWrite(writeGate, file) {
+  // Handle cleanup cannot change the outcome of the SDK call.
+  await file?.close().catch(() => {});
+  writeGate.inFlight = null;
+  writeGate.busy = false;
+}
+
+async function settleReplacement(writeGate, file, result, token) {
+  try {
+    const value = await result;
+    if (value !== undefined && value !== true) {
+      recordSdkFailure(writeGate, { code: "UNEXPECTED_SDK_RESULT", message: "Eagle replaceFile returned an unsupported result" });
+    }
+  } catch (error) {
+    recordSdkFailure(writeGate, diagnostic(error, token));
+  } finally {
+    await releaseWrite(writeGate, file);
+  }
+}
+
+module.exports = { prepareReplacement, recordSdkFailure, releaseWrite, settleReplacement };

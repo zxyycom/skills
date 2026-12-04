@@ -8,6 +8,12 @@ pub(super) enum ListView {
     Tree,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum SyncRead {
+    Confirm,
+    Display,
+}
+
 #[derive(Default)]
 pub(super) struct Args {
     pub command: String,
@@ -40,6 +46,7 @@ pub(super) struct Args {
     pub request: Option<String>,
     pub apply: bool,
     pub preview: bool,
+    pub sync_read: Option<SyncRead>,
     pub expected_target_sha256: Option<String>,
     pub expect_plan: Option<String>,
 }
@@ -49,7 +56,9 @@ pub(super) const HELP: &str = concat!(
     "  --json --adapter <markdown|eagle> --library <path> --library-id <id>\n",
     "  Markdown: [--root <path>] [--resources-dir <workspace-relative path>]\n",
     "  Eagle main index: --library <absolute path> --library-id <id> --index-path <absolute library-external JSON>\n",
-    "  sync [--expected-target-sha256 <old fixed-file sha256>]  Publish the local main index to Eagle.\n",
+    "  sync [--expected-target-sha256 <old fixed-file sha256>]  Submit the local index to Eagle.\n",
+    "  sync --confirm  Read back the fixed replica and confirm its whole-file SHA-256.\n",
+    "  sync --display  Confirm the fixed replica and update item display from that snapshot.\n",
     "  restore  Recover the local main index from Eagle. Both commands require an explicit fixed item ID.\n",
     "  show [<id|id@version[/member]>] | [--query <text> [--body]]\n",
     "       [--collection <id> [--descendants]] [--kind <collection|resource>] [--tag <tag> ...]\n",
@@ -151,35 +160,36 @@ impl Scan {
             "--include-members" => &mut a.include_members,
             "--apply" => &mut a.apply,
             "--preview" => &mut a.preview,
-            "--brief" => {
-                a.view = Some(ListView::Brief);
-                return Ok(());
-            }
-            "--tree" => {
-                a.view = Some(ListView::Tree);
-                return Ok(());
-            }
-            _ => return set_value(a, name, remaining),
+            _ => return set_structured_option(a, name, remaining),
         };
         *flag = true;
         Ok(())
     }
 }
 
-fn set_value(
+fn set_structured_option(
     a: &mut Args,
     name: &str,
     remaining: &mut Peekable<impl Iterator<Item = OsString>>,
 ) -> Result<(), String> {
-    if let Some(dest) = binding_value(a, name) {
-        *dest = Some(option_value(remaining, name)?);
-        return Ok(());
+    match name {
+        "--brief" => a.view = Some(ListView::Brief),
+        "--tree" => a.view = Some(ListView::Tree),
+        "--confirm" => a.sync_read = Some(SyncRead::Confirm),
+        "--display" => a.sync_read = Some(SyncRead::Display),
+        _ => {
+            if let Some(dest) = binding_value(a, name) {
+                *dest = Some(option_value(remaining, name)?);
+                return Ok(());
+            }
+            if let Some(dest) = command_value(a, name) {
+                *dest = Some(option_value(remaining, name)?);
+                return Ok(());
+            }
+            return set_typed_value(a, name, remaining);
+        }
     }
-    if let Some(dest) = command_value(a, name) {
-        *dest = Some(option_value(remaining, name)?);
-        return Ok(());
-    }
-    set_typed_value(a, name, remaining)
+    Ok(())
 }
 
 fn set_typed_value(

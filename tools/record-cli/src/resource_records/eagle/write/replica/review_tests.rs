@@ -120,7 +120,11 @@ fn display_uses_the_offered_snapshot_when_the_author_edits_during_replace() {
             .write(&manifest(2, "concurrent", "next", false))
             .unwrap();
     }));
-    let report = f.sync(&f.eagle(sdk), ITEM, None);
+    let eagle = f.eagle(sdk);
+    let submitted = f.sync(&eagle, ITEM, None);
+    assert!(submitted.succeeded(), "{submitted:?}");
+    assert!(native.borrow().display_calls.is_empty());
+    let report = f.confirm(&eagle, true);
     assert!(report.succeeded(), "{report:?}");
     assert_eq!(
         native.borrow().display.as_ref().unwrap().1["annotation"],

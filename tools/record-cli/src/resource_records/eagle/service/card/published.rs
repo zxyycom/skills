@@ -23,11 +23,18 @@ pub(in crate::resource_records) struct DisplayResult {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub(in crate::resource_records) enum DisplayOutcome {
-    Succeeded {
+    Submitted {
         #[serde(rename = "nameTags")]
         name_tags: NameTags,
     },
-    Failed {
+    Unchanged {
+        #[serde(rename = "nameTags")]
+        name_tags: NameTags,
+    },
+    NotSubmitted {
+        detail: String,
+    },
+    Rejected {
         detail: String,
     },
     Unknown {
@@ -38,19 +45,14 @@ pub(in crate::resource_records) enum DisplayOutcome {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::resource_records) enum NameTags {
-    Verified,
+    Submitted,
+    Unchanged,
     SkippedAmbiguous,
 }
 
 impl DisplayOutcome {
-    fn failed(detail: impl Into<String>) -> Self {
-        Self::Failed {
-            detail: detail.into(),
-        }
-    }
-
-    fn unknown(detail: impl Into<String>) -> Self {
-        Self::Unknown {
+    fn not_submitted(detail: impl Into<String>) -> Self {
+        Self::NotSubmitted {
             detail: detail.into(),
         }
     }
@@ -161,13 +163,11 @@ impl CardPatch<'_> {
         Ok(())
     }
 
-    fn succeeded(&self) -> DisplayOutcome {
-        DisplayOutcome::Succeeded {
-            name_tags: if self.name.is_some() {
-                NameTags::Verified
-            } else {
-                NameTags::SkippedAmbiguous
-            },
+    fn name_tags(&self, selected: NameTags) -> NameTags {
+        if self.name.is_some() {
+            selected
+        } else {
+            NameTags::SkippedAmbiguous
         }
     }
 
@@ -260,7 +260,7 @@ impl Eagle {
             .into_iter()
             .map(|(item_id, card)| {
                 let outcome = if item_id == fixed_item_id {
-                    DisplayOutcome::failed(
+                    DisplayOutcome::not_submitted(
                         "Eagle DISPLAY_CONFLICT: fixed index is not a media card",
                     )
                 } else {
@@ -279,36 +279,29 @@ impl Eagle {
     ) -> DisplayOutcome {
         let (live, patch) = match self.prepare_published_card(manifest, id, card) {
             Ok(update) => update,
-            Err(detail) => return DisplayOutcome::failed(detail),
+            Err(detail) => return DisplayOutcome::not_submitted(detail),
         };
         if patch.matches(&live) {
-            return patch.succeeded();
+            return DisplayOutcome::Unchanged {
+                name_tags: patch.name_tags(NameTags::Unchanged),
+            };
         }
         let mut payload = json!(patch);
         payload["id"] = json!(id);
-        // One native update only. Its positive reply isn't proof that the
-        // complete annotation and other requested fields were persisted.
+        // The reply acknowledges submission. Independent verification is a separate operation.
         match self.transport.call(Tool::WebUpdate, payload) {
-            Ok(_) => match self.read_published_card(id, true) {
-                Ok(actual)
-                    if patch.matches(&actual) && identity::same_technical_tags(&live, &actual) =>
-                {
-                    patch.succeeded()
-                }
-                Ok(_) => DisplayOutcome::unknown(
-                    "Eagle DISPLAY_UNVERIFIED: full update not visible; reconcile before retry",
-                ),
-                Err(detail) => DisplayOutcome::unknown(detail),
+            Ok(_) => DisplayOutcome::Submitted {
+                name_tags: patch.name_tags(NameTags::Submitted),
             },
             Err(CallError::NotSent(detail)) => {
-                DisplayOutcome::failed(format!("Eagle WRITE_NOT_APPLIED: {detail}"))
+                DisplayOutcome::not_submitted(format!("Eagle WRITE_NOT_APPLIED: {detail}"))
             }
-            Err(CallError::Rejected(detail)) => {
-                DisplayOutcome::failed(format!("Eagle WRITE_REJECTED: {detail}"))
-            }
-            Err(CallError::Unconfirmed(detail)) => {
-                DisplayOutcome::unknown(format!("Eagle WRITE_OUTCOME_UNKNOWN: {detail}"))
-            }
+            Err(CallError::Rejected(detail)) => DisplayOutcome::Rejected {
+                detail: format!("Eagle WRITE_REJECTED: {detail}"),
+            },
+            Err(CallError::Unconfirmed(detail)) => DisplayOutcome::Unknown {
+                detail: format!("Eagle WRITE_OUTCOME_UNKNOWN: {detail}"),
+            },
         }
     }
 
@@ -321,7 +314,7 @@ impl Eagle {
         if card.conflict || card.bindings.is_empty() {
             return Err("Eagle DISPLAY_CONFLICT: ambiguous or invalid direct binding".into());
         }
-        let live = self.read_published_card(id, false)?;
+        let live = self.read_published_card(id)?;
         let technical = identity::technical_tags(&live)?;
         let compatible = card
             .bindings
@@ -345,15 +338,12 @@ impl Eagle {
         Ok((live, patch))
     }
 
-    fn read_published_card(&self, id: &str, confirm_after_read: bool) -> Result<Item, String> {
+    fn read_published_card(&self, id: &str) -> Result<Item, String> {
         self.check_web_library()?;
         let data = self.transport.call(Tool::WebCard, json!({"id":id}))?;
         let item = web_item(data, id, true)?;
         if item.is_deleted == Some(true) {
             return Err("Eagle ITEM_NOT_FOUND: deleted display item".into());
-        }
-        if confirm_after_read {
-            self.check_web_library()?;
         }
         Ok(item)
     }

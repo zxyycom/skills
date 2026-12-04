@@ -72,17 +72,6 @@ pub(super) fn valid_target_tags(tags: &[String], live: &Item) -> bool {
     technical_count(tags) == technical_count(&live.tags) && !tags.iter().any(|t| is_index_tag(t))
 }
 
-pub(super) fn same_technical_tags(before: &Item, after: &Item) -> bool {
-    fn tags(item: &Item) -> BTreeSet<&str> {
-        item.tags
-            .iter()
-            .map(String::as_str)
-            .filter(|tag| is_technical_tag(tag))
-            .collect()
-    }
-    tags(before) == tags(after)
-}
-
 pub(super) fn check_handoff(
     manifest: &Value,
     live: &Item,

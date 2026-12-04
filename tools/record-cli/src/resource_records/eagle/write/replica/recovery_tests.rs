@@ -57,25 +57,25 @@ fn sync_checks_every_historical_body_before_replacing_or_displaying() {
             manifest(4, "remote", first, true)["resources"][0]["versions"][0]["file"].clone();
         snapshot
     };
-    let blocked = |expected: Value| {
-        let report = f.sync(&eagle, ITEM, None);
-        assert!(!report.succeeded());
-        assert_eq!(json!(report.body_violations), expected);
-        assert!(matches!(report.index, IndexStage::NotAttempted));
-        assert!(matches!(report.display, DisplayStage::NotAttempted));
-        let target = target.borrow();
-        assert!(target.writes.is_empty() && target.display_calls.is_empty());
-    };
     let oversized = with_card(&excess, &longer);
     f.seed(&oversized);
-    blocked(violations());
+    let report = f.sync(&eagle, ITEM, None);
+    assert!(!report.succeeded());
+    assert_eq!(json!(report.body_violations), violations());
+    assert!(matches!(report.index, IndexStage::NotAttempted));
+    assert!(matches!(report.display, DisplayStage::NotAttempted));
+    assert!(target.borrow().writes.is_empty() && target.borrow().display_calls.is_empty());
 
-    // Restoring legacy content confirms the unchanged snapshot, so sync would only display it.
+    // Restored legacy content remains readable when the explicit display path refuses its body.
     let fixed = index::encode_fixed(Some(ITEM), None, None, &oversized);
     target.borrow_mut().bytes = fixed;
     let restored = restore_from(&f.local, &eagle, f.journal(ITEM)).unwrap();
     assert!(restored.succeeded(), "{restored:?}");
-    blocked(violations());
+    assert!(f.confirm(&eagle, false).succeeded());
+    let display = f.confirm(&eagle, true);
+    assert!(!display.succeeded());
+    assert_eq!(json!(display.body_violations), violations());
+    assert!(target.borrow().display_calls.is_empty());
 }
 
 #[test]

@@ -1,8 +1,9 @@
 //! Install only a verified same-target snapshot over a still-safe local baseline.
 use super::super::local_index::EditLock;
 use super::{
-    Eagle, IndexStage, Journal, LocalIndex, LocalSnapshot, LocalStage, Observed, Reconciliation,
-    Report, reconcile, state,
+    Eagle, IndexStage, Journal, LocalIndex, LocalSnapshot, LocalStage, Observed, Report,
+    confirmation::{Reconciliation, reconcile},
+    state,
 };
 
 pub(super) fn restore_from(

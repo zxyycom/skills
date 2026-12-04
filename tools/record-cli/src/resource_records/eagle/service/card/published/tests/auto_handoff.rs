@@ -41,7 +41,7 @@ fn auto_handoff_uses_observed_and_published_refs() {
     let results = eagle.sync_published_display(&snapshot, "FIXED").unwrap();
     assert_eq!(
         json!(results),
-        json!([{"itemId":"A","status":"succeeded","nameTags":"verified"}])
+        json!([{"itemId":"A","status":"submitted","nameTags":"submitted"}])
     );
     let state = fixture.0.borrow();
     assert_eq!(state.attempts.len(), 1);

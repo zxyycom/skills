@@ -37,7 +37,7 @@ Investigation 的[来源配置与帮助](../../skills/investigation-report/refer
 
 决策与调查的参数位于 [`src/cli/arguments/`](src/cli/arguments/)，输出映射位于 [`src/cli/output/`](src/cli/output/)；同步索引及生命周期实现位于 `src/mutations/`。
 
-资源命令从 [`src/resource_records/cli.rs`](src/resource_records/cli.rs) 分派。CLI 负责主索引、媒体登记回执、固定副本发布／恢复与原生展示；需要原件读取或固定项替换时使用按活动库授权的 [Windows 原件服务](eagle-replace-service/README.md)。使用旧信箱包时只读其[配套协议](eagle-fixed-index-service/README.md)。客户端的结果判断见[发布与恢复契约](../../skills/resource-records/references/eagle-write.md#显式发布与恢复)。
+资源命令从 [`src/resource_records/cli.rs`](src/resource_records/cli.rs) 分派。CLI 负责主索引、媒体登记回执、固定副本提交、确认与恢复，以及原生展示。原件读取和固定项替换使用按活动库授权的 [Windows 原件服务](eagle-replace-service/README.md)；媒体导入和展示使用 Eagle 原生接口。按[发布与恢复契约](../../skills/resource-records/references/eagle-write.md#显式发布与恢复)判读各阶段的结果。
 
 ## 交付与验证边界
 
@@ -49,4 +49,4 @@ Investigation 的[来源配置与帮助](../../skills/investigation-report/refer
 
 隔离试跑使用已验真、同一源码快照的包与程序。工作树 `Cargo.toml` 的版本是待构建源码版本；若与包内 `native-runtime.json` 不同，不要将新 EXE 与旧描述符拼包，也不将源码版本当成安装或发布版本。
 
-按 [Eagle 隔离示例](../../skills/resource-records/references/eagle-examples.md)选择无绑定静态预检或已授权的隔离库应用。注明使用 SDK 替身还是真实 Eagle；本地索引回读、固定项发布回执、条目 API 回读和客户端实看分别记录，只报告实际取得的证据。这些入口不自动生成隔离候选包；正式交付走[发布操作](../../docs/tooling-delivery.md)。
+按 [Eagle 隔离示例](../../skills/resource-records/references/eagle-examples.md)选择无绑定静态预检或已授权的隔离库应用。注明使用 SDK 替身还是真实 Eagle；分别记录本地索引回读、固定项受理和确认、条目 API 受理和回读、客户端实看。这些入口不自动生成隔离候选包；正式交付走[发布操作](../../docs/tooling-delivery.md)。

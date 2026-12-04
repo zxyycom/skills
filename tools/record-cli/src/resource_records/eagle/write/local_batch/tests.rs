@@ -203,6 +203,10 @@ fn concurrent_auto_claims_exclude_same_key_but_replan_after_another_author() {
         },
     );
     assert_eq!(replay["operations"][0]["evidence"]["replayed"], true);
+    assert_eq!(
+        replay["operations"][0]["evidence"]["originalVerified"],
+        false
+    );
 }
 
 #[test]

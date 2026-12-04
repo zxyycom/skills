@@ -1,4 +1,5 @@
 use super::*;
+use std::rc::Rc;
 
 pub(super) const ITEM: &str = "FIXED-A";
 
@@ -28,7 +29,11 @@ impl Fixture {
     }
 
     pub(super) fn journal(&self, item: &str) -> Journal {
-        Journal::in_root(&self.local, item, self.root.path()).unwrap()
+        self.journal_for(&self.local, item)
+    }
+
+    pub(super) fn journal_for(&self, local: &LocalIndex, item: &str) -> Journal {
+        Journal::in_root(local, item, self.root.path()).unwrap()
     }
 
     pub(super) fn eagle(&self, sdk: Sdk) -> Eagle {
@@ -46,13 +51,26 @@ impl Fixture {
     }
 
     pub(super) fn sync(&self, eagle: &Eagle, item: &str, expected: Option<&str>) -> Report {
+        self.try_sync(&self.local, eagle, item, expected).unwrap()
+    }
+
+    pub(super) fn try_sync(
+        &self,
+        local: &LocalIndex,
+        eagle: &Eagle,
+        item: &str,
+        expected: Option<&str>,
+    ) -> Result<Report, String> {
         Sync {
-            local: &self.local,
+            local,
             eagle,
             expected,
         }
-        .run(self.journal(item))
-        .unwrap()
+        .run(self.journal_for(local, item))
+    }
+
+    pub(super) fn confirm(&self, eagle: &Eagle, display: bool) -> Report {
+        confirm_from(&self.local, eagle, self.journal(ITEM), display).unwrap()
     }
 }
 
@@ -65,6 +83,8 @@ pub(super) struct Target {
     pub(super) display_calls: Vec<Tool>,
     pub(super) replacement_unavailable: bool,
     pub(super) guard: Option<String>,
+    pub(super) defer_replace: bool,
+    pub(super) in_flight_source: Option<PathBuf>,
 }
 
 pub(super) struct Sdk {
@@ -108,6 +128,9 @@ impl Transport for Sdk {
         }
         let mut target = self.shared.borrow_mut();
         target.reads.push(id.into());
+        if target.in_flight_source.is_some() {
+            return Err("Eagle original service BUSY: replacement in flight".into());
+        }
         Ok(Original::fixture(
             "replica.json".into(),
             target.bytes.len() as u64,
@@ -123,7 +146,16 @@ impl Transport for Sdk {
             return ReplaceOutcome::NotInvoked("fixture: replacement not invoked".into());
         }
         target.writes.push(offer.item_id.into());
-        target.bytes = fs::read(offer.source).unwrap();
+        if target.defer_replace {
+            assert!(
+                target
+                    .in_flight_source
+                    .replace(offer.source.into())
+                    .is_none()
+            );
+        } else {
+            target.bytes = fs::read(offer.source).unwrap();
+        }
         drop(target);
         if let Some(hook) = &self.during_write {
             hook();
@@ -131,7 +163,7 @@ impl Transport for Sdk {
         if self.lose_reply {
             ReplaceOutcome::Unknown("lost SDK reply".into())
         } else {
-            ReplaceOutcome::Applied
+            ReplaceOutcome::Submitted
         }
     }
 

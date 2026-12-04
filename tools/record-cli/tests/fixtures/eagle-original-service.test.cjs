@@ -86,7 +86,7 @@ test(
         .code,
       409
     );
-    const deniedWrite = await post(port, TOKEN, "/v1/replace", {
+    const deniedWrite = await post(port, TOKEN, "/v2/replace", {
       ...item,
       sourcePath: path.join(root, "candidate.bin")
     });
@@ -132,7 +132,7 @@ test(
       lookupResult.resolve(undefined);
       listener.abort();
     });
-    const pending = post(listener.port, TOKEN, "/v1/replace", {
+    const pending = post(listener.port, TOKEN, "/v2/replace", {
       libraryPath: library,
       itemId: "A",
       sourcePath
@@ -153,18 +153,15 @@ test(
 );
 
 test(
-  "replacement confirms one SDK call that fulfills with undefined",
+  "the legacy replace route refuses a valid read-write caller before SDK lookup",
   HTTP_CASE,
   async (t) => {
     const library = path.resolve("A.library");
     const sourcePath = path.resolve("candidate.bin");
-    mockPreparedReplacement(t);
-    const replaceFile = t.mock.fn(async () => {});
+    const getById = t.mock.fn();
     const listener = await serve({
       library: { path: library },
-      item: {
-        getById: () => ({ id: "A", replaceFile })
-      }
+      item: { getById }
     }, 0, { token: TOKEN, libraryPath: library, mode: "read-write" }, {
       active: () => true,
       invalidate() {},
@@ -172,10 +169,44 @@ test(
     });
     t.after(() => listener.abort());
     const response = await post(listener.port, TOKEN, "/v1/replace", { libraryPath: library, itemId: "A", sourcePath });
-    assert.equal(response.code, 200, JSON.stringify(response.body));
-    assert.equal(response.body.status, "applied");
-    assert.equal(replaceFile.mock.callCount(), 1);
-    assert.deepEqual(replaceFile.mock.calls[0].arguments, [sourcePath]);
+    assert.equal(response.code, 409);
+    assert.equal(response.body.status, "not_invoked");
+    assert.equal(response.body.diagnostic.code, "PROTOCOL_MISMATCH");
+    assert.equal(getById.mock.callCount(), 0);
+  }
+);
+
+test(
+  "a synchronous SDK throw yields an unknown replacement receipt",
+  HTTP_CASE,
+  async (t) => {
+    const library = path.resolve("A.library");
+    const sourcePath = path.resolve("candidate.bin");
+    mockPreparedReplacement(t);
+    const listener = await serve({
+      library: { path: library },
+      item: {
+        getById: () => ({
+          id: "A",
+          replaceFile() {
+            throw Object.assign(new Error(`SDK entry failed\nBearer ${TOKEN}`), { code: "SDK_THROW" });
+          }
+        })
+      }
+    }, 0, { token: TOKEN, libraryPath: library, mode: "read-write" }, {
+      active: () => true,
+      invalidate() {},
+      writeGate: { busy: false }
+    });
+    t.after(() => listener.abort());
+    const response = await post(listener.port, TOKEN, "/v2/replace", { libraryPath: library, itemId: "A", sourcePath });
+    assert.deepEqual(response, {
+      code: 502,
+      body: {
+        status: "unknown",
+        diagnostic: { stage: "replace-sdk", code: "SDK_THROW", message: "SDK entry failed Bearer [redacted]" }
+      }
+    });
   }
 );
 

@@ -25,8 +25,8 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 
 1. **区分范围**：`show` 查本地主索引，手工拖入的普通条目未必已登记。资源 ID／确切引用与 Eagle 原生条目 ID 是不同身份；资源集合不等于 Eagle 文件夹。
 2. **查询或操作原生字段**：使用 Eagle 官方 MCP Server 插件附带的 CLI 或 Eagle 界面，无需要求用户手工查找。先用 CLI 的 `list`、`help` 核对入口；`call` 需要 Eagle 和插件服务运行，再用 `get_app_info` 核实当前活动库是获准目标。用 `item_query`、`item_get`、`item_get_selected` 查条目和选区，`tag_get`、`folder_get` 查标签和文件夹。取得写授权后，按帮助使用 `item_add_tags`／`item_remove_tags` 和 `item_add_to_folders`／`item_remove_from_folders`；核对返回 JSON 的 `success`，进程退出码不足以证明成功。入口不可用时说明缺口。
-3. **核对同步边界**：本地修改资源卡不会自动更新原生字段；显式 `sync` 只从已确认快照投影[明确直接绑定的展示](eagle-write.md#已发布展示)。原生修改不更新索引、版本或关系。
-4. **处理未受管条目**：明确定义为未绑定的手工导入由 Eagle 原生管理，`sync` 不按同名或同摘要接管、不重新导入。当前无通用认领入口。[中断导入对账](batch-requests.md#恢复与对账)只找回原登记请求的媒体，不是认领手工条目的入口。
+3. **核对同步边界**：经授权的 `sync --display` 从本次确认的固定快照更新[直接绑定的展示](eagle-write.md#已发布展示)。原生修改不更新索引、版本或关系。
+4. **处理未受管条目**：未绑定的手工导入由 Eagle 原生管理。[中断导入对账](batch-requests.md#恢复与对账)只找回原登记请求的媒体，不能凭同名或同摘要认领手工条目。
 
 ## show：列表、筛选、搜索、详情
 

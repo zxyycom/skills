@@ -1,4 +1,4 @@
-//! The companion replacement is sent once; only a complete, stable receipt confirms its outcome.
+//! The companion replacement is sent once. An accepted receipt acknowledges submission only.
 
 #[cfg(test)]
 mod tests;
@@ -52,7 +52,7 @@ fn prepare_and_send(
     let reply = companion::send_control(
         &mut stream,
         settings.address(),
-        "/v1/replace",
+        "/v2/replace",
         &session.token,
         &body,
     )
@@ -101,7 +101,8 @@ fn request_body(offer: &ReplaceRequest<'_>) -> Result<String, String> {
 #[derive(Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 enum Receipt {
-    Applied {},
+    Submitted {},
+    Rejected {},
     NotInvoked {
         #[serde(default)]
         reason: Reason,
@@ -139,7 +140,10 @@ fn classify_receipt(status: u16, receipt: Receipt, token: &str) -> Result<Replac
     };
     const INVALID_RECEIPT: &str = "replacement receipt does not match its HTTP status";
     match (status, receipt) {
-        (200, Receipt::Applied {}) => Ok(ReplaceOutcome::Applied),
+        (202, Receipt::Submitted {}) => Ok(ReplaceOutcome::Submitted),
+        (404, Receipt::Rejected {}) => Ok(ReplaceOutcome::NotInvoked(
+            "original service does not support submit-only replacement; update the plugin and CLI together".into(),
+        )),
         (400..=599, Receipt::NotInvoked { reason, diagnostic }) => {
             let summary =
                 refusal_summary(status, reason, diagnostic.as_ref()).ok_or(INVALID_RECEIPT)?;

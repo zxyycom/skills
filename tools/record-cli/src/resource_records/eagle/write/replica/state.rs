@@ -4,22 +4,28 @@ use crate::resource_records::eagle::write::local_index::{atomic_write, lock_hand
 use crate::resource_records::eagle::{library_identity, valid_hash, valid_item_id, within};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{fs::File, path::PathBuf};
+use std::{
+    fs::{File, TryLockError},
+    path::PathBuf,
+};
 
 const STATE_LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Pending {
-    candidate: Mark,
+pub(super) struct Pending {
+    pub candidate: Mark,
     expected_target_sha256: Option<String>,
-    // Absent means the process didn't durably record any response.
-    unknown: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub submitted: bool,
+    // With submitted=false, absence means no response was durably recorded.
+    pub unknown: Option<String>,
 }
 
 impl Pending {
     fn valid(&self) -> bool {
-        self.candidate.valid()
+        (!self.submitted || self.unknown.is_none())
+            && self.candidate.valid()
             && self
                 .expected_target_sha256
                 .as_deref()
@@ -88,11 +94,13 @@ impl Journal {
 
     pub(super) fn in_root(local: &LocalIndex, item: &str, root: &Path) -> Result<Self, String> {
         let stem = target_stem(root, local.library_path(), item)?;
-        // Wait for the prior sync/restore, including presentation. No edit lock is held.
         let qualification = lock_handle(&stem.with_extension("lock"))?;
-        qualification
-            .lock()
-            .map_err(|e| format!("Eagle REPLICA_LOCK: {e}"))?;
+        qualification.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock => {
+                "Eagle REPLICA_BUSY: another sync or restore holds this fixed target".into()
+            }
+            TryLockError::Error(error) => format!("Eagle REPLICA_LOCK: {error}"),
+        })?;
         // Only resolve the outside directory after the no-follow lock open.
         // tempfile's Windows persist needs an extended absolute spelling for long candidates.
         let parent = root
@@ -146,7 +154,7 @@ impl Journal {
     pub fn check_publish(&self, local: &Mark, expected: Option<&str>) -> Result<(), String> {
         self.check_rollback(local)?;
         if let (Some(current), Some(expected)) = (self.confirmed(), expected)
-            // Display-only sync has no replacement target to guard.
+            // An unchanged snapshot has no replacement target to guard.
             && current.manifest_sha256 != local.manifest_sha256
             && current.target_sha256 != expected
         {
@@ -209,6 +217,10 @@ impl Journal {
         Ok(Some(pending.candidate.clone()))
     }
 
+    pub fn pending_receipt(&self) -> Option<&Pending> {
+        self.state.pending.as_ref()
+    }
+
     pub fn stage(
         &mut self,
         candidate: &Mark,
@@ -223,6 +235,7 @@ impl Journal {
         next.pending = Some(Pending {
             candidate: candidate.clone(),
             expected_target_sha256: expected.map(str::to_owned),
+            submitted: false,
             unknown: None,
         });
         let receipt = encode_state(&next)?;
@@ -245,6 +258,15 @@ impl Journal {
             .as_mut()
             .ok_or("Eagle REPLICA_STATE: no pending publication")?
             .unknown = Some(detail);
+        self.persist(next)
+    }
+
+    pub fn record_submitted(&mut self) -> Result<(), String> {
+        let mut next = self.state.clone();
+        next.pending
+            .as_mut()
+            .ok_or("Eagle REPLICA_STATE: no pending publication")?
+            .submitted = true;
         self.persist(next)
     }
 

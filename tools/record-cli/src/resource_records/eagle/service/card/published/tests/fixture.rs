@@ -20,6 +20,7 @@ pub(super) struct Native {
     library: PathBuf,
     pub(super) items: BTreeMap<String, Value>,
     pub(super) attempts: Vec<Value>,
+    pub(super) calls: Vec<Tool>,
     pub(super) behaviors: BTreeMap<String, Behavior>,
     pub(super) switch_after_get: bool,
 }
@@ -56,6 +57,7 @@ impl Fixture {
 impl Transport for Fixture {
     fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError> {
         let mut native = self.0.borrow_mut();
+        native.calls.push(tool);
         match tool {
             Tool::AppInfo => Ok(json!({"libraryPath":native.library})),
             Tool::WebLibrary => Ok(json!({"path":native.library})),

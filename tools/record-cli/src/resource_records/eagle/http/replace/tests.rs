@@ -76,7 +76,7 @@ fn serve(reply: Option<String>) -> Server {
     let thread = thread::spawn(move || {
         let mut stream = loopback::accept(&listener);
         respond_to_challenge(&mut stream, TOKEN, true);
-        let Some((headers, payload)) = loopback::post(&mut stream, "/v1/replace") else {
+        let Some((headers, payload)) = loopback::post(&mut stream, "/v2/replace") else {
             assert!(reply.is_none(), "expected a POST, not EOF");
             return listener;
         };
@@ -199,10 +199,10 @@ fn unsafe_replacement_inputs_are_rejected_before_connect() {
 
 #[test]
 fn stable_wire_receipts_classify_one_exact_post_and_omit_absent_digest() {
-    let server = serve(Some(frame(200, r#"{"status":"applied"}"#)));
+    let server = serve(Some(frame(202, r#"{"status":"submitted"}"#)));
     assert!(matches!(
         offer(server.port, |_| 1, "read-write", None),
-        ReplaceOutcome::Applied
+        ReplaceOutcome::Submitted
     ));
     assert_eq!(
         server.finish().try_recv().unwrap(),
@@ -213,6 +213,11 @@ fn stable_wire_receipts_classify_one_exact_post_and_omit_absent_digest() {
 #[test]
 fn receipt_diagnostics_preserve_the_sdk_boundary() {
     for (status, body, kind) in [
+        (
+            404,
+            r#"{"status":"rejected"}"#,
+            "does not support submit-only",
+        ),
         (409, r#"{"status":"not_invoked","reason":"busy"}"#, "busy"),
         (
             500,
@@ -228,8 +233,10 @@ fn receipt_diagnostics_preserve_the_sdk_boundary() {
         let receipt = frame(status, body);
         let outcome = read_receipt(receipt.as_bytes(), TOKEN).unwrap();
         match (status, outcome) {
-            (409 | 500, ReplaceOutcome::NotInvoked(detail))
-            | (502, ReplaceOutcome::Unknown(detail)) => assert!(detail.contains(kind), "{detail}"),
+            (404 | 409 | 500, ReplaceOutcome::NotInvoked(detail))
+            | (502, ReplaceOutcome::Unknown(detail)) => {
+                assert!(detail.contains(kind), "{detail}")
+            }
             _ => panic!("unexpected outcome for HTTP {status}; expected {kind}"),
         }
     }
@@ -237,7 +244,7 @@ fn receipt_diagnostics_preserve_the_sdk_boundary() {
 
 #[test]
 fn invalid_receipts_are_rejected_at_the_decoding_boundary() {
-    let valid = frame(200, r#"{"status":"applied"}"#);
+    let valid = frame(202, r#"{"status":"submitted"}"#);
     for reply in [
         format!("{valid}extra"),
         valid[..valid.len() - 1].to_owned(),
@@ -246,10 +253,12 @@ fn invalid_receipts_are_rejected_at_the_decoding_boundary() {
             "Connection: close",
             "Content-Length: 20\r\nConnection: close",
         ),
-        frame(302, r#"{"status":"applied"}"#),
-        valid.replace(" 200 ", " +200 "),
-        frame(200, r#"{"status":"applied","status":"applied"}"#),
-        frame(200, r#"{"status":"applied","extra":true}"#),
+        frame(200, r#"{"status":"submitted"}"#),
+        frame(200, r#"{"status":"applied"}"#),
+        frame(202, r#"{"status":"applied"}"#),
+        valid.replace(" 202 ", " +202 "),
+        frame(202, r#"{"status":"submitted","status":"submitted"}"#),
+        frame(202, r#"{"status":"submitted","extra":true}"#),
         frame(409, r#"{"status":"not_invoked","reason":null}"#),
         frame(500, r#"{"status":"not_invoked"}"#),
         frame(
@@ -265,7 +274,7 @@ fn invalid_receipts_are_rejected_at_the_decoding_boundary() {
 fn uncertain_or_unframed_outcomes_never_confirm_or_authorize_retry() {
     for (reply, revoke) in [
         (None, false),
-        (Some(frame(200, r#"{"status":"applied"}"#)), true),
+        (Some(frame(202, r#"{"status":"submitted"}"#)), true),
     ] {
         let server = serve(reply);
         let digest = "a".repeat(64);

@@ -61,6 +61,9 @@ function connectPanel(createController, status, notice) {
   const waitingLibrary = document.querySelector("#waiting-library");
   const elapsed = document.querySelector("#elapsed");
   const recovery = document.querySelector("#recovery");
+  const replacementFailure = document.querySelector("#replacement-failure");
+  const failedReplacement = document.querySelector("#failed-replacement");
+  const replacementError = document.querySelector("#replacement-error");
   let savedPreference;
   let currentLibrary;
   let timer;
@@ -84,6 +87,17 @@ function connectPanel(createController, status, notice) {
     waitingLibrary.textContent = inFlight.libraryPath;
     elapsed.textContent = `已等待 ${Math.floor(ms / 1000)} 秒`;
     recovery.hidden = ms < LONG_WAIT_MS;
+  }
+
+  function updateReplacementState({ inFlight, lastReplacementFailure }) {
+    updateWaiting(inFlight);
+    replacementFailure.hidden = !lastReplacementFailure;
+    if (!lastReplacementFailure) return;
+    const { itemId, libraryPath, completedAt, diagnostic } = lastReplacementFailure;
+    const label = `${new Date(completedAt).toLocaleString()} · 条目 ${itemId} · ${libraryPath}`;
+    const detail = diagnostic.code ? `[${diagnostic.code}] ${diagnostic.message}` : diagnostic.message;
+    if (failedReplacement.textContent !== label) failedReplacement.textContent = label;
+    if (replacementError.textContent !== detail) replacementError.textContent = detail;
   }
 
   function renderSession(state) {
@@ -122,7 +136,7 @@ function connectPanel(createController, status, notice) {
     controls.hidden = !running && !pending;
     stop.textContent = pending ? "取消启动" : "停止服务";
     backgroundHint.hidden = !running;
-    updateWaiting(state.inFlight);
+    updateReplacementState(state);
     const lostFocus = focused && focused.matches(":disabled, [hidden], [hidden] *");
     if (lostFocus) status.focus();
   }
@@ -140,7 +154,7 @@ function connectPanel(createController, status, notice) {
 
   function showPanel() {
     render(controller.state());
-    timer ??= setInterval(() => updateWaiting(controller.state().inFlight), 1000);
+    timer ??= setInterval(() => updateReplacementState(controller.state()), 1000);
   }
   function hidePanel() {
     clearInterval(timer);

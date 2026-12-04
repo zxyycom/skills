@@ -12,7 +12,8 @@ const { diagnostic } = require("./diagnostic.cjs");
 const LIMIT = 64 * 1024;
 const LOOPBACK = "127.0.0.1";
 const ORIGINAL = "/v1/original";
-const REPLACE = "/v1/replace";
+const REPLACE = "/v2/replace";
+const LEGACY_REPLACE = "/v1/replace";
 const SESSION_PROOF = "/v1/session-proof";
 const CONTENT_TYPE = "application/json";
 const PREPARATION_TIMEOUT_MS = 6000;
@@ -194,8 +195,13 @@ async function prepareWithinBudget(prepare, checkSession, signal) {
   }
 }
 
+function readKey(target) {
+  return `${target.library}\0${target.id}`;
+}
+
 async function serve(eagle, port, session, lifecycle) {
   const { active, invalidate, writeGate } = lifecycle;
+  const reads = writeGate.reads ??= new Map();
   const abort = new AbortController();
   const secret = Buffer.from(session.token, "ascii");
   const sockets = new Set();
@@ -218,6 +224,8 @@ async function serve(eagle, port, session, lifecycle) {
     atStage("write-gate");
     requireThat(!writeGate.busy, 409, "BUSY", "Replacement service is busy. Wait for Eagle to finish and check the panel before trying again");
     writeGate.busy = true;
+    let prepared;
+    let handedOff = false;
     try {
       const preparation = await prepareWithinBudget(async (checkPreparation) => {
         atStage("lookup");
@@ -225,39 +233,71 @@ async function serve(eagle, port, session, lifecycle) {
         atStage("replace-source");
         return replacement.prepareReplacement(item, target, checkPreparation, atStage, reject);
       }, check, signal);
-      const failure = await invokeReplacement(target.id, preparation, atStage);
-      check();
-      if (failure) reply(res, 502, { status: "unknown", diagnostic: { stage: "replace-sdk", ...failure } });
-      else reply(res, 200, { status: "applied" });
+      prepared = preparation.prepared;
+      preparation.check();
+      atStage("write-gate");
+      requireThat(!reads.has(readKey(target)), 409, "BUSY", "An original read for this item is in progress. Retry the replacement after the read ends");
+      atStage("replace-sdk");
+      writeGate.inFlight = { itemId: target.id, libraryPath: target.library, startedAt: Date.now() };
+      let result;
+      try {
+        result = prepared.invoke();
+      } catch (error) {
+        const failure = replacement.recordSdkFailure(writeGate, diagnostic(error, session.token));
+        return reply(res, 502, { status: "unknown", diagnostic: failure });
+      }
+      // The HTTP request owns no busy state or source handle after this point.
+      handedOff = true;
+      void replacement.settleReplacement(writeGate, prepared.file, result, session.token);
+      reply(res, 202, { status: "submitted" });
     } finally {
-      writeGate.busy = false;
-      writeGate.inFlight = null;
+      if (!handedOff) await replacement.releaseWrite(writeGate, prepared?.file);
     }
   }
-  async function invokeReplacement(itemId, { prepared, check }, atStage) {
+  async function readOriginal(target, res, check, atStage, signal) {
+    atStage("original-open");
+    const { inFlight } = writeGate;
+    requireThat(inFlight?.itemId !== target.id || inFlight.libraryPath !== target.library,
+      409, "BUSY", "Eagle is still replacing this original. Retry the read after Eagle finishes");
+    // Keep the verified read free of an overlapping write, even if lookup or streaming yields.
+    const key = readKey(target);
+    reads.set(key, (reads.get(key) ?? 0) + 1);
     try {
-      check();
-      atStage("replace-sdk");
-      writeGate.inFlight = { itemId, libraryPath: session.libraryPath, startedAt: Date.now() };
-      try {
-        const result = await prepared.invoke();
-        if (result !== undefined && result !== true) {
-          return { code: "UNEXPECTED_SDK_RESULT", message: "Eagle replaceFile returned an unsupported result" };
-        }
-      } catch (error) {
-        return diagnostic(error, session.token);
-      }
+      atStage("lookup");
+      const item = await lookup(target, check);
+      atStage("original-open");
+      const opened = await openOriginal(item, target.library, check);
+      await sendOriginal(res, opened, signal, check);
     } finally {
-      // Handle cleanup changes neither whether the SDK ran nor its result.
-      await prepared.file.close().catch(() => {});
+      const remaining = reads.get(key) - 1;
+      if (remaining === 0) reads.delete(key);
+      else reads.set(key, remaining);
     }
+  }
+  async function handleAuthorized(req, res, context) {
+    const { check, atStage, writing, signal } = context;
+    requireThat(req.url !== LEGACY_REPLACE, 409,
+      "PROTOCOL_MISMATCH", "Upgrade the Resource Records CLI to the version paired with this Eagle plugin");
+    atStage("session");
+    check();
+    requireThat(!writing || session.mode === "read-write", 403,
+      "READ_ONLY", "Start an authorized read-write session in the Eagle panel");
+    atStage("request");
+    const target = requestTarget(await readJson(req), writing);
+    // Match the SDK's captured spelling: folding path components can merge distinct libraries.
+    atStage("session");
+    requireThat(target.library === session.libraryPath, 409,
+      "WRONG_LIBRARY", "The request library differs from the authorized Eagle library");
+    check();
+    if (writing) return replace(target, res, check, atStage, signal);
+    return readOriginal(target, res, check, atStage, signal);
   }
   async function handle(req, res) {
     // Reject before body/SDK work. Once opened, a disconnected consumer also aborts its own stream.
     const transfer = new AbortController();
     res.once("close", () => transfer.abort());
     const check = () => checkSession(res, transfer.signal);
-    const writing = req.url === REPLACE;
+    const writing = req.url === REPLACE || req.url === LEGACY_REPLACE;
     let authenticated = false;
     let stage = "request";
     const atStage = (next) => { stage = next; };
@@ -266,33 +306,14 @@ async function serve(eagle, port, session, lifecycle) {
       requireThat(req.method === "POST" && (writing || req.url === ORIGINAL), 404);
       authenticate(req, actualPort, secret);
       authenticated = true;
-      stage = "session";
-      check();
-      requireThat(!writing || session.mode === "read-write", 403,
-        "READ_ONLY", "Start an authorized read-write session in the Eagle panel");
-      stage = "request";
-      const target = requestTarget(await readJson(req), writing);
-      // Match the SDK's captured spelling: folding path components can merge distinct libraries.
-      stage = "session";
-      requireThat(target.library === session.libraryPath, 409,
-        "WRONG_LIBRARY", "The request library differs from the authorized Eagle library");
-      check();
-      if (writing) {
-        await replace(target, res, check, atStage, transfer.signal);
-      } else {
-        stage = "lookup";
-        const item = await lookup(target, check);
-        stage = "original-open";
-        const opened = await openOriginal(item, target.library, check);
-        await sendOriginal(res, opened, transfer.signal, check);
-      }
+      await handleAuthorized(req, res, { check, atStage, writing, signal: transfer.signal });
     } catch (error) {
       rejectRequest(res, error, { writing, authenticated, stage, token: session.token });
     }
   }
   const server = http.createServer({ requestTimeout: 10000 }, (req, res) => void handle(req, res));
   function rejectExpectation(req, res) {
-    if (req.url === REPLACE) reply(res, 417, { status: "not_invoked" });
+    if (req.url === REPLACE || req.url === LEGACY_REPLACE) reply(res, 417, { status: "not_invoked" });
     else reply(res, req.url === ORIGINAL ? 417 : 404);
   }
   server.on("checkContinue", rejectExpectation);
@@ -327,7 +348,7 @@ function rejectRequest(res, error, context) {
   const payload = { status: writing ? "not_invoked" : "rejected" };
   if (authenticated) {
     payload.diagnostic = { stage, ...diagnostic(error, token) };
-    if (error instanceof Rejected && error.code === "BUSY") payload.reason = "busy";
+    if (writing && error instanceof Rejected && error.code === "BUSY") payload.reason = "busy";
   }
   reply(res, status, payload);
 }

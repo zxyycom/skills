@@ -1,4 +1,5 @@
 //! Explicit publication and recovery of the library-external main index.
+mod confirmation;
 mod evidence;
 mod recovery;
 mod state;
@@ -11,6 +12,7 @@ use crate::resource_records::eagle::{
     service::{DisplayOutcome, DisplayResult},
     sha,
 };
+use confirmation::confirm_from;
 use evidence::{Mark, Observed};
 use recovery::restore_from;
 use serde::Serialize;
@@ -26,7 +28,7 @@ pub(in crate::resource_records::eagle) struct ReplaceRequest<'a> {
 }
 
 pub(in crate::resource_records::eagle) enum ReplaceOutcome {
-    Applied,
+    Submitted,
     NotInvoked(String),
     Unknown(String),
 }
@@ -61,10 +63,14 @@ enum LocalStage {
 )]
 enum IndexStage {
     NotAttempted,
-    Published {
-        target_sha256: String,
+    Submitted {
+        candidate_sha256: String,
     },
-    Reconciled {
+    Pending {
+        candidate_sha256: String,
+        detail: String,
+    },
+    Confirmed {
         target_sha256: String,
     },
     Unchanged {
@@ -86,7 +92,8 @@ enum IndexStage {
 #[serde(tag = "status", rename_all = "camelCase")]
 enum DisplayStage {
     NotAttempted,
-    Complete { items: Vec<DisplayResult> },
+    Submitted { items: Vec<DisplayResult> },
+    Unchanged { items: Vec<DisplayResult> },
     Incomplete { items: Vec<DisplayResult> },
     Failed { detail: String },
 }
@@ -110,6 +117,7 @@ impl Report {
             && !matches!(
                 self.index,
                 IndexStage::Unknown { .. }
+                    | IndexStage::Pending { .. }
                     | IndexStage::NotInvoked { .. }
                     | IndexStage::NotAttempted
             )
@@ -119,28 +127,33 @@ impl Report {
             )
     }
 
-    fn display_if_confirmed(&mut self, eagle: &Eagle, snapshot: &LocalSnapshot) {
-        if self.state_error.is_some()
-            || !matches!(
-                self.index,
-                IndexStage::Published { .. }
-                    | IndexStage::Unchanged { .. }
-                    | IndexStage::Reconciled { .. }
-            )
-        {
+    fn update_display(&mut self, eagle: &Eagle, snapshot: &LocalSnapshot) {
+        self.body_violations = LocalIndex::body_violations(&snapshot.manifest);
+        if !self.body_violations.is_empty() {
             return;
         }
         self.display = match eagle.sync_published_display(&snapshot.manifest, &self.item_id) {
-            Ok(items)
-                if items
-                    .iter()
-                    .all(|item| matches!(item.outcome, DisplayOutcome::Succeeded { .. })) =>
-            {
-                DisplayStage::Complete { items }
-            }
-            Ok(items) => DisplayStage::Incomplete { items },
+            Ok(items) => DisplayStage::from_items(items),
             Err(detail) => DisplayStage::Failed { detail },
         };
+    }
+}
+
+impl DisplayStage {
+    fn from_items(items: Vec<DisplayResult>) -> Self {
+        let mut submitted = false;
+        for item in &items {
+            match item.outcome {
+                DisplayOutcome::Submitted { .. } => submitted = true,
+                DisplayOutcome::Unchanged { .. } => {}
+                _ => return Self::Incomplete { items },
+            }
+        }
+        if submitted {
+            Self::Submitted { items }
+        } else {
+            Self::Unchanged { items }
+        }
     }
 }
 
@@ -164,6 +177,15 @@ pub(in crate::resource_records) fn restore(local: &LocalIndex) -> Result<Report,
     restore_from(local, &eagle, Journal::open(local, &item)?)
 }
 
+pub(in crate::resource_records) fn confirm(
+    local: &LocalIndex,
+    display: bool,
+) -> Result<Report, String> {
+    let item = fixed_id_from_env()?.ok_or(index::INDEX_REQUIRED)?;
+    let eagle = local.open_media()?;
+    confirm_from(local, &eagle, Journal::open(local, &item)?, display)
+}
+
 struct Sync<'a> {
     local: &'a LocalIndex,
     eagle: &'a Eagle,
@@ -176,16 +198,25 @@ impl Sync<'_> {
         if journal.restoring_from().is_some() {
             return Err("Eagle RESTORE_CONFLICT: interrupted local install; complete explicit restore before publishing".into());
         }
-        match reconcile(self.local, self.eagle, &journal, &mut report)? {
-            Reconciliation::None => {}
-            Reconciliation::Confirmed(observed) => {
-                report.state_error =
-                    accept_candidate(self.local, &mut journal, observed.mark).err();
-                if report.state_error.is_some() {
-                    return Ok(report);
+        if let Some(pending) = journal.pending_receipt() {
+            let candidate_sha256 = pending.candidate.target_sha256.clone();
+            let action = "run `sync --confirm` on this fixed target";
+            report.index = if pending.submitted {
+                IndexStage::Pending {
+                    candidate_sha256,
+                    detail: format!("replacement already submitted; {action}"),
                 }
-            }
-            Reconciliation::Blocked => return Ok(report),
+            } else {
+                let detail = pending
+                    .unknown
+                    .as_deref()
+                    .unwrap_or("no replacement response was recorded");
+                IndexStage::Unknown {
+                    candidate_sha256,
+                    detail: format!("{detail}; {action}"),
+                }
+            };
+            return Ok(report);
         }
         self.publish_snapshot(&mut journal, &mut report)?;
         Ok(report)
@@ -207,16 +238,12 @@ impl Sync<'_> {
             .confirmed()
             .filter(|m| m.manifest_sha256 == mark.manifest_sha256)
         {
-            // Preserve a reconciliation reported by this sync; otherwise the replica is unchanged.
-            if !matches!(report.index, IndexStage::Reconciled { .. }) {
-                report.index = IndexStage::Unchanged {
-                    target_sha256: current.target_sha256.clone(),
-                };
-            }
+            report.index = IndexStage::Unchanged {
+                target_sha256: current.target_sha256.clone(),
+            };
         } else {
             self.replace(journal, &snapshot, mark, report)?;
         }
-        report.display_if_confirmed(self.eagle, &snapshot);
         Ok(())
     }
 
@@ -247,24 +274,22 @@ impl Sync<'_> {
             source: &source,
             expected_sha256: self.expected,
         });
-        self.record_replacement(journal, mark, outcome, report);
+        Self::record_replacement(journal, mark, outcome, report);
         Ok(())
     }
 
     fn record_replacement(
-        &self,
         journal: &mut Journal,
         mark: Mark,
         outcome: ReplaceOutcome,
         report: &mut Report,
     ) {
         report.state_error = match outcome {
-            ReplaceOutcome::Applied => {
-                report.index = IndexStage::Published {
-                    target_sha256: mark.target_sha256.clone(),
+            ReplaceOutcome::Submitted => {
+                report.index = IndexStage::Submitted {
+                    candidate_sha256: mark.target_sha256,
                 };
-                // On journal failure the pre-call pending evidence still blocks a blind replay.
-                accept_candidate(self.local, journal, mark)
+                journal.record_submitted()
             }
             ReplaceOutcome::NotInvoked(detail) => {
                 report.index = IndexStage::NotInvoked { detail };
@@ -283,59 +308,4 @@ impl Sync<'_> {
         }
         .err();
     }
-}
-
-enum Reconciliation {
-    None,
-    Confirmed(Box<Observed>),
-    Blocked,
-}
-
-fn reconcile(
-    local: &LocalIndex,
-    eagle: &Eagle,
-    journal: &Journal,
-    report: &mut Report,
-) -> Result<Reconciliation, String> {
-    let Some(candidate) = journal.pending()? else {
-        return Ok(Reconciliation::None);
-    };
-    let detail = match read_candidate(local, eagle, journal.item(), &candidate.target_sha256) {
-        Ok(mut observed) => {
-            observed.mark.local_revision = candidate.local_revision;
-            report.index = IndexStage::Reconciled {
-                target_sha256: observed.mark.target_sha256.clone(),
-            };
-            return Ok(Reconciliation::Confirmed(Box::new(observed)));
-        }
-        Err(error) => error,
-    };
-    report.index = IndexStage::Unknown {
-        candidate_sha256: candidate.target_sha256,
-        detail,
-    };
-    Ok(Reconciliation::Blocked)
-}
-
-fn read_candidate(
-    local: &LocalIndex,
-    eagle: &Eagle,
-    item: &str,
-    expected: &str,
-) -> Result<Observed, String> {
-    let bytes = eagle.read_original_bytes(item, index::MAX_INDEX)?;
-    let actual = sha(&bytes);
-    if actual != expected {
-        return Err(format!(
-            "observed {actual}; neither a prior nor a third digest proves the SDK did not apply; do not replay"
-        ));
-    }
-    Observed::decode(local, eagle, item, bytes)
-}
-
-fn accept_candidate(local: &LocalIndex, journal: &mut Journal, mark: Mark) -> Result<(), String> {
-    let path = journal.candidate(&mark.target_sha256);
-    local.edit()?.record_seen_high_water(mark.high_water)?;
-    journal.confirm(mark)?;
-    state::remove_candidate(&path)
 }

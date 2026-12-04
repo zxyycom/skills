@@ -1,6 +1,6 @@
 use super::{
     Output,
-    args::{HELP, is_command, parse_args},
+    args::{HELP, SyncRead, is_command, parse_args},
     run,
 };
 use serde_json::{Value, json};
@@ -28,6 +28,12 @@ fn fail(command: &str, message: &str, status: i32) -> Value {
         (
             "wrong-library",
             "核对显式库路径、库身份与活动库；不要继续写入",
+        )
+    } else if message.starts_with("Eagle REPLICA_BUSY:") || message.starts_with("Eagle EDIT_BUSY:")
+    {
+        (
+            "busy",
+            "等占用任务退出后按原意图重试；有未决回执时先用 sync --confirm",
         )
     } else {
         ("resource-error", command_recovery(command))
@@ -107,18 +113,26 @@ fn execute(a: super::args::Args) -> i32 {
 }
 
 fn output_recovery(a: &super::args::Args) -> Option<&'static str> {
-    match (a.command.as_str(), a.apply) {
-        ("maintenance", false) if a.positionals.first().is_some_and(|s| s == "sync-name") => {
+    match (a.command.as_str(), a.apply, a.sync_read) {
+        ("maintenance", false, _) if a.positionals.first().is_some_and(|s| s == "sync-name") => {
             Some("item name may have been updated; check it before retrying")
         }
-        ("maintenance", true) => {
+        ("maintenance", true, _) => {
             Some("index may have been committed or unchanged; use maintenance to check")
         }
-        ("batch", true) => Some(
+        ("batch", true, _) => Some(
             "batch may have changed the library; check current library state before retry; do not replay blindly",
         ),
-        ("sync", _) => Some("fixed index or display may have changed; reconcile before retrying"),
-        ("restore", _) => Some("local main JSON may have been restored; inspect before retrying"),
+        ("sync", _, Some(SyncRead::Confirm)) => {
+            Some("inspect the fixed replica via explicit confirmation")
+        }
+        ("sync", _, Some(SyncRead::Display)) => {
+            Some("item displays may have changed; inspect before retrying")
+        }
+        ("sync", _, None) => Some("replacement may have been submitted; check with sync --confirm"),
+        ("restore", _, _) => {
+            Some("local main JSON may have been restored; inspect before retrying")
+        }
         _ => None,
     }
 }

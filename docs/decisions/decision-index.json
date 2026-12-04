@@ -193,7 +193,8 @@
       "261201-separate-candidate-scaffold-and-body-readiness": "sha256:21fc97b7c94a62683de1592a1f00016ff02f813dde0b1bfdba71c08a059cf8ef",
       "261201-unify-record-candidate-lifecycle-through-actions": "sha256:e5822b0678f785358af2ae7a5a81cd8c0b9d7ea0c6844cf96312c79177e366fa",
       "261203-eagle-local-main-index-and-explicit-replica": "sha256:7fb0f020eb15e7487e7437d48b513ab984072368b76596e35e40cb882a861dc4",
-      "261204-eagle-confirm-replacement-by-sdk-completion": "sha256:a47ad6dc1406b658a52cb4449d6012e1477bf03be833832dfd1b52e36dead175",
+      "261204-eagle-confirm-replacement-by-sdk-completion": "sha256:f6b6dfcabf74d11a41efb7b1d1cff741ecba9b146de28d4cb786060c8d218d17",
+      "261204-submit-eagle-writes-and-confirm-on-demand": "sha256:7734181b76af8eec2a6e49db775071aaf55b9b89f67c69aff631be7bc502512d",
       "activate-release-gate-checks-by-tag": "sha256:c149011e8923bd0524897d264597087f1ea7448ce39d2eeca47fb9b6d37ef5be",
       "aggregate-parent-task-completion": "sha256:f7e64043c31dcdc9d9b45166238e5295b1f04fa3b33dd74ee10bc918268275f9",
       "align-agent-lifecycle-with-task-slices": "sha256:4f902de0d52961fa76c9ba013d54186ad600e819d6ee93d215f3a41417e9cbc9",
@@ -4414,9 +4415,9 @@
     },
     "261204-eagle-confirm-replacement-by-sdk-completion": {
       "name": "eagle-confirm-replacement-by-sdk-completion",
-      "sourcePath": "261204-eagle-confirm-replacement-by-sdk-completion.md",
+      "sourcePath": "archive/261204-eagle-confirm-replacement-by-sdk-completion.md",
       "title": "Eagle 固定副本按目标 SDK 的完成语义确认发布",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-04T14:50:21Z",
       "purpose": "让 CLI 准确确认固定副本的单次发布，并保留可独立核对的本地编辑、媒体与展示证据。",
@@ -4431,6 +4432,28 @@
           "type": "修订",
           "target": "261203-eagle-local-main-index-and-explicit-replica",
           "summary": "保留主索引与未知对账，按可核实的 SDK 完成语义确认"
+        }
+      ]
+    },
+    "261204-submit-eagle-writes-and-confirm-on-demand": {
+      "name": "submit-eagle-writes-and-confirm-on-demand",
+      "sourcePath": "261204-submit-eagle-writes-and-confirm-on-demand.md",
+      "title": "Eagle 写入按受理交付并按需确认",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-04T16:16:43Z",
+      "purpose": "批量整理可在提交后继续，按需确认副本和媒体结果。",
+      "background": "宿主刷新缩略图和逐条写后回读会延长前台等待，调用者可以凭条目和摘要另行查证。",
+      "decision": "区分副本受理、显式确认与展示。媒体导入用原生条目 ID 登记，外部结果按需回查。",
+      "tags": [
+        "eagle",
+        "resource-records"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261204-eagle-confirm-replacement-by-sdk-completion",
+          "summary": "保留单次调用、主索引和未知对账，分开前台受理、独立确认及原生展示"
         }
       ]
     },

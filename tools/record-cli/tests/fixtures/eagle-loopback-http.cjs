@@ -35,13 +35,17 @@ function request(port, route, method, headers, body) {
   });
 }
 
-async function post(port, token, route, value) {
+function postRaw(port, token, route, value) {
   const body = Buffer.from(JSON.stringify(value));
-  const response = await request(port, route, "POST", {
+  return request(port, route, "POST", {
     authorization: `Bearer ${token}`,
     "content-type": "application/json",
     "content-length": body.length
   }, body);
+}
+
+async function post(port, token, route, value) {
+  const response = await postRaw(port, token, route, value);
   return { code: response.code, body: JSON.parse(response.body) };
 }
 
@@ -52,4 +56,4 @@ function challenge(port, nonce) {
   });
 }
 
-module.exports = { challenge, post };
+module.exports = { challenge, post, postRaw };

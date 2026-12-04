@@ -32,7 +32,11 @@ function createController(eagle, { settings, onChange = () => {} } = {}) {
     port: phase === "running" ? port : null,
     libraryPath: current?.libraryPath ?? localPath(eagle.library?.path),
     mode: current?.mode ?? null,
-    inFlight: writeGate.inFlight ? { ...writeGate.inFlight } : null
+    inFlight: writeGate.inFlight ? { ...writeGate.inFlight } : null,
+    lastReplacementFailure: writeGate.lastFailure ? {
+      ...writeGate.lastFailure,
+      diagnostic: { ...writeGate.lastFailure.diagnostic }
+    } : null
   });
   function show(next, notice = "", { error, conflict = false } = {}) {
     phase = next;

@@ -1,4 +1,4 @@
-//! Import/reuse verifies original bytes from the transport, never the metadata path.
+//! Add receipts and independent verification through the original stream.
 
 use super::*;
 use crate::resource_records::eagle::http::{CallError, Original, Tool};
@@ -135,32 +135,24 @@ fn check(
     }
     let (result, expected_imports) = action.invoke(&eagle, &reg);
     assert_eq!(imports.get(), expected_imports);
+    if expected_imports > 0 {
+        assert_eq!(reads.get(), 0);
+    }
     result
 }
 
 #[test]
-fn synthetic_import_confirms_stream_hash_and_trusted_name_and_refuses_internal_source() {
+fn native_import_accepts_id_without_reading_original_and_refuses_internal_source() {
     assert_eq!(
         check(
             Action::Import,
             Some("original.png"),
             "renamed.png",
-            BYTES,
+            b"changed",
             false
         )
         .unwrap(),
         ITEM
-    );
-    assert!(
-        check(
-            Action::Import,
-            Some("original.png"),
-            "original.png",
-            b"changed",
-            false
-        )
-        .unwrap_err()
-        .contains("WRITE_UNVERIFIED")
     );
     assert!(
         check(

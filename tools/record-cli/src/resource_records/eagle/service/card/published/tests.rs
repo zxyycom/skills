@@ -66,9 +66,18 @@ fn single_display_is_exact_and_never_adopts_unbound_or_alias_items() {
     let results = eagle.sync_published_display(&snapshot, "FIXED").unwrap();
     assert_eq!(
         json!(results),
-        json!([{"itemId":"A","status":"succeeded","nameTags":"verified"}])
+        json!([{"itemId":"A","status":"submitted","nameTags":"submitted"}])
     );
     let state = fixture.0.borrow();
+    assert!(
+        state
+            .calls
+            .iter()
+            .skip_while(|tool| !matches!(tool, Tool::WebUpdate))
+            .all(|tool| !matches!(tool, Tool::WebCard)),
+        "unexpected card readback: {:?}",
+        state.calls
+    );
     assert_eq!(
         state.attempts,
         [
@@ -159,7 +168,7 @@ fn recognized_legacy_identity_needs_matching_filename_and_receipt_before_erasure
     let failed = |snapshot: &Value| {
         let results = eagle.sync_published_display(snapshot, "FIXED").unwrap();
         let result = outcome_for(&results, "A");
-        assert_eq!(result["status"], "failed");
+        assert_eq!(result["status"], "notSubmitted");
         assert!(
             result["detail"]
                 .as_str()
@@ -183,7 +192,7 @@ fn recognized_legacy_identity_needs_matching_filename_and_receipt_before_erasure
             &eagle.sync_published_display(&snapshot, "FIXED").unwrap(),
             "A"
         )["status"],
-        "succeeded"
+        "submitted"
     );
     assert_eq!(fixture.0.borrow().items["A"]["annotation"], "");
     assert_eq!(
@@ -192,8 +201,8 @@ fn recognized_legacy_identity_needs_matching_filename_and_receipt_before_erasure
     );
     assert_eq!(
         eagle.sync_published_display(&snapshot, "FIXED").unwrap()[0].outcome,
-        DisplayOutcome::Succeeded {
-            name_tags: NameTags::Verified
+        DisplayOutcome::Unchanged {
+            name_tags: NameTags::Unchanged
         }
     );
     assert_eq!(fixture.0.borrow().attempts.len(), 1);
@@ -211,7 +220,7 @@ fn recognized_legacy_identity_needs_matching_filename_and_receipt_before_erasure
             &eagle.sync_published_display(&snapshot, "FIXED").unwrap(),
             "A"
         )["status"],
-        "succeeded"
+        "submitted"
     );
     assert_eq!(fixture.0.borrow().items["A"]["annotation"], "");
 }
@@ -224,18 +233,22 @@ fn display_conflicts_and_partial_native_failures_are_reported_per_item() {
     let (fixture, eagle, _temp) = Fixture::new();
     let snapshot = partial_failures_snapshot(&fixture);
     let results = eagle.sync_published_display(&snapshot, "FIXED").unwrap();
-    for id in ["AMBIGUOUS", "DELETED", "FIXED", "NOT-SENT", "REJECTED"] {
-        assert_eq!(outcome_for(&results, id)["status"], "failed", "{id}");
+    for id in ["AMBIGUOUS", "DELETED", "FIXED", "NOT-SENT"] {
+        assert_eq!(outcome_for(&results, id)["status"], "notSubmitted", "{id}");
     }
-    for id in ["LOST", "TRUNCATED"] {
-        assert_eq!(outcome_for(&results, id)["status"], "unknown", "{id}");
+    assert_eq!(outcome_for(&results, "REJECTED")["status"], "rejected");
+    assert_eq!(outcome_for(&results, "LOST")["status"], "unknown");
+    for id in ["TRUNCATED", "ZZ-OK"] {
+        assert_eq!(outcome_for(&results, id)["status"], "submitted", "{id}");
     }
-    assert_eq!(outcome_for(&results, "ZZ-OK")["status"], "succeeded");
     assert_partial_writes(&fixture);
     fixture.0.borrow_mut().behaviors.clear();
     let retried = eagle.sync_published_display(&snapshot, "FIXED").unwrap();
-    for id in ["LOST", "NOT-SENT", "REJECTED", "TRUNCATED", "ZZ-OK"] {
-        assert_eq!(outcome_for(&retried, id)["status"], "succeeded", "{id}");
+    for id in ["LOST", "ZZ-OK"] {
+        assert_eq!(outcome_for(&retried, id)["status"], "unchanged", "{id}");
+    }
+    for id in ["NOT-SENT", "REJECTED", "TRUNCATED"] {
+        assert_eq!(outcome_for(&retried, id)["status"], "submitted", "{id}");
     }
     let state = fixture.0.borrow();
     for id in ["REJECTED", "TRUNCATED"] {
@@ -279,7 +292,7 @@ fn wrong_logical_library_and_active_library_switch_never_write() {
     snapshot["libraryId"] = json!(LIB);
     fixture.0.borrow_mut().switch_after_get = true;
     let results = eagle.sync_published_display(&snapshot, "FIXED").unwrap();
-    assert_eq!(outcome_for(&results, "A")["status"], "failed");
+    assert_eq!(outcome_for(&results, "A")["status"], "notSubmitted");
     assert!(
         outcome_for(&results, "A")["detail"]
             .as_str()

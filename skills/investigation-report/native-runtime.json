@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "role": "investigation-report",
-  "runtimeVersion": "0.2.29",
-  "sourceHash": "5d4ad0ea6bf39004c23ed68f0a85ed5be003ca05dfcfb8ffd12d5333a3884e8b",
+  "runtimeVersion": "0.2.30",
+  "sourceHash": "5ed278d958d88c08f7ef0b33238660916f0896d3bd4084cdfb59385dee153485",
   "targets": [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc"

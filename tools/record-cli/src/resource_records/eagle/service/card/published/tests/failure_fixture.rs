@@ -42,6 +42,7 @@ pub(super) fn assert_partial_writes(fixture: &Fixture) {
     assert_eq!(state.attempts.len(), 5);
     assert_eq!(state.items["LOST"]["annotation"], "exact body");
     assert_eq!(state.items["REJECTED"]["annotation"], "manual");
+    assert_eq!(state.items["TRUNCATED"]["annotation"], "exact bod");
     let patch = state
         .attempts
         .iter()

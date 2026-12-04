@@ -72,8 +72,8 @@ dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 1
 dt, .hint { color: var(--subtle); }
 dt { font-size: 13px; }
 .library { grid-column: 1 / -1; }
-#library, .notice, #item-id, #waiting-library { overflow-wrap: anywhere; }
-#library, #waiting-library { user-select: text; }
+#library, .notice, #item-id, #waiting-library, .replacement-failure { overflow-wrap: anywhere; }
+#library, #waiting-library, .replacement-failure { user-select: text; }
 
 .notice, .waiting {
   background: var(--warning-bg);
@@ -81,8 +81,8 @@ dt { font-size: 13px; }
 }
 
 .notice { margin-top: 10px; padding: 8px 10px; border-radius: 6px; }
-.notice.error { background: var(--danger-bg); color: var(--danger); }
-.waiting p + p { margin-top: 4px; }
+.notice.error, .replacement-failure { background: var(--danger-bg); color: var(--danger); }
+.waiting p + p, .replacement-failure p + p { margin-top: 4px; }
 .waiting-title { font-weight: 700; }
 
 .settings-fields, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }

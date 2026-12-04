@@ -1,7 +1,7 @@
 ---
 title: Eagle 固定副本按目标 SDK 的完成语义确认发布
 id: 261204-eagle-confirm-replacement-by-sdk-completion
-status: active
+status: archived
 alignment: aligned
 createdAt: 2026-12-04T14:50:21Z
 purpose: 让 CLI 准确确认固定副本的单次发布，并保留可独立核对的本地编辑、媒体与展示证据。

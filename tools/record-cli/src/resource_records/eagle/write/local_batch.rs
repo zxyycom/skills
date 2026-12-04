@@ -188,6 +188,7 @@ fn record_saved(report: &mut Report, claims: &Claims, revision: &str, candidate:
                 .as_object_mut()
                 .expect("receipt evidence is an object")
                 .extend(import);
+            evidence["originalVerified"] = json!(false);
         }
         evidence["revision"] = json!(revision);
         evidence["localCommitted"] = json!(true);
@@ -206,7 +207,7 @@ fn record_stopped(report: &mut Report, claims: &Claims, count: usize, failure: F
                 i,
                 ItemStatus::NotApplied,
                 Some(format!(
-                    "Eagle imported; local index not committed: {}",
+                    "Eagle import ID known; local index not committed: {}",
                     failure.reason
                 )),
                 Some(evidence),

@@ -19,6 +19,8 @@ struct Claim {
     _held: File,
     path: PathBuf,
     receipt: Receipt,
+    // Evidence for this invocation. A durable item ID can come from Add alone.
+    original_verified: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -80,6 +82,7 @@ impl Claims {
                 ImportState::Confirmed { item_id } => {
                     result["importStatus"] = json!("confirmed");
                     result["itemId"] = json!(item_id);
+                    result["originalVerified"] = json!(claim.original_verified);
                 }
             }
             result["registrationKey"] = json!(claim.receipt.registration_key);
@@ -136,6 +139,7 @@ impl Claim {
             _held: held,
             path,
             receipt,
+            original_verified: false,
         };
         if changed {
             claim.persist()?;
@@ -154,43 +158,41 @@ impl Claim {
         let mut attempted = reg.clone();
         attempted.reference.clone_from(&self.receipt.reference);
         if let ImportState::Confirmed { item_id } = &self.receipt.state {
-            return media.verify_confirmed(item_id, &attempted);
+            media.verify_confirmed(item_id, &attempted)?;
+            self.original_verified = true;
+            return Ok(());
         }
-        let item_id = self.find_or_add(&attempted, pending, media)?;
-        self.confirm(item_id)
-    }
-
-    fn find_or_add(
-        &mut self,
-        reg: &Registration,
-        pending: bool,
-        media: &impl Media,
-    ) -> Result<String, String> {
-        match media.discover(reg, pending)? {
-            Some(id) => Ok(id),
+        match media.discover(&attempted, pending)? {
+            Some(id) => self.confirm(id, true),
             None if pending => Err(
                 "Eagle IMPORT_UNCONFIRMED: no uniquely verified prior import; do not reimport"
                     .into(),
             ),
             None => {
-                self.receipt.state = ImportState::Unknown;
-                if let Err(error) = self.persist() {
-                    // The write-ahead guard failed; Add has not been attempted.
-                    self.receipt.state = ImportState::Prepared;
-                    return Err(error);
-                }
-                media.import(reg)
+                let id = self.send_add(&attempted, media)?;
+                self.confirm(id, false)
             }
         }
     }
 
-    fn confirm(&mut self, item_id: String) -> Result<(), String> {
+    fn send_add(&mut self, reg: &Registration, media: &impl Media) -> Result<String, String> {
+        self.receipt.state = ImportState::Unknown;
+        if let Err(error) = self.persist() {
+            // The write-ahead guard failed; Add has not been attempted.
+            self.receipt.state = ImportState::Prepared;
+            return Err(error);
+        }
+        media.import(reg)
+    }
+
+    fn confirm(&mut self, item_id: String, original_verified: bool) -> Result<(), String> {
         if !crate::resource_records::eagle::valid_item_id(&item_id) {
             return Err("Eagle IMPORT_UNCONFIRMED: invalid Eagle item ID".into());
         }
-        // A verified import is observable even if writing its receipt fails.
+        // The item ID is observable even if writing its receipt fails.
         // The prior on-disk Unknown still requires reconciliation on retry.
         self.receipt.state = ImportState::Confirmed { item_id };
+        self.original_verified = original_verified;
         self.persist()
     }
 

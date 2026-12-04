@@ -40,3 +40,32 @@ fn explicit_replica_cli_requires_fixed_binding_and_refuses_sync_without_a_writab
     assert_eq!(fs::read_to_string(&main).unwrap(), bytes);
     assert!(!root.path().join("not-opened.library").exists());
 }
+
+#[test]
+fn replica_cli_validates_independent_submit_confirm_and_display_intent() {
+    let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let digest = "a".repeat(64);
+    for args in [
+        vec!["sync", "--confirm", "--display"],
+        vec!["sync", "--display", "--expected-target-sha256", &digest],
+        vec!["sync", "--confirm", "--expected-target-sha256", &digest],
+    ] {
+        let result = run(root.path(), Some("FIXED"), &args, 2);
+        assert!(
+            result["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("mutually exclusive")
+        );
+    }
+    for flag in ["--confirm", "--display"] {
+        let result = run(root.path(), Some("FIXED"), &["sync", flag], 1);
+        assert!(
+            result["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("no pending or previously confirmed snapshot")
+        );
+    }
+    assert!(!root.path().join("main.json").exists());
+}

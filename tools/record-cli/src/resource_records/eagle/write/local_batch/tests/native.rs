@@ -15,12 +15,17 @@ struct NativeState {
     items: Vec<(Value, Vec<u8>, String)>,
     calls: usize,
     lose_first_add: bool,
+    forbid_readback: bool,
     shift_main_revision: Option<PathBuf>,
 }
 
 impl Transport for NativeFixture {
     fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError> {
         let mut state = self.state.borrow_mut();
+        assert!(
+            !state.forbid_readback || state.calls == 0,
+            "normal registration made a call after Add: {tool:?}"
+        );
         match tool {
             Tool::AppInfo => Ok(json!({"libraryPath":self.library})),
             Tool::Get => {
@@ -48,6 +53,13 @@ impl Transport for NativeFixture {
                 let filename = path.file_name().unwrap().to_str().unwrap().to_owned();
                 let id = format!("Native{}", state.calls);
                 state.items.push((json!({"id":id,"isDeleted":false,"tags":input["tags"],"annotation":input["annotation"]}), bytes, filename));
+                if let Some(path) = state.shift_main_revision.take() {
+                    let index = LocalIndex::bind(&self.library, "demo", &path).unwrap();
+                    let lock = index.edit().unwrap();
+                    let mut bytes = lock.read().unwrap().unwrap().bytes;
+                    bytes.push(b' ');
+                    lock.write_bytes(bytes).unwrap();
+                }
                 if state.calls == 1 && state.lose_first_add {
                     return Err(CallError::Unconfirmed(
                         "synthetic response lost after Add".into(),
@@ -62,14 +74,11 @@ impl Transport for NativeFixture {
     fn original(&self, library: &Path, id: &str) -> Result<Original, String> {
         assert_eq!(library, self.library);
         assert!(valid_item_id(id));
-        let mut state = self.state.borrow_mut();
-        if let Some(path) = state.shift_main_revision.take() {
-            let index = LocalIndex::bind(library, "demo", &path).unwrap();
-            let lock = index.edit().unwrap();
-            let mut bytes = lock.read().unwrap().unwrap().bytes;
-            bytes.push(b' ');
-            lock.write_bytes(bytes).unwrap();
-        }
+        let state = self.state.borrow();
+        assert!(
+            !state.forbid_readback,
+            "normal registration read Eagle bytes"
+        );
         let (_, bytes, basename) = state
             .items
             .iter()
@@ -102,6 +111,37 @@ fn run_native(fixture: &Fixture, state: &Rc<RefCell<NativeState>>, request: &Req
 }
 
 #[test]
+fn native_add_receipt_commits_without_readback_even_with_a_later_pack() {
+    let fixture = Fixture::new(0);
+    let request = Request::parse_eagle(
+        "library_id: demo\noperations:\n- {action: register, ref: 'Asset@v1', title: Original, source: asset.bin}\n- {action: pack-create, ref: 'Pack@v1', title: Pack, members: [{id: asset, target: 'Asset@v1'}]}\n",
+        &fixture.request,
+        None,
+    )
+    .unwrap();
+    let state = Rc::new(RefCell::new(NativeState {
+        forbid_readback: true,
+        ..Default::default()
+    }));
+    let report = run_native(&fixture, &state, &request);
+    assert_eq!(report["status"], "applied", "{report}");
+    let evidence = &report["operations"][0]["evidence"];
+    assert_eq!(evidence["importStatus"], "confirmed");
+    assert_eq!(evidence["itemId"], "Native1");
+    assert_eq!(evidence["originalVerified"], false);
+    assert_eq!(evidence["localCommitted"], true);
+    let snapshot = fixture.index.require().unwrap();
+    assert_eq!(
+        snapshot.manifest["resources"][0]["versions"][0]["file"]["objectId"],
+        "Native1"
+    );
+    assert_eq!(
+        snapshot.manifest["resources"][1]["versions"][0]["pack"],
+        json!([{"id":"asset","target":"Asset@v1","sha256":sha(b"media")}])
+    );
+}
+
+#[test]
 fn native_add_sends_marker_with_original_and_recovers_lost_response_by_id_and_bytes() {
     let fixture = Fixture::new(0);
     let request = fixture.auto("native", "");
@@ -129,6 +169,10 @@ fn native_add_sends_marker_with_original_and_recovers_lost_response_by_id_and_by
     state.borrow_mut().items[0].1 = b"media".to_vec();
     let recovered = invoke(&request);
     assert_eq!(recovered["operations"][0]["evidence"]["itemId"], "Native1");
+    assert_eq!(
+        recovered["operations"][0]["evidence"]["originalVerified"],
+        true
+    );
     assert_eq!(state.borrow().calls, 1);
     assert_eq!(recovered["status"], "applied", "{recovered}");
 }
@@ -153,6 +197,10 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
         stopped["operations"][0]["evidence"]["importStatus"], "confirmed",
         "{stopped}"
     );
+    assert_eq!(
+        stopped["operations"][0]["evidence"]["originalVerified"],
+        false
+    );
     let uncommitted = fixture.index.require().unwrap().bytes;
     let request = fixture.auto("receipt", "");
     {
@@ -170,6 +218,10 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
         "{wrong}"
     );
     assert_eq!(fixture.index.require().unwrap().bytes, uncommitted);
+    assert_eq!(
+        wrong["operations"][0]["evidence"]["originalVerified"],
+        false
+    );
     state.borrow_mut().items[0].0["id"] = json!("Native1");
     state.borrow_mut().items[0].1 = b"changed bytes".to_vec();
     let wrong = run_native(&fixture, &state, &request);
@@ -185,6 +237,10 @@ fn confirmed_receipt_recovers_after_display_overwrites_note() {
     let recovered = run_native(&fixture, &state, &request);
     assert_eq!(recovered["status"], "applied", "{recovered}");
     assert_eq!(recovered["operations"][0]["evidence"]["itemId"], "Native1");
+    assert_eq!(
+        recovered["operations"][0]["evidence"]["originalVerified"],
+        true
+    );
     assert_eq!(state.borrow().calls, 1);
 }
 
