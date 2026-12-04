@@ -1,18 +1,62 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<title>Eagle 本机原件服务</title>
-<h1>本机原件服务</h1>
-<p id="status" role="status">正在核对设置…</p>
-<form id="settings">
-  <p><label>端口 <input type="number" name="port" min="1" max="65535" step="1" required disabled></label>
-    <button type="submit" id="save" disabled>保存端口</button></p>
-  <p><label>模式 <select name="mode" disabled><option value="read">只读</option>
-    <option value="read-write">读写</option></select></label></p>
-  <p><button type="button" id="start" disabled>启动当前库</button>
-    <button type="button" id="stop" disabled>停止服务</button></p>
-</form>
-<p>会话绑定库：<span id="library">—</span></p>
-<p>切换模式前须先停止服务。关闭面板或切换库后，须手动再次启动。</p>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eagle 本机原件服务</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<main>
+  <h1>本机原件服务</h1>
+  <section class="card" aria-label="会话详情">
+    <p id="status" class="status" role="status" tabindex="-1">正在核对设置…</p>
+    <dl>
+      <div class="library"><dt id="library-label">当前 Eagle 库</dt><dd id="library">—</dd></div>
+      <div><dt>会话权限</dt><dd id="permission">—</dd></div>
+      <div><dt>本机端口</dt><dd id="actual-port">—</dd></div>
+    </dl>
+    <p id="notice" class="notice" role="status" hidden></p>
+  </section>
+
+  <section id="waiting" class="card waiting" aria-label="在途替换" hidden>
+    <p class="waiting-title">正在等待 Eagle 返回 · <span id="elapsed"></span></p>
+    <p>条目 <code id="item-id"></code></p>
+    <p>替换所属库 <span id="waiting-library"></span></p>
+    <p id="recovery" hidden>请保留候选文件。若持续无响应，可重启 Eagle、重新授权，再独立核对原件。</p>
+  </section>
+
+  <form id="settings" class="card" hidden>
+    <div class="settings-fields">
+      <label>端口
+        <select name="preference">
+          <option value="auto">自动分配</option>
+          <option value="fixed">固定端口</option>
+        </select>
+      </label>
+      <label id="fixed-field" hidden>固定端口号
+        <input type="number" name="port" min="1" max="65535" step="1" required disabled>
+      </label>
+      <label>启动权限
+        <select name="mode">
+          <option value="read">只读</option>
+          <option value="read-write">读写</option>
+        </select>
+      </label>
+    </div>
+    <p id="save-hint" class="hint" hidden>请先保存端口偏好。</p>
+    <div class="actions">
+      <button type="button" class="primary" id="start" disabled>启动当前库</button>
+      <button type="submit" id="save" disabled>保存端口偏好</button>
+      <button type="button" id="use-auto" hidden>改用自动</button>
+    </div>
+  </form>
+
+  <div id="controls" class="actions" hidden>
+    <button type="button" id="stop">停止服务</button>
+    <p id="background-hint" class="hint" hidden>关闭面板后服务继续运行。切库或退出 Eagle 会撤销会话。</p>
+  </div>
+</main>
 <script src="main.cjs"></script>
+</body>
 </html>

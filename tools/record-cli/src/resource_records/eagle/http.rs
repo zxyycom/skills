@@ -1,5 +1,7 @@
 //! Loopback HTTP: plugin original streams, V4 tools for imports and metadata, and Web API v2.
 
+pub(super) mod companion;
+mod feedback;
 mod framing;
 mod original;
 mod replace;
@@ -144,27 +146,6 @@ impl Transport for Loopback {
             .and_then(|(status, envelope)| response_data(tool, status, envelope))
             .map_err(|err| err.with_tool(tool))
     }
-}
-
-fn connect_companion(settings: &settings::Settings) -> io::Result<DeadlineStream> {
-    let deadline = Instant::now() + TIMEOUT;
-    let stream = TcpStream::connect_timeout(&settings.address(), TIMEOUT)?;
-    Ok(DeadlineStream { stream, deadline })
-}
-
-fn send_control(
-    stream: &mut DeadlineStream,
-    address: SocketAddr,
-    route: &str,
-    token: &str,
-    body: &str,
-) -> io::Result<()> {
-    write!(
-        stream,
-        "POST {route} HTTP/1.0\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n",
-        body.len(),
-    )?;
-    stream.write_all(body.as_bytes())
 }
 
 struct WireRequest {

@@ -3,7 +3,11 @@
 #[cfg(test)]
 mod tests;
 
-use super::{MAX_CONTROL, connect_companion, framing, send_control, settings, valid_item_id};
+use super::{
+    MAX_CONTROL, companion,
+    feedback::{self, Diagnostic, Stage},
+    framing, settings, valid_item_id,
+};
 use crate::resource_records::eagle::{
     library_binding, valid_hash, within,
     write::replica::{ReplaceOutcome, ReplaceRequest},
@@ -27,7 +31,7 @@ fn send_with(offer: ReplaceRequest<'_>, read: settings::SettingsReader) -> Repla
     prepare_and_send(offer, read).unwrap_or_else(ReplaceOutcome::NotInvoked)
 }
 
-// An Err proves that no request bytes were sent. Errors past that boundary
+// An Err proves that no replacement request bytes were sent. Errors past that boundary
 // cannot prove non-invocation, even if the client never received an acknowledgement.
 fn prepare_and_send(
     offer: ReplaceRequest<'_>,
@@ -41,12 +45,11 @@ fn prepare_and_send(
             "original service session is read-only; start it in authorized read-write mode".into(),
         );
     }
-    let mut stream =
-        connect_companion(&settings).map_err(|e| format!("connect to replacement service: {e}"))?;
+    let mut stream = companion::connect(settings.address(), &session.token)?;
     if !settings.unchanged(&read) {
         return Err("replacement session changed or is unavailable before send".into());
     }
-    let reply = send_control(
+    let reply = companion::send_control(
         &mut stream,
         settings.address(),
         "/v1/replace",
@@ -54,7 +57,7 @@ fn prepare_and_send(
         &body,
     )
     .map_err(|e| format!("send replacement request: {e}"))
-    .and_then(|()| read_receipt(stream));
+    .and_then(|()| read_receipt(stream, &session.token));
     if !settings.unchanged(&read) {
         return Ok(ReplaceOutcome::Unknown(
             "replacement session changed or is unavailable after send".into(),
@@ -102,8 +105,11 @@ enum Receipt {
     NotInvoked {
         #[serde(default)]
         reason: Reason,
+        diagnostic: Option<Diagnostic>,
     },
-    Unknown {},
+    Unknown {
+        diagnostic: Option<Diagnostic>,
+    },
 }
 
 #[derive(Default, Deserialize)]
@@ -115,61 +121,68 @@ enum Reason {
     Busy,
 }
 
-fn read_receipt(reader: impl Read) -> Result<ReplaceOutcome, String> {
+fn read_receipt(reader: impl Read, token: &str) -> Result<ReplaceOutcome, String> {
     let mut reader = BufReader::new(reader);
     let header = framing::read_header(&mut reader)?;
-    let (status, length) = receipt_head(&header)?;
-    let mut body = vec![0; length];
-    reader
-        .read_exact(&mut body)
-        .map_err(|_| "incomplete replacement receipt")?;
-    if reader
-        .read(&mut [0u8; 1])
-        .map_err(|_| "cannot verify the end of the replacement receipt")?
-        != 0
-    {
-        return Err("unexpected bytes after replacement receipt".into());
+    let head = framing::companion_head(&header, "connection")?;
+    if !head.extra.is_some_and(|v| v.eq_ignore_ascii_case("close")) {
+        return Err("invalid replacement receipt Connection".into());
     }
-    let receipt = serde_json::from_slice(&body).map_err(|_| "invalid replacement receipt JSON")?;
-    classify_receipt(status, receipt)
+    let receipt = feedback::read_json_body(reader, &head)?;
+    classify_receipt(head.status, receipt, token)
 }
 
-fn classify_receipt(status: u16, receipt: Receipt) -> Result<ReplaceOutcome, String> {
+fn classify_receipt(status: u16, receipt: Receipt, token: &str) -> Result<ReplaceOutcome, String> {
+    let detail = |summary: String, diagnostic: Option<Diagnostic>| match diagnostic {
+        Some(diagnostic) => format!("{summary}; {}", diagnostic.detail(token)),
+        None => summary,
+    };
+    const INVALID_RECEIPT: &str = "replacement receipt does not match its HTTP status";
     match (status, receipt) {
         (200, Receipt::Applied {}) => Ok(ReplaceOutcome::Applied),
-        (
-            409,
-            Receipt::NotInvoked {
-                reason: Reason::Busy,
-            },
-        ) => Ok(ReplaceOutcome::NotInvoked(
-            "replacement service is busy".into(),
-        )),
-        (
-            400..=499,
-            Receipt::NotInvoked {
-                reason: Reason::Unspecified,
-            },
-        ) => Ok(ReplaceOutcome::NotInvoked(format!(
-            "replacement service did not invoke the SDK (HTTP {status})"
-        ))),
-        (500..=599, Receipt::Unknown {}) => Ok(ReplaceOutcome::Unknown(format!(
-            "replacement SDK outcome unknown (HTTP {status})"
-        ))),
-        _ => Err("replacement receipt does not match its HTTP status".into()),
+        (400..=599, Receipt::NotInvoked { reason, diagnostic }) => {
+            let summary =
+                refusal_summary(status, reason, diagnostic.as_ref()).ok_or(INVALID_RECEIPT)?;
+            Ok(ReplaceOutcome::NotInvoked(detail(summary, diagnostic)))
+        }
+        (500..=599, Receipt::Unknown { diagnostic })
+            if diagnostic
+                .as_ref()
+                .is_none_or(|diag| diag.stage == Stage::ReplaceSdk) =>
+        {
+            Ok(ReplaceOutcome::Unknown(detail(
+                format!("replacement SDK outcome unknown (HTTP {status})"),
+                diagnostic,
+            )))
+        }
+        _ => Err(INVALID_RECEIPT.into()),
     }
 }
 
-fn receipt_head(header: &[u8]) -> Result<(u16, usize), String> {
-    const MAX_RECEIPT: u64 = 4096;
-    let head = framing::companion_head(header, "connection")?;
-    if !head.kind.eq_ignore_ascii_case("application/json")
-        || !head.extra.is_some_and(|v| v.eq_ignore_ascii_case("close"))
-    {
-        return Err("invalid replacement receipt Content-Type or Connection".into());
+fn refusal_summary(status: u16, reason: Reason, diagnostic: Option<&Diagnostic>) -> Option<String> {
+    match reason {
+        Reason::Busy
+            if status == 409 && diagnostic.is_none_or(|diag| diag.stage == Stage::WriteGate) =>
+        {
+            Some("replacement service is busy (HTTP 409)".into())
+        }
+        Reason::Unspecified if pre_sdk_diagnostic(status, diagnostic) => Some(format!(
+            "replacement service did not invoke the SDK (HTTP {status})"
+        )),
+        _ => None,
     }
-    if !(1..=MAX_RECEIPT).contains(&head.length) {
-        return Err("invalid replacement receipt Content-Length".into());
+}
+
+fn pre_sdk_diagnostic(status: u16, diagnostic: Option<&Diagnostic>) -> bool {
+    match diagnostic {
+        Some(diag) => matches!(
+            diag.stage,
+            Stage::Request
+                | Stage::Session
+                | Stage::Lookup
+                | Stage::ReplaceSource
+                | Stage::ReplacePrecondition
+        ),
+        None => status < 500,
     }
-    Ok((head.status, head.length as usize))
 }

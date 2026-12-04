@@ -6,8 +6,12 @@ mod headers;
 mod tests;
 
 use super::{
-    DeadlineStream, MAX_CONTROL, TIMEOUT, connect_companion, send_control, settings, valid_item_id,
+    DeadlineStream, MAX_CONTROL, TIMEOUT, companion,
+    feedback::{self, Diagnostic, Stage},
+    framing::{self, CompanionHead},
+    settings, valid_item_id,
 };
+use serde::Deserialize;
 use serde_json::json;
 use settings::{Settings, SettingsReader};
 use std::{
@@ -106,10 +110,9 @@ fn open_with(library: &Path, id: &str, read: SettingsReader) -> Result<Original,
     if body.len() > MAX_CONTROL {
         return Err("original request exceeds 64 KiB".into());
     }
-    let mut stream =
-        connect_companion(&settings).map_err(|e| format!("connect to original service: {e}"))?;
+    let mut stream = companion::connect(settings.address(), &session.token)?;
     require_unchanged(&read, &settings).map_err(|e| e.to_string())?;
-    send_control(
+    companion::send_control(
         &mut stream,
         settings.address(),
         "/v1/original",
@@ -118,8 +121,7 @@ fn open_with(library: &Path, id: &str, read: SettingsReader) -> Result<Original,
     )
     .map_err(|e| format!("send original request: {e}"))?;
     let mut socket = BufReader::new(stream);
-    let header = super::framing::read_header(&mut socket)?;
-    let (length, basename) = headers::original_headers(&header)?;
+    let (length, basename) = read_original_header(&mut socket, &read, &settings, &session.token)?;
     let reader = VerifiedStream {
         socket,
         remaining: length,
@@ -132,6 +134,49 @@ fn open_with(library: &Path, id: &str, read: SettingsReader) -> Result<Original,
         basename,
         reader: Box::new(reader),
     })
+}
+
+fn read_original_header(
+    socket: &mut BufReader<DeadlineStream>,
+    read: &SettingsReader,
+    settings: &Settings,
+    token: &str,
+) -> Result<(u64, String), String> {
+    let header = framing::read_header(socket)?;
+    let head = framing::companion_head(&header, "content-disposition")?;
+    if head.status == 200 {
+        return headers::original_headers(head);
+    }
+    let error = read_rejection(socket, &head, token);
+    require_unchanged(read, settings).map_err(|e| e.to_string())?;
+    Err(error)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+enum ReadFailure {
+    Rejected { diagnostic: Option<Diagnostic> },
+}
+
+fn read_rejection(reader: impl Read, head: &CompanionHead<'_>, token: &str) -> String {
+    let summary = format!("original service returned HTTP {}", head.status);
+    if !(400..=599).contains(&head.status) {
+        return summary;
+    }
+    match feedback::read_json_body(reader, head) {
+        Ok(ReadFailure::Rejected { diagnostic: None }) => summary,
+        Ok(ReadFailure::Rejected {
+            diagnostic: Some(detail),
+        }) if matches!(
+            detail.stage,
+            Stage::Request | Stage::Session | Stage::Lookup | Stage::OriginalOpen
+        ) =>
+        {
+            format!("{summary}; {}", detail.detail(token))
+        }
+        Ok(_) => format!("{summary}; invalid original service diagnostic stage"),
+        Err(error) => format!("{summary}; {error}"),
+    }
 }
 
 fn require_unchanged(read: &SettingsReader, settings: &Settings) -> io::Result<()> {

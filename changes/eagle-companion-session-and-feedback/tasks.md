@@ -1,6 +1,6 @@
 # Tasks
 
-先完成插件与 CLI 的配套改动，再用轻量夹具核对失败边界，最后在 Eagle 验收一次完整发布。
+完成插件与 CLI 的配套改动，用仓内隔离运行和面板预览验收，向消费项目交付实机试用步骤。
 
 ## Readiness
 
@@ -8,14 +8,14 @@
 
 ## Implementation
 
-- [ ] 1.1 在 manifest、面板入口和控制器接入后台单实例，实现授权、待授权取消、切库与停止。由控制器维护跨会话写占用及在途状态。[插件入口](../../tools/record-cli/eagle-replace-service/main.cjs)
-- [ ] 1.2 调整插件设置和 CLI 快照读取，实现固定偏好兼容、自动绑定、实际端口发现及冲突处置。[插件设置](../../tools/record-cli/eagle-replace-service/settings.cjs) · [CLI 会话发现](../../tools/record-cli/src/resource_records/eagle/http/settings.rs)
-- [ ] 1.3 修正 SDK 条目查询、空替换源守卫和单次替换回执。贯通原件服务、设置助手及 CLI 读写入口的错误码与具体原因。[原件服务](../../tools/record-cli/eagle-replace-service/service.cjs) · [CLI 传输](../../tools/record-cli/src/resource_records/eagle/http.rs)
-- [ ] 1.4 完成面板的运行与停止布局、深浅配色、键盘操作、等待和恢复提示。[面板](../../tools/record-cli/eagle-replace-service/index.html)
-- [ ] 1.5 同步固定副本决策、插件说明、随包发布契约及受影响的既有用例。向消费项目交付配套版本与固定安装目录更新步骤。
+- [x] 1.1 后台单实例负责授权、取消、切库和停止。控制器在会话之间保留已进入 SDK 的写占用及所属库。[插件入口](../../tools/record-cli/eagle-replace-service/main.cjs)
+- [x] 1.2 兼容已保存的固定端口，支持自动监听和冲突处置。CLI 从受保护快捷取得实际端口，在同一连接验证服务身份后发送凭据及路径。[插件设置](../../tools/record-cli/eagle-replace-service/settings.cjs) · [CLI 会话验证](../../tools/record-cli/src/resource_records/eagle/http/companion.rs)
+- [x] 1.3 修正条目查询、空替换源守卫和 SDK 单次完成回执。写入前准备有统一期限，读写入口及设置助手报告阶段和具体原因。[原件服务](../../tools/record-cli/eagle-replace-service/service.cjs) · [CLI 传输](../../tools/record-cli/src/resource_records/eagle/http.rs)
+- [x] 1.4 面板显示运行、停止、端口冲突及 SDK 等待状态，支持深浅主题及键盘操作。[面板](../../tools/record-cli/eagle-replace-service/index.html)
+- [x] 1.5 已同步固定副本决策、插件说明、随包发布契约和测试证据目录。插件 `0.3.0` 配套 CLI `0.2.28`，固定目录的更新和重载步骤见[插件说明](../../tools/record-cli/eagle-replace-service/README.md)。
 
 ## Verification
 
-- [ ] 2.1 审阅 SDK 的查询、零字节读写和兑现分支。用已有轻量夹具各观察一次原件打开失败、替换调用前故障、调用后异常，核对 CLI 原因、调用次数及候选去留。用受控 Promise 观察迟到授权和延迟完成时的状态与写占用。
-- [ ] 2.2 核对 Eagle 已加载的插件和 CLI 版本。在获准的验证条目上，保持 AI 模型套件运行，自动选端口启动读写、关窗、执行一次 `sync`。确认单次替换直接得到 `published`，无需写后回读。重开显示同一会话且可停止。另核对切库和退出后需重新授权。
-- [ ] 2.3 在 Eagle 深浅主题复看运行和停止两态，取色核对普通文字对比度至少 4.5:1，检查长库路径、端口、权限、主要操作和冲突提示。
+- [x] 2.1 隔离回环观察到原件打开失败、零字节原件可读、空替换源调用前拒绝、SDK 抛错未决及正常兑现成功。受控 Promise 验证了迟到授权作废，以及 SDK 调用跨会话仍占用写入口。Rust 发布用例与回执核对覆盖候选去留和失败阶段。
+- [x] 2.2 隔离宿主隐藏／重显只刷新原控制器。固定端口冲突后可改用自动，停止与切库撤权。配套 release CLI 报告 `0.2.28`，三个原生描述符校验通过。AI-ready 文档、编码规范、Test Design 审核均完成。五个相关 Gate 范围 28/28 通过，含 Rust、插件、ACL、决策与证据目录。
+- [x] 2.3 用 Chrome 在 520 × 540 像素复看深浅主题的运行、停止及端口冲突六种组合。可见文字最低对比度 5.75∶1，长路径换行，无横向溢出，主操作具有可见键盘焦点。

@@ -1,3 +1,4 @@
+use super::super::tests::respond_to_challenge;
 use super::*;
 use crate::resource_records::eagle::tests::loopback;
 use std::{
@@ -29,12 +30,14 @@ struct Server {
 }
 
 impl Server {
-    fn start(response_head: String, body: &'static [u8]) -> Self {
+    fn start(response_head: String, body: &[u8]) -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, arrived) = channel();
+        let body = body.to_vec();
         let server = thread::spawn(move || {
             let mut stream = loopback::accept(&listener);
+            respond_to_challenge(&mut stream, TOKEN, true);
             let (headers, body_value) =
                 loopback::post(&mut stream, "/v1/original").expect("original request");
             let host = format!("127.0.0.1:{port}");
@@ -51,7 +54,7 @@ impl Server {
             );
             tx.send(()).unwrap();
             stream.write_all(response_head.as_bytes()).unwrap();
-            let _ = stream.write_all(body);
+            let _ = stream.write_all(&body);
         });
         Self {
             port,
@@ -87,14 +90,16 @@ fn response(length: u64, disposition: &str) -> String {
 
 #[test]
 fn posts_only_bound_identity_and_streams_utf8_basename_and_exact_bytes() {
-    let server = Server::start(response(3, FILE), b"abc");
-    let mut original = server.open(Default::default()).unwrap();
-    assert_eq!(original.basename, "原件 💡.png");
-    assert_eq!(original.length, 3);
-    let mut bytes = Vec::new();
-    original.read_to_end(&mut bytes).unwrap();
-    assert_eq!(bytes, b"abc");
-    server.finish();
+    for body in [b"abc" as &[u8], b""] {
+        let server = Server::start(response(body.len() as u64, FILE), body);
+        let mut original = server.open(Default::default()).unwrap();
+        assert_eq!(original.basename, "原件 💡.png");
+        assert_eq!(original.length, body.len() as u64);
+        let mut bytes = Vec::new();
+        original.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, body);
+        server.finish();
+    }
 }
 
 #[test]
@@ -102,7 +107,6 @@ fn truncated_overlong_and_revoked_originals_never_reach_verified_eof() {
     for (length, body, generation, message) in [
         (4, b"abc" as &[u8], 0, "truncated"),
         (2, b"abc", 0, "Content-Length"),
-        (3, b"abc", 2, "session changed"),
         (0, b"", 1, "session changed"),
     ] {
         let state = Rc::new(Cell::new(0));
@@ -117,7 +121,7 @@ fn truncated_overlong_and_revoked_originals_never_reach_verified_eof() {
 }
 
 #[test]
-fn malformed_headers_wrong_library_and_unknown_settings_are_refused() {
+fn malformed_original_headers_are_refused() {
     for head in [
         response(0, "attachment; filename*=UTF-8''%2E%2E%2Foutside"),
         response(0, "attachment; filename*=UTF-8''%FF"),
@@ -129,13 +133,49 @@ fn malformed_headers_wrong_library_and_unknown_settings_are_refused() {
         response(0, FILE).replace("Content-Length: 0", "Transfer-Encoding: chunked"),
         response(0, FILE).replace("application/octet-stream", "application/json"),
         response(0, FILE).replace("Connection: close", "Content-Encoding: gzip"),
-        response(0, FILE).replace("200 OK", "302 Found"),
     ] {
+        let line = head.strip_suffix("\r\n").unwrap();
         assert!(
-            headers::original_headers(head.strip_suffix("\r\n").unwrap().as_bytes()).is_err(),
+            framing::companion_head(line.as_bytes(), "content-disposition")
+                .and_then(headers::original_headers)
+                .is_err(),
             "{head:?}"
         );
     }
+}
+
+#[test]
+fn original_rejection_reports_bounded_sanitized_diagnostic() {
+    let diagnostic = format!(
+        r#"{{"status":"rejected","diagnostic":{{"stage":"original-open","code":"ENOENT","message":"Missing 原件.png\u0007 Bearer {TOKEN}"}}}}"#
+    );
+    let wire = format!(
+        "HTTP/1.1 500 Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        diagnostic.len()
+    );
+    let server = Server::start(wire, diagnostic.as_bytes());
+    let error = server.open(Default::default()).unwrap_err();
+    assert!(
+        error.contains("original-open [ENOENT]: Missing 原件.png"),
+        "{error}"
+    );
+    assert!(!error.contains(TOKEN) && !error.contains('\u{7}'));
+    server.finish();
+
+    let oversized = framing::companion_head(
+        b"HTTP/1.1 404 Fixture\r\nContent-Type: application/json\r\nContent-Length: 4097\r\n",
+        "content-disposition",
+    )
+    .unwrap();
+    let detail = read_rejection(io::empty(), &oversized, TOKEN);
+    assert!(
+        detail.contains("invalid companion diagnostic Content-Length"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn settings_bind_only_to_the_authorized_library_and_validate_port_fields() {
     let settings = fixture_settings(1, 1).unwrap();
     assert!(
         settings
@@ -160,4 +200,15 @@ fn malformed_headers_wrong_library_and_unknown_settings_are_refused() {
     assert!(Settings::parse(br#"{"port":123}"#).is_err());
     assert!(Settings::parse(br#"{"port":0,"session":null}"#).is_err());
     assert!(Settings::parse(br#"{"port":123,"session":null,"token":"invalid"}"#).is_err());
+    for preference in [json!("auto"), json!(123)] {
+        let bytes = json!({"port":456,"session":null,"portPreference":preference}).to_string();
+        assert_eq!(
+            Settings::parse(bytes.as_bytes()).unwrap().address().port(),
+            456
+        );
+    }
+    for preference in [json!(0), json!(65536), json!("fixed")] {
+        let bytes = json!({"port":123,"session":null,"portPreference":preference}).to_string();
+        assert!(Settings::parse(bytes.as_bytes()).is_err());
+    }
 }

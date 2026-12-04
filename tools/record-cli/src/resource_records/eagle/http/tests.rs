@@ -1,7 +1,32 @@
-use super::{ascii_json, decode};
-use std::io::{self, Read};
+use super::{ascii_json, companion::session_proof, decode};
+use crate::resource_records::eagle::tests::loopback;
+use std::{
+    io::{self, Read, Write},
+    net::TcpStream,
+};
 
 const RECEIPT: &str = r#"{"success":true,"data":[{"success":true,"itemId":"A"}]}"#;
+
+pub(super) fn respond_to_challenge(socket: &mut TcpStream, token: &str, trusted: bool) {
+    let nonce = loopback::proof_challenge(socket);
+    let mut proof = session_proof(token, socket.local_addr().unwrap().port(), &nonce);
+    if !trusted {
+        // Change a digest digit while keeping the expected response framing.
+        proof.replace_range(..1, if proof.starts_with('0') { "1" } else { "0" });
+    }
+    write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 64\r\nConnection: keep-alive\r\n\r\n{proof}").unwrap();
+}
+
+#[test]
+fn companion_session_proof_matches_independent_hmac_vector() {
+    let token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA";
+    let nonce = "01".repeat(32);
+    // Generated separately with Node's crypto.createHmac.
+    assert_eq!(
+        session_proof(token, 41597, &nonce),
+        "8b615b214ed1d3e142ddd06d394b067ec7c304a19479a9238c26b7c3ef44d47d"
+    );
+}
 
 #[test]
 fn decodes_close_framing_and_refuses_incomplete_success_receipts() {

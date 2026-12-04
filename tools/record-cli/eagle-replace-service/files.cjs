@@ -52,7 +52,7 @@ function openOriginal(item, library, check) {
   const original = localPath(item.filePath);
   // Allow only the captured spelling; openPlain verifies reparse points and real spelling.
   const boundary = library.endsWith(path.sep) ? library : `${library}${path.sep}`;
-  if (!original || original === library || !original.startsWith(boundary)) throw new Error("Original is outside the library");
+  if (!original || original === library || !original.startsWith(boundary)) throw new Error("Missing original path or original is outside the library");
   if (isAuxiliaryPath(item, original)) throw new Error("Expected an original");
   return openPlain(original, check, library);
 }

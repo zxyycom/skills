@@ -29,15 +29,45 @@ pub(in crate::resource_records::eagle) fn post(
     path: &str,
 ) -> Option<(Vec<String>, serde_json::Value)> {
     let mut reader = BufReader::new(socket);
-    let mut line = String::new();
-    if reader.read_line(&mut line).unwrap() == 0 {
-        return None;
-    }
-    let mut request = line.trim_end_matches("\r\n").split(' ');
+    let (line, headers) = request_head(&mut reader)?;
+    let mut request = line.split(' ');
     assert_eq!(request.next(), Some("POST"));
     assert_eq!(request.next(), Some(path));
     assert!(matches!(request.next(), Some("HTTP/1.0" | "HTTP/1.1")));
     assert_eq!(request.next(), None);
+    let size = header(&headers, "Content-Length").unwrap().parse().unwrap();
+    let mut bytes = vec![0; size];
+    reader.read_exact(&mut bytes).unwrap();
+    Some((headers, serde_json::from_slice(&bytes).unwrap()))
+}
+
+pub(in crate::resource_records::eagle) fn proof_challenge(socket: &mut TcpStream) -> String {
+    let host = socket.local_addr().unwrap().to_string();
+    let mut reader = BufReader::new(socket);
+    let (line, headers) = request_head(&mut reader).expect("session proof challenge");
+    assert_eq!(line, "GET /v1/session-proof HTTP/1.1");
+    assert_eq!(header(&headers, "Host"), Some(host.as_str()));
+    assert_eq!(header(&headers, "Connection"), Some("keep-alive"));
+    assert_eq!(header(&headers, "Authorization"), None);
+    assert_eq!(header(&headers, "Content-Length"), None);
+    assert_eq!(header(&headers, "Transfer-Encoding"), None);
+    assert!(reader.buffer().is_empty(), "unexpected bytes before proof");
+    let nonce = header(&headers, "X-Resource-Records-Nonce").unwrap();
+    assert_eq!(nonce.len(), 64);
+    assert!(
+        nonce
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    );
+    nonce.to_owned()
+}
+
+fn request_head(reader: &mut impl BufRead) -> Option<(String, Vec<String>)> {
+    let mut line = String::new();
+    if reader.read_line(&mut line).unwrap() == 0 {
+        return None;
+    }
+    let start = line.trim_end_matches("\r\n").to_owned();
     let mut headers = Vec::new();
     loop {
         line.clear();
@@ -47,10 +77,7 @@ pub(in crate::resource_records::eagle) fn post(
         }
         headers.push(line.trim_end().to_owned());
     }
-    let size = header(&headers, "Content-Length").unwrap().parse().unwrap();
-    let mut bytes = vec![0; size];
-    reader.read_exact(&mut bytes).unwrap();
-    Some((headers, serde_json::from_slice(&bytes).unwrap()))
+    Some((start, headers))
 }
 
 pub(in crate::resource_records::eagle) fn header<'a>(

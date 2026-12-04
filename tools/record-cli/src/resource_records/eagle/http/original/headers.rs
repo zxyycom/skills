@@ -1,9 +1,8 @@
 //! The plugin promises a plain binary representation with one safe UTF-8 basename.
 
-use super::super::framing::companion_head;
+use super::super::framing::CompanionHead;
 
-pub(super) fn original_headers(header: &[u8]) -> Result<(u64, String), String> {
-    let head = companion_head(header, "content-disposition")?;
+pub(super) fn original_headers(head: CompanionHead<'_>) -> Result<(u64, String), String> {
     if head.status != 200 {
         return Err(format!("original service returned HTTP {}", head.status));
     }

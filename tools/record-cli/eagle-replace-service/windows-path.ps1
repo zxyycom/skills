@@ -23,4 +23,13 @@ function Assert-PlainPath([string] $Path, [bool] $AllowMissing = $false) {
     }
 }
 
-foreach ($name in $args) { Assert-PlainPath $name }
+if ($args.Count -gt 0) {
+    try {
+        foreach ($name in $args) { Assert-PlainPath $name }
+    } catch {
+        $cause = $_.Exception.GetBaseException()
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        [Console]::Error.WriteLine(('RR_PATH 0x{0:X8} {1}' -f $cause.HResult, $cause.Message))
+        exit 1
+    }
+}

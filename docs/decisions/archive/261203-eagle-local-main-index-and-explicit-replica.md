@@ -1,7 +1,7 @@
 ---
 title: Eagle 资源以库外主索引为准并显式发布固定副本
 id: 261203-eagle-local-main-index-and-explicit-replica
-status: active
+status: archived
 alignment: aligned
 createdAt: 2026-12-03T08:48:51Z
 purpose: 让本地编辑、Eagle 副本发布、展示与媒体回执各有独立证据。

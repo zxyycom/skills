@@ -2,41 +2,80 @@
 const fs = require("node:fs/promises");
 const { randomBytes, randomUUID } = require("node:crypto");
 const { localPath, plainPath } = require("./paths.cjs");
-const { DEFAULT_PORT, validPort, windowsSettings } = require("./settings.cjs");
+const { DEFAULT_PORT, validPortPreference, windowsSettings } = require("./settings.cjs");
 const { serve } = require("./service.cjs");
+const { diagnostic } = require("./diagnostic.cjs");
 
-function createController(eagle, { settings = windowsSettings(), onChange = () => {} } = {}) {
+function explain(message, error) {
+  const cause = diagnostic(error);
+  return `${message} ${cause.code ? `[${cause.code}] ` : ""}${cause.message}`;
+}
+
+function createController(eagle, { settings, onChange = () => {} } = {}) {
   let port = DEFAULT_PORT;
+  let portPreference = "auto";
   let phase = "loading";
+  let message = "";
+  let failure = false;
+  let portConflict = false;
   let current;
   let work;
   let exited = false;
   // An SDK call can outlive revocation. Keep the gate across listener generations.
-  const writeGate = { busy: false };
-  const state = () => ({ phase, port, libraryPath: current?.libraryPath ?? null, mode: current?.mode ?? null });
-  function show(next, message = "") {
+  const writeGate = { busy: false, inFlight: null };
+  const state = () => ({
+    phase,
+    message,
+    failure,
+    portConflict,
+    portPreference,
+    port: phase === "running" ? port : null,
+    libraryPath: current?.libraryPath ?? localPath(eagle.library?.path),
+    mode: current?.mode ?? null,
+    inFlight: writeGate.inFlight ? { ...writeGate.inFlight } : null
+  });
+  function show(next, notice = "", { error, conflict = false } = {}) {
     phase = next;
+    message = error ? explain(notice, error) : notice;
+    failure = !!error;
+    portConflict = conflict;
     onChange(state(), message);
   }
 
-  function stop(message = "服务已停止。") {
+  function loadSaved(saved) {
+    port = saved.port;
+    portPreference = saved.portPreference ?? saved.port;
+  }
+
+  const saveSnapshot = (session) => settings.write({ port, portPreference, session });
+
+  function stop(notice = "服务已停止。", error) {
     if (!current) return work;
     const stopped = current;
     current = undefined; // Revoke synchronously, even if starting or about to publish.
+    if (phase === "authorizing") {
+      // The native dialog may settle later. It owns no listener or snapshot to clean up.
+      work = Promise.resolve();
+      show("stopped", notice);
+      return work;
+    }
     stopped.listener?.abort();
     show("stopping");
     work = work.then(async () => {
       try {
-        if (stopped.publishing) await settings.write({ port, session: null });
-        show("stopped", message);
-      } catch {
-        show("blocked", "服务已停止，但会话快照清除失败。请检查设置权限，再重新打开面板。");
+        if (stopped.publishing) await saveSnapshot(null);
+        show("stopped", notice, { error });
+      } catch (clearError) {
+        show("blocked", "服务已撤销。请修复会话快照权限后重新加载插件。", { error: clearError });
       }
     });
     return work;
   }
 
-  eagle.onLibraryChanged(() => { void stop("活动库已切换，旧会话已撤销。请手动启动新会话。"); });
+  eagle.onLibraryChanged(() => {
+    if (current) void stop("活动库已切换。请为当前库手动启动新会话。");
+    else onChange(state(), message);
+  });
   eagle.onPluginBeforeExit(() => {
     exited = true;
     void stop();
@@ -45,36 +84,35 @@ function createController(eagle, { settings = windowsSettings(), onChange = () =
   // Opening the panel may clear a stale snapshot but must never listen or resume its session.
   work = (async () => {
     try {
+      settings ??= windowsSettings();
       const saved = await settings.read();
-      port = saved.port;
-      if (saved.session !== null) await settings.write({ port, session: null });
+      loadSaved(saved);
+      if (saved.session !== null) await saveSnapshot(null);
       show("stopped");
-    } catch {
-      show("blocked", "无法安全读取或清除设置。请检查设置格式、权限和路径。");
+    } catch (error) {
+      show("blocked", "设置初始化失败。请检查设置格式、权限和路径。", { error });
     }
   })();
 
   function savePort(next) {
     if (phase !== "stopped" || exited) throw new Error("Service must be stopped");
-    if (!validPort(next)) {
-      show("stopped", "端口须为 1–65535 的整数。");
-      return;
-    }
+    if (!validPortPreference(next)) throw new Error("Port preference must be automatic or an integer from 1 to 65535");
     show("saving");
     work = (async () => {
       try {
-        await settings.write({ port: next, session: null });
-        port = next;
-        show("stopped", "端口已保存，服务未启动。");
-      } catch {
+        const saved = { port: next === "auto" ? port : next, portPreference: next, session: null };
+        await settings.write(saved);
+        loadSaved(saved);
+        show("stopped", "端口偏好已保存。可以启动服务。");
+      } catch (error) {
         // A failed helper can have already committed its atomic rename.
         try {
           const saved = await settings.read();
           if (saved.session !== null) throw new Error("Unexpected session while stopped");
-          port = saved.port;
-          show("stopped", "端口保存失败；已回读当前端口，服务未启动。");
-        } catch {
-          show("blocked", "端口保存失败且无法回读。请检查设置，再重新打开面板。");
+          loadSaved(saved);
+          show("stopped", "端口保存失败。界面已恢复当前设置。", { error });
+        } catch (readError) {
+          show("blocked", explain("端口保存失败。", error) + " 设置回读失败，请检查后重新加载插件。", { error: readError });
         }
       }
     })();
@@ -90,10 +128,11 @@ function createController(eagle, { settings = windowsSettings(), onChange = () =
       return;
     }
     const attempt = { libraryPath, mode, listener: undefined, publishing: false };
+    const requestedPort = portPreference === "auto" ? 0 : portPreference;
     current = attempt;
     show(mode === "read-write" ? "authorizing" : "starting");
     function requireCurrent() {
-      if (current !== attempt || exited || localPath(eagle.library?.path) !== libraryPath) throw new Error("Library changed");
+      if (current !== attempt || exited || localPath(eagle.library?.path) !== libraryPath) throw new Error("活动库或启动状态已变更。");
     }
     work = (async () => {
       try {
@@ -116,37 +155,43 @@ function createController(eagle, { settings = windowsSettings(), onChange = () =
           show("starting");
         }
         await plainPath(libraryPath);
-        if (!(await fs.lstat(libraryPath)).isDirectory()) throw new Error("Invalid library");
+        if (!(await fs.lstat(libraryPath)).isDirectory()) throw new Error("Eagle 库路径必须是本地目录。");
         requireCurrent();
         const session = { id: randomUUID(), token: randomBytes(32).toString("base64url"), libraryPath, mode };
-        attempt.listener = await serve(eagle, port, session, {
+        attempt.listener = await serve(eagle, requestedPort, session, {
           active: () => current === attempt && phase === "running",
-          invalidate: () => { if (current === attempt) void stop("服务或活动库已变更，旧会话已撤销。"); },
+          invalidate: (error) => {
+            if (current === attempt) void stop("会话已撤销。请检查监听状态和当前库。", error);
+          },
           writeGate
         });
         requireCurrent();
+        port = attempt.listener.port;
         attempt.publishing = true;
-        await settings.write({ port, session });
+        await saveSnapshot(session);
         requireCurrent();
         show("running");
       } catch (error) {
-        await failedStart(attempt, error);
+        await failedStart(attempt, requestedPort, error);
       }
     })();
     return work;
   }
 
-  async function failedStart(attempt, error) {
+  async function failedStart(attempt, requestedPort, error) {
     attempt.listener?.abort();
     if (current !== attempt) return;
     current = undefined;
+    const conflict = requestedPort !== 0 && error?.code === "EADDRINUSE";
+    const notice = conflict ? `固定端口 ${requestedPort} 已被占用。请改用自动端口后再启动。` : "服务启动失败。";
     try {
-      if (attempt.publishing) await settings.write({ port, session: null });
-      show("stopped", error?.code === "EADDRINUSE"
-        ? "端口已被占用。服务未启动，请在停止时改用其他端口。"
-        : "无法启动服务。请检查活动库、端口和安全设置。");
-    } catch {
-      show("blocked", "服务未启动，但无法清除会话快照。请检查设置权限。");
+      if (attempt.publishing) {
+        show("stopping");
+        await saveSnapshot(null);
+      }
+      show("stopped", notice, { error, conflict });
+    } catch (clearError) {
+      show("blocked", explain(notice, error) + " 会话快照清除失败，请检查设置权限。", { error: clearError });
     }
   }
 

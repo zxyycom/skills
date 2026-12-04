@@ -10,4 +10,4 @@ Contract:
 - Windows 设置快照不得对未经授权的主体可读，权限不符时拒绝使用快照。
 
 Proves:
-- Windows 设置入口正常写入并读回私有快照；临时文件 ACL 加入 Everyone 读取权限后，同一入口拒绝读取。该节点在非 Windows 平台显式跳过。
+- Windows 设置入口正常写入并读回私有快照。给同一临时文件添加 Everyone 读取权限后，读取失败并报告 ACL 不再私有。该节点在非 Windows 平台显式跳过。

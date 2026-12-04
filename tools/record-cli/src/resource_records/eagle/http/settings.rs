@@ -15,12 +15,33 @@ use std::{
 pub(super) type SettingsReader = Box<dyn Fn() -> Result<Settings, String>>;
 
 #[derive(Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Settings {
     port: u16,
     // Missing and null are distinct; only an explicit null means stopped.
     #[serde(deserialize_with = "Deserialize::deserialize")]
     session: Option<Session>,
+    #[serde(default, deserialize_with = "present_preference")]
+    port_preference: Option<PortPreference>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+enum PortPreference {
+    Auto(Auto),
+    Fixed(u16),
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Auto {
+    Auto,
+}
+
+fn present_preference<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<PortPreference>, D::Error> {
+    PortPreference::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -45,6 +66,7 @@ impl Settings {
         let settings: Self =
             serde_json::from_slice(bytes).map_err(|_| "invalid original service settings")?;
         if settings.port == 0
+            || matches!(settings.port_preference, Some(PortPreference::Fixed(0)))
             || settings
                 .session
                 .as_ref()
@@ -82,17 +104,8 @@ impl Session {
         valid_session_id(&self.id)
             && self.token.len() == 43
             && self.token.bytes().all(safe_token_character)
-            && self.token.as_bytes().last().is_some_and(|last| {
-                let index = match *last {
-                    b'A'..=b'Z' => *last - b'A',
-                    b'a'..=b'z' => *last - b'a' + 26,
-                    b'0'..=b'9' => *last - b'0' + 52,
-                    b'-' => 62,
-                    b'_' => 63,
-                    _ => return false,
-                };
-                index % 4 == 0
-            })
+            // A 32-byte base64url key leaves the final character's low two bits zero.
+            && b"AEIMQUYcgkosw048".contains(&self.token.as_bytes()[42])
             && library_identity(&self.library_path).is_ok()
     }
 }

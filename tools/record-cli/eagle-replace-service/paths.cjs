@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
+const { diagnostic } = require("./diagnostic.cjs");
 
 const windows = process.platform === "win32";
 const exec = promisify(execFile);
@@ -38,7 +39,20 @@ function inside(file, root) {
 async function plainPath(...paths) {
   if (windows) {
     // Node does not expose FILE_ATTRIBUTE_REPARSE_POINT for every Windows reparse tag.
-    await exec(powershell, [...psArgs("windows-path.ps1"), ...paths], { windowsHide: true, timeout: 10000 });
+    try {
+      await exec(powershell, [...psArgs("windows-path.ps1"), ...paths], {
+        windowsHide: true, timeout: 10000, maxBuffer: 16 * 1024
+      });
+    } catch (error) {
+      // execFile's synthetic message can include the complete command line.
+      const detail = /^RR_PATH (0x[0-9a-f]{8}) ([\s\S]+)$/i.exec(error.stderr?.trim());
+      if (detail) {
+        const { code, message } = diagnostic({ code: detail[1], message: detail[2] });
+        throw Object.assign(new Error(message), { code });
+      }
+      if (error?.killed) throw Object.assign(new Error("Windows path check did not complete"), { code: "PATH_CHECK_INTERRUPTED" });
+      throw Object.assign(new Error("Unable to run the Windows path check. Check script permissions and PowerShell execution policy"), { code: error?.code });
+    }
   }
   await Promise.all(paths.map(async (name) => {
     const real = await fs.realpath(name);

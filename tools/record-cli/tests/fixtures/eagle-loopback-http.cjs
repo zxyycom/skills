@@ -1,18 +1,6 @@
 "use strict";
 
-const net = require("node:net");
 const http = require("node:http");
-
-async function freePort() {
-  const probe = net.createServer();
-  await new Promise((resolve, reject) => {
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", resolve);
-  });
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
 
 function post(port, token, route, value) {
   const body = Buffer.from(JSON.stringify(value));
@@ -51,4 +39,4 @@ function post(port, token, route, value) {
   });
 }
 
-module.exports = { freePort, post };
+module.exports = { post };

@@ -38,6 +38,6 @@ test(
     await promisify(execFile)(icacls, [settingsPath, "/grant", "*S-1-1-0:R"], {
       windowsHide: true
     });
-    await assert.rejects(settings.read(), /Windows settings access failed/);
+    await assert.rejects(settings.read(), /Settings ACL is not private/);
   }
 );

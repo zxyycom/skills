@@ -1,3 +1,4 @@
+use super::super::tests::respond_to_challenge;
 use super::*;
 use crate::resource_records::eagle::http::settings::Settings;
 use crate::resource_records::eagle::tests::loopback;
@@ -74,6 +75,7 @@ fn serve(reply: Option<String>) -> Server {
     let (send, received): (Sender<_>, _) = mpsc::channel();
     let thread = thread::spawn(move || {
         let mut stream = loopback::accept(&listener);
+        respond_to_challenge(&mut stream, TOKEN, true);
         let Some((headers, payload)) = loopback::post(&mut stream, "/v1/replace") else {
             assert!(reply.is_none(), "expected a POST, not EOF");
             return listener;
@@ -97,6 +99,30 @@ fn serve(reply: Option<String>) -> Server {
         received,
         thread,
     }
+}
+
+#[test]
+fn wrong_companion_proof_receives_no_replacement_request() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let peer = thread::spawn(move || {
+        let mut stream = loopback::accept(&listener);
+        respond_to_challenge(&mut stream, TOKEN, false);
+        assert_eq!(
+            stream.read(&mut [0]).unwrap(),
+            0,
+            "request sent to wrong listener"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    });
+    let outcome = offer(port, |_| 1, "read-write", None);
+    peer.join().unwrap();
+    assert!(
+        matches!(outcome, ReplaceOutcome::NotInvoked(detail) if detail.contains("invalid session proof"))
+    );
 }
 
 impl Server {
@@ -171,49 +197,47 @@ fn unsafe_replacement_inputs_are_rejected_before_connect() {
 
 #[test]
 fn stable_wire_receipts_classify_one_exact_post_and_omit_absent_digest() {
-    for (status, body, hash, kind) in [
-        (200, r#"{"status":"applied"}"#, None, "applied"),
+    let server = serve(Some(frame(200, r#"{"status":"applied"}"#)));
+    assert!(matches!(
+        offer(server.port, |_| 1, "read-write", None),
+        ReplaceOutcome::Applied
+    ));
+    assert_eq!(
+        server.finish().try_recv().unwrap(),
+        json!({"libraryPath":root().join("target.library"), "sourcePath":root().join("原件 ✨.json"), "itemId":"FIXED"})
+    );
+}
+
+#[test]
+fn receipt_diagnostics_preserve_the_sdk_boundary() {
+    for (status, body, kind) in [
+        (409, r#"{"status":"not_invoked","reason":"busy"}"#, "busy"),
+        (409, r#"{"status":"not_invoked"}"#, "did not invoke the SDK"),
         (
-            409,
-            r#"{"status":"not_invoked","reason":"busy"}"#,
-            Some("a".repeat(64)),
-            "busy",
+            500,
+            r#"{"status":"not_invoked","diagnostic":{"stage":"replace-source","code":"EACCES","message":"Unable to open source.json"}}"#,
+            "replace-source [EACCES]: Unable to open source.json",
         ),
         (
-            409,
-            r#"{"status":"not_invoked"}"#,
-            Some("c".repeat(64)),
-            "not_invoked",
+            502,
+            r#"{"status":"unknown","diagnostic":{"stage":"replace-sdk","code":"EIO","message":"Eagle write interrupted"}}"#,
+            "replace-sdk [EIO]: Eagle write interrupted",
         ),
-        (502, r#"{"status":"unknown"}"#, None, "unknown"),
+        (502, r#"{"status":"unknown"}"#, "SDK outcome unknown"),
     ] {
-        let server = serve(Some(frame(status, body)));
-        let outcome = offer(server.port, |_| 1, "read-write", hash.as_deref());
-        assert_eq!(
-            kind,
-            match outcome {
-                ReplaceOutcome::Applied => "applied",
-                ReplaceOutcome::NotInvoked(detail) if detail.contains("busy") => "busy",
-                ReplaceOutcome::NotInvoked(_) => "not_invoked",
-                ReplaceOutcome::Unknown(detail) if detail.contains("SDK outcome unknown") =>
-                    "unknown",
-                ReplaceOutcome::Unknown(detail) => panic!("unexpected detail: {detail}"),
-            }
-        );
-        let mut expected = json!({"libraryPath":root().join("target.library"), "sourcePath":root().join("原件 ✨.json"), "itemId":"FIXED"});
-        if let Some(hash) = hash {
-            expected["expectedSha256"] = json!(hash);
+        let receipt = frame(status, body);
+        let outcome = read_receipt(receipt.as_bytes(), TOKEN).unwrap();
+        match (status, outcome) {
+            (409 | 500, ReplaceOutcome::NotInvoked(detail))
+            | (502, ReplaceOutcome::Unknown(detail)) => assert!(detail.contains(kind), "{detail}"),
+            _ => panic!("unexpected outcome for HTTP {status}; expected {kind}"),
         }
-        assert_eq!(server.finish().try_recv().unwrap(), expected);
     }
 }
 
 #[test]
-fn uncertain_or_unframed_outcomes_never_confirm_or_authorize_retry() {
+fn invalid_receipts_are_rejected_at_the_decoding_boundary() {
     let valid = frame(200, r#"{"status":"applied"}"#);
-    let rejection = frame(409, r#"{"status":"not_invoked"}"#);
-    // Exercise malformed receipts at their framing boundary. One malformed wire
-    // reply below checks the separate mapping to an unknown send outcome.
     for reply in [
         format!("{valid}extra"),
         valid[..valid.len() - 1].to_owned(),
@@ -228,25 +252,35 @@ fn uncertain_or_unframed_outcomes_never_confirm_or_authorize_retry() {
         frame(200, r#"{"status":"applied","extra":true}"#),
         frame(409, r#"{"status":"not_invoked","reason":null}"#),
         frame(500, r#"{"status":"not_invoked"}"#),
+        frame(
+            500,
+            r#"{"status":"not_invoked","diagnostic":{"stage":"replace-sdk","message":"Entered SDK"}}"#,
+        ),
     ] {
-        assert!(read_receipt(reply.as_bytes()).is_err(), "{reply:?}");
+        assert!(read_receipt(reply.as_bytes(), TOKEN).is_err(), "{reply:?}");
     }
+}
+
+#[test]
+fn uncertain_or_unframed_outcomes_never_confirm_or_authorize_retry() {
     for (reply, revoke) in [
         (None, false),
-        (Some(rejection), true),
-        (Some(valid.clone()), true),
-        (Some(format!("{valid}extra")), false),
+        (Some(frame(200, r#"{"status":"applied"}"#)), true),
     ] {
         let server = serve(reply);
+        let digest = "a".repeat(64);
         assert!(matches!(
             offer(
                 server.port,
                 move |count| if revoke && count >= 2 { 2 } else { 1 },
                 "read-write",
-                None
+                Some(&digest)
             ),
             ReplaceOutcome::Unknown(_)
         ));
-        assert_eq!(server.finish().try_recv().unwrap()["itemId"], "FIXED");
+        assert_eq!(
+            server.finish().try_recv().unwrap()["expectedSha256"],
+            digest
+        );
     }
 }

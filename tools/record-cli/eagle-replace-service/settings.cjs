@@ -1,10 +1,13 @@
 "use strict";
 const { spawn } = require("node:child_process");
 const { localPath, powershell, psArgs } = require("./paths.cjs");
+const { diagnostic } = require("./diagnostic.cjs");
 
 const DEFAULT_PORT = 41597;
 const MAX_BYTES = 64 * 1024;
+const MAX_DIAGNOSTIC_BYTES = 8 * 1024;
 const validPort = (port) => Number.isInteger(port) && port >= 1 && port <= 65535;
+const validPortPreference = (value) => value === "auto" || validPort(value);
 const tokenPattern = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -21,9 +24,19 @@ function parse(bytes) {
     // JSON.parse errors can include part of the settings document.
     throw new Error("Invalid settings JSON");
   }
-  if (!fields(data, ["port", "session"]) || !validPort(data.port)) throw new Error("Invalid settings");
-  if (data.session !== null && !validSession(data.session)) throw new Error("Invalid session");
+  const problem = settingsProblem(data);
+  if (problem) throw new Error(problem);
   return data;
+}
+
+function settingsProblem(data) {
+  const legacy = fields(data, ["port", "session"]);
+  const extended = fields(data, ["port", "session", "portPreference"]);
+  if (!legacy && !extended) return "Invalid settings fields";
+  if (!validPort(data.port)) return "Invalid settings port";
+  const { session, portPreference } = data;
+  if (extended && !validPortPreference(portPreference)) return "Invalid settings portPreference";
+  if (session !== null && !validSession(session)) return "Invalid session";
 }
 
 function validSession(session) {
@@ -36,30 +49,72 @@ function matchesString(value, pattern) {
   return typeof value === "string" && pattern.test(value);
 }
 
+function parseHelperDiagnostic(stderr) {
+  let detail;
+  try { detail = JSON.parse(stderr); } catch { return null; }
+  if (fields(detail, ["code", "message"]) && matchesString(detail.code, /^0x[\da-f]{8}$/i) &&
+      typeof detail.message === "string") {
+    return diagnostic(detail);
+  }
+  return null;
+}
+
+function helperError(action, code, stderr, processError) {
+  const prefix = `Windows settings access failed (${action})`;
+  const standardError = stderr.toString("utf8");
+  const detail = parseHelperDiagnostic(standardError);
+  if (detail) {
+    const error = new Error(`${prefix}: ${detail.message}`);
+    error.code = detail.code;
+    return error;
+  }
+  return new Error(`${prefix}: ${helperStartupError(code, standardError, processError)}`);
+}
+
+function helperStartupError(code, stderr, processError) {
+  const securityError = /CategoryInfo\s*:\s*SecurityError[\s\S]*FullyQualifiedErrorId\s*:\s*UnauthorizedAccess/;
+  if (securityError.test(stderr)) return "PowerShell could not load the helper (UnauthorizedAccess). Check execution policy and script permissions.";
+  return processError?.code ?? `PowerShell exit ${code ?? "unknown"}`;
+}
+
 function run(action, root, input) {
   return new Promise((resolve, reject) => {
     const child = spawn(powershell, [...psArgs("windows-settings.ps1"), "-Action", action, "-LocalAppData", root], {
       windowsHide: true,
-      stdio: ["pipe", "pipe", "ignore"]
+      stdio: ["pipe", "pipe", "pipe"]
     });
     const chunks = [];
+    const stderr = [];
     let size = 0;
-    const timer = setTimeout(() => child.kill(), 10000);
+    let diagnosticSize = 0;
+    let limitError;
+    const timer = setTimeout(() => {
+      limitError = "PowerShell timed out";
+      child.kill();
+    }, 10000);
     child.stdout.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BYTES) child.kill();
-      else chunks.push(chunk);
+      if (size <= MAX_BYTES) chunks.push(chunk);
+      else {
+        limitError = "Settings output exceeds size limit";
+        child.kill();
+      }
     });
-    // Failure details may include local paths; callers only receive a safe error category.
-    let failed = false;
-    const fail = () => { failed = true; };
+    child.stderr.on("data", (chunk) => {
+      diagnosticSize += chunk.length;
+      if (diagnosticSize <= MAX_DIAGNOSTIC_BYTES) stderr.push(chunk);
+    });
+    let processError;
+    const fail = (error) => { processError = error; };
     child.stdout.on("error", fail);
+    child.stderr.on("error", fail);
     child.stdin.on("error", fail);
     child.on("error", fail);
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (!failed && code === 0 && size <= MAX_BYTES) resolve(Buffer.concat(chunks));
-      else reject(new Error("Windows settings access failed"));
+      if (limitError) reject(new Error(`Windows settings access failed (${action}): ${limitError}`));
+      else if (!processError && code === 0) resolve(Buffer.concat(chunks));
+      else reject(helperError(action, code, Buffer.concat(stderr), processError));
     });
     child.stdin.end(input);
   });
@@ -71,7 +126,7 @@ function windowsSettings(localAppData = process.env.LOCALAPPDATA) {
   return {
     async read() {
       const bytes = await run("read", root);
-      return bytes.length ? parse(bytes) : { port: DEFAULT_PORT, session: null };
+      return bytes.length ? parse(bytes) : { port: DEFAULT_PORT, session: null, portPreference: "auto" };
     },
     async write(settings) {
       const bytes = Buffer.from(JSON.stringify(settings) + "\n");
@@ -82,4 +137,4 @@ function windowsSettings(localAppData = process.env.LOCALAPPDATA) {
   };
 }
 
-module.exports = { DEFAULT_PORT, validPort, windowsSettings };
+module.exports = { DEFAULT_PORT, validPortPreference, windowsSettings };

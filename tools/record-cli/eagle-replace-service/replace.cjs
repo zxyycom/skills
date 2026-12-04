@@ -12,8 +12,10 @@ function outsideLibrary(source, library) {
 async function digest(opened, check) {
   const size = safeSize(opened);
   const hash = createHash("sha256");
-  const stream = opened.file.createReadStream({ end: Math.max(0, size - 1), autoClose: false });
-  for await (const chunk of exactChunks(stream, size, check)) hash.update(chunk);
+  if (size > 0) {
+    const stream = opened.file.createReadStream({ end: size - 1, autoClose: false });
+    for await (const chunk of exactChunks(stream, size, check)) hash.update(chunk);
+  }
   return hash.digest("hex");
 }
 
@@ -29,19 +31,25 @@ async function matchesOldOriginal(item, { library, expectedSha256 }, source, che
   }
 }
 
-async function prepareReplacement(item, target, check) {
+async function prepareReplacement(item, target, check, atStage, reject) {
   const { library, sourcePath, expectedSha256 } = target;
   const replace = item.replaceFile;
-  if (typeof replace !== "function" || !outsideLibrary(sourcePath, library)) return null;
+  if (typeof replace !== "function") reject(500, "SDK_UNAVAILABLE", "Eagle item does not expose replaceFile");
+  if (!outsideLibrary(sourcePath, library)) reject(400, "SOURCE_INSIDE_LIBRARY", "Replacement source must be outside Eagle libraries");
   const source = await openPlain(sourcePath, check);
   let prepared = false;
   try {
-    if (expectedSha256 !== undefined && !await matchesOldOriginal(item, target, source, check)) return null;
+    if (source.identity.size === 0n) reject(422, "EMPTY_SOURCE", `Replacement source is empty (${path.basename(sourcePath)})`);
+    if (expectedSha256 !== undefined) {
+      atStage("replace-precondition");
+      if (!await matchesOldOriginal(item, target, source, check)) reject(409, "DIGEST_CONFLICT", "Old original SHA-256 does not match");
+    }
+    check();
     prepared = true;
     // Keep the verified source handle until the path-based SDK call settles.
     return { invoke: () => Reflect.apply(replace, item, [source.filePath]), file: source.file };
   } finally {
-    if (!prepared) await source.file.close();
+    if (!prepared) await source.file.close().catch(() => {});
   }
 }
 

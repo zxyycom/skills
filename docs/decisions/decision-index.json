@@ -192,7 +192,8 @@
       "261201-project-record-discovery-semantics-through-show-help": "sha256:24ad1e62d9d5aea81056181d4d6967b10a564a1ac2b117027af76cb0b92fa536",
       "261201-separate-candidate-scaffold-and-body-readiness": "sha256:21fc97b7c94a62683de1592a1f00016ff02f813dde0b1bfdba71c08a059cf8ef",
       "261201-unify-record-candidate-lifecycle-through-actions": "sha256:e5822b0678f785358af2ae7a5a81cd8c0b9d7ea0c6844cf96312c79177e366fa",
-      "261203-eagle-local-main-index-and-explicit-replica": "sha256:2636c1f8356f32cb0409102eb5626c3bc102423d07e851a1d0db9f03f3350b11",
+      "261203-eagle-local-main-index-and-explicit-replica": "sha256:7fb0f020eb15e7487e7437d48b513ab984072368b76596e35e40cb882a861dc4",
+      "261204-eagle-confirm-replacement-by-sdk-completion": "sha256:a47ad6dc1406b658a52cb4449d6012e1477bf03be833832dfd1b52e36dead175",
       "activate-release-gate-checks-by-tag": "sha256:c149011e8923bd0524897d264597087f1ea7448ce39d2eeca47fb9b6d37ef5be",
       "aggregate-parent-task-completion": "sha256:f7e64043c31dcdc9d9b45166238e5295b1f04fa3b33dd74ee10bc918268275f9",
       "align-agent-lifecycle-with-task-slices": "sha256:4f902de0d52961fa76c9ba013d54186ad600e819d6ee93d215f3a41417e9cbc9",
@@ -4391,9 +4392,9 @@
     },
     "261203-eagle-local-main-index-and-explicit-replica": {
       "name": "eagle-local-main-index-and-explicit-replica",
-      "sourcePath": "261203-eagle-local-main-index-and-explicit-replica.md",
+      "sourcePath": "archive/261203-eagle-local-main-index-and-explicit-replica.md",
       "title": "Eagle 资源以库外主索引为准并显式发布固定副本",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-03T08:48:51Z",
       "purpose": "让本地编辑、Eagle 副本发布、展示与媒体回执各有独立证据。",
@@ -4408,6 +4409,28 @@
           "type": "替代",
           "target": "261201-eagle-one-way-index-replacement",
           "summary": "保留单次提交与未知对账，改用严格 true 确认发布"
+        }
+      ]
+    },
+    "261204-eagle-confirm-replacement-by-sdk-completion": {
+      "name": "eagle-confirm-replacement-by-sdk-completion",
+      "sourcePath": "261204-eagle-confirm-replacement-by-sdk-completion.md",
+      "title": "Eagle 固定副本按目标 SDK 的完成语义确认发布",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-04T14:50:21Z",
+      "purpose": "让 CLI 准确确认固定副本的单次发布，并保留可独立核对的本地编辑、媒体与展示证据。",
+      "background": "目标 Eagle 的替换完成时兑现为 undefined，旧严格 true 规则会把成功替换报告为未知。",
+      "decision": "以库外 JSON 为唯一可写主索引。稳定会话中按已核实的 SDK 完成语义确认单次替换，未知先按同库同 ID 对账。",
+      "tags": [
+        "eagle",
+        "resource-records"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261203-eagle-local-main-index-and-explicit-replica",
+          "summary": "保留主索引与未知对账，按可核实的 SDK 完成语义确认"
         }
       ]
     },

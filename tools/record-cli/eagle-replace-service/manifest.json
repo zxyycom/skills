@@ -1,15 +1,16 @@
 {
   "id": "ZRRXFIXEDSV01",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "Eagle 本机原件服务",
   "keywords": ["original", "原件", "只读"],
   "platform": "win",
   "logo": "/logo.png",
   "devTools": false,
   "main": {
+    "serviceMode": true,
     "url": "index.html",
     "width": 520,
-    "height": 380,
+    "height": 540,
     "multiple": false,
     "runAfterInstall": false
   }

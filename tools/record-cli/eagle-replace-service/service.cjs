@@ -1,58 +1,92 @@
 "use strict";
 const http = require("node:http");
 const path = require("node:path");
-const { timingSafeEqual } = require("node:crypto");
+const { createHmac, timingSafeEqual } = require("node:crypto");
+const { performance } = require("node:perf_hooks");
 const { pipeline } = require("node:stream/promises");
 const { localPath, windowsName } = require("./paths.cjs");
 const { openOriginal, exactChunks, safeSize } = require("./files.cjs");
 const { prepareReplacement } = require("./replace.cjs");
+const { diagnostic } = require("./diagnostic.cjs");
 
 const LIMIT = 64 * 1024;
 const LOOPBACK = "127.0.0.1";
 const ORIGINAL = "/v1/original";
 const REPLACE = "/v1/replace";
+const SESSION_PROOF = "/v1/session-proof";
 const CONTENT_TYPE = "application/json";
+const PREPARATION_TIMEOUT_MS = 6000;
 
 class Rejected extends Error {
-  constructor(status) {
-    super("Request rejected");
+  constructor(status, code, message) {
+    super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
-function requireThat(ok, status = 400) {
-  if (!ok) throw new Rejected(status);
+function reject(status, code, message) {
+  throw new Rejected(status, code, message);
+}
+
+function requireThat(ok, status = 400, code = "INVALID_REQUEST", message = "Invalid request parameters") {
+  if (!ok) reject(status, code, message);
 }
 
 function hasSingle(req, field) {
   return req.rawHeaders.filter((name, i) => i % 2 === 0 && name.toLowerCase() === field).length === 1;
 }
 
-function authenticate(req, port, secret) {
+function checkLocalRequest(req, port) {
   requireThat(hasSingle(req, "host") && req.headers.host === `${LOOPBACK}:${port}`, 403);
   requireThat(req.headers.origin === undefined, 403);
+}
+
+function authenticate(req, port, secret) {
+  checkLocalRequest(req, port);
   const auth = req.headers.authorization;
   requireThat(hasSingle(req, "authorization") && /^Bearer [A-Za-z0-9_-]{43}$/.test(auth), 401);
   requireThat(timingSafeEqual(Buffer.from(auth.slice(7), "ascii"), secret), 401);
-  requireThat(hasSingle(req, "content-type") && /^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers["content-type"]), 415);
+}
+
+function sendProof(req, res, port, secret, check) {
+  checkLocalRequest(req, port);
+  const header = "x-resource-records-nonce";
+  const nonce = req.headers[header];
+  requireThat(req.method === "GET" && req.httpVersion === "1.1" &&
+    req.headers.connection?.toLowerCase() === "keep-alive" && req.headers.authorization === undefined &&
+    req.headers["content-length"] === undefined && req.headers["transfer-encoding"] === undefined &&
+    hasSingle(req, header) && /^[a-f0-9]{64}$/.test(nonce));
+  check();
+  const proof = createHmac("sha256", secret).update(`resource-records-companion/v1:${port}:${nonce}`).digest("hex");
+  res.writeHead(200, {
+    "Content-Type": "text/plain",
+    "Content-Length": proof.length,
+    "Cache-Control": "no-store",
+    Connection: "keep-alive"
+  });
+  res.end(proof);
 }
 
 async function readJson(req) {
   const length = req.headers["content-length"];
-  requireThat(req.headers["transfer-encoding"] === undefined && hasSingle(req, "content-length") && /^\d+$/.test(length));
-  requireThat(Number(length) <= LIMIT, 413);
+  requireThat(hasSingle(req, "content-type") && /^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers["content-type"]),
+    400, "INVALID_CONTENT_TYPE", "Expected application/json");
+  requireThat(req.headers["transfer-encoding"] === undefined && hasSingle(req, "content-length") && /^\d+$/.test(length),
+    400, "INVALID_CONTENT_LENGTH", "Expected one fixed Content-Length");
+  requireThat(Number(length) <= LIMIT, 413, "REQUEST_TOO_LARGE", "Request exceeds 64 KiB");
   const parts = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    requireThat(size <= LIMIT, 413);
+    requireThat(size <= LIMIT, 413, "REQUEST_TOO_LARGE", "Request exceeds 64 KiB");
     parts.push(chunk);
   }
   requireThat(size === Number(length));
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts)));
   } catch {
-    throw new Rejected(400);
+    return reject(400, "INVALID_JSON", "Expected a UTF-8 JSON request body");
   }
 }
 
@@ -80,7 +114,8 @@ function replacementFields(data) {
 }
 
 function disposition(name) {
-  requireThat(name.trim() && name.length <= 255 && windowsName(name), 404);
+  requireThat(name.trim() && name.length <= 255 && windowsName(name), 500,
+    "INVALID_ORIGINAL_NAME", "Eagle supplied an invalid original basename");
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return `attachment; filename*=UTF-8''${encoded}`;
 }
@@ -119,28 +154,26 @@ async function sendOriginal(res, opened, signal, check) {
   }
 }
 
-async function sendReplacement(res, item, target, check) {
-  const prepared = await prepareReplacement(item, target, check);
-  requireThat(prepared, 409);
-  let applied = false;
+async function prepareWithinBudget(prepare, checkSession) {
+  const deadline = performance.now() + PREPARATION_TIMEOUT_MS;
+  const timedOut = new Rejected(500, "PREPARATION_TIMEOUT", "Preparation timed out before invoking Eagle replaceFile");
+  let expired = false;
+  const check = () => {
+    if (expired || performance.now() >= deadline) throw timedOut;
+    checkSession();
+  };
+  let timer;
+  const timeout = new Promise((_, rejectTimeout) => {
+    timer = setTimeout(() => {
+      expired = true;
+      rejectTimeout(timedOut);
+    }, PREPARATION_TIMEOUT_MS);
+  });
   try {
-    check();
-    try {
-      applied = (await prepared.invoke()) === true;
-    } catch {
-      // The SDK was entered. Failure does not prove the original was unchanged.
-    }
+    const prepared = await Promise.race([prepare(check), timeout]);
+    return { prepared, check };
   } finally {
-    // Handle cleanup changes neither whether the SDK ran nor its result.
-    await prepared.file.close().catch(() => {});
-  }
-  try {
-    check();
-    if (applied) reply(res, 200, { status: "applied" });
-    else reply(res, 502, { status: "unknown" });
-  } catch {
-    // After entry, never send a pre-SDK refusal or a receipt for a revoked session.
-    res.destroy();
+    clearTimeout(timer);
   }
 }
 
@@ -150,29 +183,56 @@ async function serve(eagle, port, session, lifecycle) {
   const secret = Buffer.from(session.token, "ascii");
   const sockets = new Set();
   function checkSession(res, signal) {
-    requireThat(active() && !abort.signal.aborted && !signal.aborted && !res.destroyed, 409);
+    requireThat(active() && !abort.signal.aborted && !signal.aborted && !res.destroyed,
+      409, "SESSION_REVOKED", "Original service session is no longer active");
     if (localPath(eagle.library?.path) !== session.libraryPath) {
       invalidate();
-      throw new Rejected(409);
+      reject(409, "LIBRARY_CHANGED", "The active Eagle library changed");
     }
   }
   async function lookup(target, check) {
     const item = await eagle.item.getById(target.id);
     check();
-    requireThat(item?.id === target.id && item.isDeleted === false, 404);
+    requireThat(item?.id === target.id && (item.isDeleted === false || item.isDeleted === undefined), 404,
+      "ITEM_NOT_FOUND", `Eagle item was not found (${target.id})`);
     return item;
   }
-  async function replace(target, res, check) {
-    if (writeGate.busy) {
-      reply(res, 409, { status: "not_invoked", reason: "busy" });
-      return;
-    }
+  async function replace(target, res, check, atStage) {
+    atStage("write-gate");
+    requireThat(!writeGate.busy, 409, "BUSY", "Replacement service is busy. Wait for Eagle to finish and check the panel before trying again");
     writeGate.busy = true;
     try {
-      const item = await lookup(target, check);
-      await sendReplacement(res, item, target, check);
+      const preparation = await prepareWithinBudget(async (checkPreparation) => {
+        atStage("lookup");
+        const item = await lookup(target, checkPreparation);
+        atStage("replace-source");
+        return prepareReplacement(item, target, checkPreparation, atStage, reject);
+      }, check);
+      const failure = await invokeReplacement(target.id, preparation, atStage);
+      check();
+      if (failure) reply(res, 502, { status: "unknown", diagnostic: { stage: "replace-sdk", ...failure } });
+      else reply(res, 200, { status: "applied" });
     } finally {
       writeGate.busy = false;
+      writeGate.inFlight = null;
+    }
+  }
+  async function invokeReplacement(itemId, { prepared, check }, atStage) {
+    try {
+      check();
+      atStage("replace-sdk");
+      writeGate.inFlight = { itemId, libraryPath: session.libraryPath, startedAt: Date.now() };
+      try {
+        const result = await prepared.invoke();
+        if (result !== undefined && result !== true) {
+          return { code: "UNEXPECTED_SDK_RESULT", message: "Eagle replaceFile returned an unsupported result" };
+        }
+      } catch (error) {
+        return diagnostic(error, session.token);
+      }
+    } finally {
+      // Handle cleanup changes neither whether the SDK ran nor its result.
+      await prepared.file.close().catch(() => {});
     }
   }
   async function handle(req, res) {
@@ -181,23 +241,36 @@ async function serve(eagle, port, session, lifecycle) {
     res.once("close", () => transfer.abort());
     const check = () => checkSession(res, transfer.signal);
     const writing = req.url === REPLACE;
+    let authenticated = false;
+    let stage = "request";
+    const atStage = (next) => { stage = next; };
     try {
+      if (req.url === SESSION_PROOF) return sendProof(req, res, actualPort, secret, check);
       requireThat(req.method === "POST" && (writing || req.url === ORIGINAL), 404);
-      authenticate(req, port, secret);
+      authenticate(req, actualPort, secret);
+      authenticated = true;
+      stage = "session";
       check();
-      requireThat(!writing || session.mode === "read-write", 403);
+      requireThat(!writing || session.mode === "read-write", 403,
+        "READ_ONLY", "Start an authorized read-write session in the Eagle panel");
+      stage = "request";
       const target = requestTarget(await readJson(req), writing);
       // Match the SDK's captured spelling: folding path components can merge distinct libraries.
-      requireThat(target.library === session.libraryPath, 409);
+      stage = "session";
+      requireThat(target.library === session.libraryPath, 409,
+        "WRONG_LIBRARY", "The request library differs from the authorized Eagle library");
       check();
       if (writing) {
-        await replace(target, res, check);
+        await replace(target, res, check, atStage);
       } else {
+        stage = "lookup";
         const item = await lookup(target, check);
-        await sendOriginal(res, await openOriginal(item, target.library, check), transfer.signal, check);
+        stage = "original-open";
+        const opened = await openOriginal(item, target.library, check);
+        await sendOriginal(res, opened, transfer.signal, check);
       }
     } catch (error) {
-      rejectRequest(res, error, writing);
+      rejectRequest(res, error, { writing, authenticated, stage, token: session.token });
     }
   }
   const server = http.createServer({ requestTimeout: 10000 }, (req, res) => void handle(req, res));
@@ -216,9 +289,11 @@ async function serve(eagle, port, session, lifecycle) {
     server.once("error", reject);
     server.listen({ port, host: LOOPBACK, exclusive: true }, resolve);
   });
+  const actualPort = server.address().port;
   server.removeAllListeners("error");
   server.on("error", invalidate);
   return {
+    port: actualPort,
     abort() {
       abort.abort();
       server.close();
@@ -227,9 +302,16 @@ async function serve(eagle, port, session, lifecycle) {
   };
 }
 
-function rejectRequest(res, error, writing) {
-  if (res.destroyed || res.headersSent) return res.destroy();
-  const code = error instanceof Rejected ? error.status : (writing ? 400 : 404);
-  reply(res, code, writing ? { status: "not_invoked" } : undefined);
+function rejectRequest(res, error, context) {
+  const { writing, authenticated, stage, token } = context;
+  // A broken transfer or revoked post-entry session cannot yield a refusal.
+  if (res.destroyed || res.headersSent || stage === "replace-sdk") return res.destroy();
+  const status = error instanceof Rejected ? error.status : 500;
+  const payload = { status: writing ? "not_invoked" : "rejected" };
+  if (authenticated) {
+    payload.diagnostic = { stage, ...diagnostic(error, token) };
+    if (error instanceof Rejected && error.code === "BUSY") payload.reason = "busy";
+  }
+  reply(res, status, payload);
 }
 module.exports = { serve };

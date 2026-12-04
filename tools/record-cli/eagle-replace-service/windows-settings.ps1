@@ -6,6 +6,19 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+# Keep PowerShell's invocation context and the snapshot bytes out of diagnostics.
+$cleanupFailed = $false
+trap {
+    $cause = $_.Exception.GetBaseException()
+    $message = $cause.Message
+    if ($cleanupFailed) { $message += ' Unable to remove unpublished private settings snapshot.' }
+    $diagnostic = @{code = ('0x{0:X8}' -f $cause.HResult); message = $message} | ConvertTo-Json -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes($diagnostic)
+    [Console]::OpenStandardError().Write($bytes, 0, $bytes.Length)
+    exit 1
+}
+
 . (Join-Path $PSScriptRoot 'windows-path.ps1')
 $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $SystemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
@@ -29,7 +42,7 @@ function Assert-PrivateAcl($Info) {
     $acl = $Info.GetAccessControl($sections)
     $rules = $acl.GetAccessRules($true, $true, $sidType)
     if ($acl.GetOwner($sidType) -ne $UserSid -or -not $acl.AreAccessRulesProtected -or $rules.Count -ne $Principals.Count) {
-        throw 'Settings ACL is not private.'
+        throw "Settings ACL is not private: $($Info.FullName)"
     }
     foreach ($sid in $Principals) {
         $matching = @($rules | Where-Object {
@@ -37,7 +50,7 @@ function Assert-PrivateAcl($Info) {
             $_.FileSystemRights -eq 'FullControl' -and $_.AccessControlType -eq 'Allow' -and
             $_.InheritanceFlags -eq 'None' -and $_.PropagationFlags -eq 'None'
         })
-        if ($matching.Count -ne 1) { throw 'Settings ACL is not private.' }
+        if ($matching.Count -ne 1) { throw "Settings ACL is not private: $($Info.FullName)" }
     }
 }
 
@@ -72,14 +85,14 @@ Assert-PrivateAcl ([IO.DirectoryInfo]::new($folder))
 
 $existing = Get-PlainAttributes $settings
 if ($null -ne $existing) {
-    if ($existing -band [IO.FileAttributes]::Directory) { throw 'Settings is not a file.' }
+    if ($existing -band [IO.FileAttributes]::Directory) { throw "Settings is not a file: $settings" }
     Assert-PrivateAcl ([IO.FileInfo]::new($settings))
 }
 if ($Action -eq 'read') {
     if ($null -eq $existing) { return }
     $inputFile = [IO.File]::Open($settings, 'Open', 'Read', 'Read, Delete')
     try {
-        if ($inputFile.Length -lt 1 -or $inputFile.Length -gt 65536) { throw 'Settings size is invalid.' }
+        if ($inputFile.Length -lt 1 -or $inputFile.Length -gt 65536) { throw "Settings size is invalid: $settings" }
         $inputFile.CopyTo([Console]::OpenStandardOutput())
     } finally { $inputFile.Dispose() }
     return
@@ -108,7 +121,7 @@ try {
 } catch {
     if ($ownedTemp) {
         try { [IO.File]::Delete($temporary) }
-        catch { [Console]::Error.WriteLine('Unable to remove unpublished private settings snapshot.') }
+        catch { $cleanupFailed = $true }
     }
     throw
 }
