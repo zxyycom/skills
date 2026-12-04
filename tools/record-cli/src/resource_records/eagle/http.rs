@@ -122,6 +122,21 @@ impl From<CallError> for String {
     }
 }
 
+/// Only NotSent permits reopening the write-ahead guard for a native Add.
+#[derive(Debug)]
+pub(super) enum AddError {
+    NotSent(String),
+    Unknown(String),
+}
+
+impl From<AddError> for String {
+    fn from(error: AddError) -> Self {
+        match error {
+            AddError::NotSent(detail) | AddError::Unknown(detail) => detail,
+        }
+    }
+}
+
 pub(super) struct Loopback;
 
 impl Transport for Loopback {
@@ -307,31 +322,42 @@ impl Eagle {
         path: &Path,
         tags: &[&str],
         annotation: &str,
-    ) -> Result<String, String> {
-        let path = path
-            .to_str()
-            .ok_or("Eagle INVALID_SOURCE: import path is not Unicode")?;
+    ) -> Result<String, AddError> {
+        let path = path.to_str().ok_or_else(|| {
+            AddError::NotSent("Eagle INVALID_SOURCE: import path is not Unicode".into())
+        })?;
         let item =
             json!({"source":{"type":"path","path":path},"tags":tags,"annotation":annotation});
-        self.check_path()?;
+        self.check_path().map_err(AddError::NotSent)?;
         let response = self
             .transport
             .call(Tool::Add, json!({"items":[item]}))
-            .map_err(|e| format!("Eagle WRITE_OUTCOME_UNKNOWN: item_add; {e}"))?;
+            .map_err(|error| match error {
+                CallError::NotSent(detail) => {
+                    AddError::NotSent(format!("Eagle IMPORT_NOT_SENT: item_add; {detail}"))
+                }
+                CallError::Rejected(detail) | CallError::Unconfirmed(detail) => {
+                    AddError::Unknown(format!("Eagle WRITE_OUTCOME_UNKNOWN: item_add; {detail}"))
+                }
+            })?;
         import_receipt(&response).map(str::to_owned)
     }
 }
 
-fn import_receipt(value: &Value) -> Result<&str, String> {
+fn import_receipt(value: &Value) -> Result<&str, AddError> {
     let rows = value
         .as_array()
         .filter(|rows| rows.len() == 1)
-        .ok_or("Eagle WRITE_OUTCOME_UNKNOWN: invalid write receipt")?;
+        .ok_or_else(|| {
+            AddError::Unknown("Eagle WRITE_OUTCOME_UNKNOWN: invalid write receipt".into())
+        })?;
     rows[0]["itemId"]
         .as_str()
         .filter(|id| rows[0]["success"] == true && valid_item_id(id))
         .ok_or_else(|| {
-            "Eagle WRITE_OUTCOME_UNKNOWN: write receipt has no verified success ID".into()
+            AddError::Unknown(
+                "Eagle WRITE_OUTCOME_UNKNOWN: write receipt has no verified success ID".into(),
+            )
         })
 }
 

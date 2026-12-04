@@ -1,7 +1,7 @@
 //! Import the private verified batch source and reconcile earlier imports by object ID.
 
-use super::super::service::ObjectNote;
 pub(super) use super::super::service::{CardIdentity, CardView};
+use super::super::{http::AddError, service::ObjectNote};
 use super::*;
 use crate::source::{self, RelativePath, Root};
 
@@ -39,10 +39,12 @@ fn registration_tag(reg: &Registration) -> String {
 
 impl Eagle {
     /// Return the native Add receipt. Reconciliation and original verification are separate.
-    pub(super) fn import_local_object(&self, reg: &Registration) -> Result<String, String> {
-        let path = self.verified_registration_source(reg)?;
+    pub(super) fn import_local_object(&self, reg: &Registration) -> Result<String, AddError> {
+        let path = self
+            .verified_registration_source(reg)
+            .map_err(AddError::NotSent)?;
         let key_tag = registration_tag(reg);
-        let annotation = self.encode_object_note(reg)?;
+        let annotation = self.encode_object_note(reg).map_err(AddError::NotSent)?;
         self.add_item(&path, &[OBJECT_TAG, &key_tag], &annotation)
     }
 

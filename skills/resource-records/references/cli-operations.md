@@ -7,7 +7,7 @@
 | 适配器 | 目标参数 | 权威记录及前置 |
 | --- | --- | --- |
 | Markdown（默认，也可显式指定 `--adapter markdown`） | `--root <工作区>`，默认当前目录；`--resources-dir <相对路径>`，默认 `resources`。 | 从该目录读取 `resource-index.json`，按需回读 `records/` 中的源卡。列表及关系是索引投影，不自动扫描索引未收录的卡。 |
-| Eagle | `--adapter eagle --library <库绝对路径> --library-id <逻辑库ID> --index-path <库外主JSON绝对路径>`。 | 离线匹配 JSON 的 `libraryId`；有 Eagle I/O 时另验活动库和服务权限。`--index-path` 不与旧 `--index-cache-dir` 合用。YAML 静态预检可不绑定。 |
+| Eagle | `--adapter eagle --library <库绝对路径> --library-id <逻辑库ID> --index-path <库外主JSON绝对路径>`。 | 库外主 JSON 须匹配 `libraryId`；有 Eagle I/O 时另验活动库和相应权限。YAML 静态预检可不绑定。 |
 
 Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同传；示例统一用 `--root`。Markdown 的自定库 ID 是调用方为该路径声明的标识，不是源卡对库身份的独立担保。
 
@@ -25,8 +25,7 @@ Markdown 的 `--library` 也能绑定工作区目录，但不要与 `--root` 同
 
 1. **区分范围**：`show` 查本地主索引，手工拖入的普通条目未必已登记。资源 ID／确切引用与 Eagle 原生条目 ID 是不同身份；资源集合不等于 Eagle 文件夹。
 2. **查询或操作原生字段**：使用 Eagle 官方 MCP Server 插件附带的 CLI 或 Eagle 界面，无需要求用户手工查找。先用 CLI 的 `list`、`help` 核对入口；`call` 需要 Eagle 和插件服务运行，再用 `get_app_info` 核实当前活动库是获准目标。用 `item_query`、`item_get`、`item_get_selected` 查条目和选区，`tag_get`、`folder_get` 查标签和文件夹。取得写授权后，按帮助使用 `item_add_tags`／`item_remove_tags` 和 `item_add_to_folders`／`item_remove_from_folders`；核对返回 JSON 的 `success`，进程退出码不足以证明成功。入口不可用时说明缺口。
-3. **核对同步边界**：经授权的 `sync --display` 从本次确认的固定快照更新[直接绑定的展示](eagle-write.md#已发布展示)。原生修改不更新索引、版本或关系。
-4. **处理未受管条目**：未绑定的手工导入由 Eagle 原生管理。[中断导入对账](batch-requests.md#恢复与对账)只找回原登记请求的媒体，不能凭同名或同摘要认领手工条目。
+3. **选择写入入口**：原生修改不更新索引、版本或关系。需要登记版本并导入原件时走 [YAML 登记](batch-requests.md#eagle-原件导入)；需要按固定副本更新受管条目时走[已发布展示](eagle-write.md#已发布展示)。未绑定的手工导入由 Eagle 原生管理，[中断导入对账](batch-requests.md#恢复与对账)不能凭同名或同摘要认领手工条目。
 
 ## show：列表、筛选、搜索、详情
 
@@ -74,7 +73,7 @@ Eagle 的 `version-parent` 表示直接沿革，不代表制作输入。对复�
 
 ## fetch：取得一个确切文件
 
-`fetch 'ID@VERSION[/MEMBER]' --cache-dir <本地目录>` 只取一个原件，不传 `source`、不登记或导入。单一文件版本可省略成员；多文件版本或图包选具体成员，逻辑入口不是可取件文件。Markdown 要求目标源卡与索引指纹匹配、目标有已登记 SHA-256 和唯一工作区位置；不会猜测外部保管路径。Eagle 以主索引中的同库条目绑定定位原件；未命中缓存时使用插件受控原件流，不探测库目录、不回退 `file://` 或缩略图。
+`fetch 'ID@VERSION[/MEMBER]' --cache-dir <本地目录>` 只取一个已登记的原件。单一文件版本可省略成员；多文件版本或图包选具体成员，逻辑入口不是可取件文件。Markdown 要求目标源卡与索引指纹匹配、目标有已登记 SHA-256 和唯一工作区位置；不会猜测外部保管路径。Eagle 以主索引中的同库条目绑定定位原件；未命中缓存时使用[本机原件服务的读取会话](eagle-write.md#eagle-写入启用门槛)，不探测库目录、不回退 `file://` 或缩略图。
 
 **缓存命中**：两种适配器都验缓存字节，坏缓存不覆盖。Markdown 用原件 SHA-256 命名缓存；Eagle 还把物理库、逻辑库 ID、条目定位和摘要纳入缓存身份，错库同哈希不复用。Eagle 未命中才开原件流，验会话、完整长度和摘要后发布缓存。登记或导入回执缺原名且需验真时，使用受控原件流的安全 basename，不用展示名代替。
 
@@ -99,6 +98,8 @@ resource-records --adapter eagle --library <库绝对路径> --library-id <逻�
 ### Eagle 固定索引迁移
 
 固定项中的业务清单为 schema v1 时，沿用固定项检查的目标和全局参数，改用 `maintenance migrate-index <旧整文件SHA-256>` 做只读预演。核对 `priorRevision`、候选 `revision` 与 `unresolvedParents`。`snapshotBasis: legacy-record` 只说明候选快照取自旧记录。实际迁移须由获准的、已核验支持写入迁移的历史制品完成。旧历史指针的只读诊断仅由启用非生产 feature `eagle-maintenance-trial` 的构建提供。
+
+接手旧启动参数时，按程序同版说明区分旧 `--index-cache-dir` 和现行 `--index-path`。这两个参数互斥；旧缓存路径不能作为现行主索引绑定。
 
 ## 机器输出
 

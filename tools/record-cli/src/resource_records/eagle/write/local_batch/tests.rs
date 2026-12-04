@@ -40,7 +40,7 @@ impl Fixture {
 }
 
 type Discovery<'a> = dyn Fn(&Registration, bool) -> Result<Option<String>, String> + 'a;
-type Import<'a> = dyn Fn(&Registration) -> Result<String, String> + 'a;
+type Import<'a> = dyn Fn(&Registration) -> Result<String, AddError> + 'a;
 
 struct MediaFixture<'a> {
     discover: &'a Discovery<'a>,
@@ -51,7 +51,7 @@ impl Media for MediaFixture<'_> {
     fn discover(&self, reg: &Registration, pending: bool) -> Result<Option<String>, String> {
         (self.discover)(reg, pending)
     }
-    fn import(&self, reg: &Registration) -> Result<String, String> {
+    fn import(&self, reg: &Registration) -> Result<String, AddError> {
         (self.import)(reg)
     }
     fn verify(&self, _: &[(String, String)]) -> Result<(), String> {
@@ -352,7 +352,9 @@ fn lost_import_response_reconciles_unique_key_without_reimport() {
             import: &|reg| {
                 attempts.set(attempts.get() + 1);
                 marker.replace(reg.key.clone());
-                Err("fixture lost response after import".into())
+                Err(AddError::Unknown(
+                    "fixture lost response after import".into(),
+                ))
             },
         },
     );

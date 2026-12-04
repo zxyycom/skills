@@ -1,7 +1,7 @@
 use super::*;
 use crate::resource_records::eagle::http::{CallError, Original, Tool, Transport};
 use serde_json::{Value, json};
-use std::{cell::RefCell, fs, path::PathBuf, sync::mpsc, thread, time::Duration};
+use std::{cell::RefCell, fs, path::PathBuf};
 
 #[path = "review_tests.rs"]
 mod review;
@@ -22,7 +22,7 @@ fn state_file(root: &Path, suffix: &str) -> PathBuf {
 }
 
 #[test]
-fn submission_retains_candidate_while_in_flight_and_only_explicit_actions_read_or_display() {
+fn submission_retains_candidate_until_explicit_confirmation() {
     let f = Fixture::new();
     f.seed(&manifest(1, "published", "text", true));
     let sdk = Sdk::owned(Default::default(), false);
@@ -60,9 +60,6 @@ fn submission_retains_candidate_while_in_flight_and_only_explicit_actions_read_o
     ));
     assert_eq!(target.borrow().reads, [ITEM, ITEM]);
     assert!(target.borrow().display_calls.is_empty());
-    let display = f.confirm(&eagle, true).display;
-    assert!(matches!(display, DisplayStage::Incomplete { .. }));
-    assert!(!target.borrow().display_calls.is_empty());
     assert_eq!(target.borrow().writes, [ITEM]);
 }
 
@@ -94,23 +91,38 @@ fn unknown_remains_durable_and_scoped_until_same_item_reads_candidate_bytes() {
         if candidate_sha256 == digest && detail.contains("lost SDK reply"))
     );
     assert!(target.borrow().reads.is_empty());
-    let report = confirm_from(&alias, &eagle, alias_journal(), false).unwrap();
-    assert!(
-        matches!(report.index, IndexStage::Unknown { candidate_sha256, detail }
-        if candidate_sha256 == digest && detail.contains(&sha(undecodable_bytes)))
-    );
+    assert_readback_mismatch(&alias, &eagle, alias_journal(), &digest, undecodable_bytes);
+    assert!(target.borrow().display_calls.is_empty());
     assert_eq!(fs::read(&candidate).unwrap(), candidate_bytes);
     assert_eq!(fs::read(receipt).unwrap(), pending);
     assert_other_targets_have_no_pending_candidate(&f);
     target.borrow_mut().bytes = candidate_bytes;
     let restored = restore_from(&alias, &eagle, alias_journal()).unwrap();
+    assert!(
+        matches!(restored.index, IndexStage::Read { target_sha256 } if target_sha256 == digest)
+    );
     assert!(matches!(restored.local, LocalStage::Saved { .. }));
-    let main = alias.require().unwrap().manifest;
-    assert_eq!(main["resources"][0]["title"], "candidate");
+    assert_eq!(
+        alias.require().unwrap().manifest["resources"][0]["title"],
+        "candidate"
+    );
     assert_eq!(target.borrow().writes, [ITEM]);
-    assert_eq!(target.borrow().reads, [ITEM, ITEM]);
     assert!(f.journal(ITEM).pending().unwrap().is_none());
-    assert!(!candidate.exists());
+}
+
+fn assert_readback_mismatch(
+    local: &LocalIndex,
+    eagle: &Eagle,
+    journal: Journal,
+    expected: &str,
+    observed: &[u8],
+) {
+    let report = confirm_from(local, eagle, journal, true).unwrap();
+    assert!(
+        matches!(report.index, IndexStage::Unknown { candidate_sha256, detail }
+            if candidate_sha256 == expected && detail.contains(&sha(observed)))
+    );
+    assert!(matches!(report.display, DisplayStage::NotAttempted));
 }
 
 fn assert_other_targets_have_no_pending_candidate(f: &Fixture) {

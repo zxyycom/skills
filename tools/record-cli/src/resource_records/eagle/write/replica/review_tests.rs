@@ -64,7 +64,7 @@ fn interrupted_successor_install_resumes_only_from_the_verified_old_bytes() {
     let eagle = f.eagle(sdk);
 
     // Materialize the on-disk state at process exit just before the atomic main commit.
-    let observed = Observed::read(&f.local, &eagle, ITEM).unwrap();
+    let observed = Observed::read(&f.local, &eagle, ITEM, None).unwrap();
     f.journal(ITEM)
         .begin_restore(observed.mark, Some(&sha(&before)))
         .unwrap();
@@ -102,37 +102,27 @@ fn interrupted_successor_install_resumes_only_from_the_verified_old_bytes() {
 }
 
 #[test]
-fn display_uses_the_offered_snapshot_when_the_author_edits_during_replace() {
+fn display_uses_the_confirmed_snapshot_after_the_author_edits_main() {
     let f = Fixture::new();
     let published = manifest(2, "published", "first", true);
     f.seed(&published);
-    let mut sdk = sdk_with(vec![]);
+    let sdk = sdk_with(vec![]);
     sdk.shared.borrow_mut().display = Some((
         f.library.clone(),
         json!({"id":"MEDIA-A","name":"manual","tags":[],"annotation":"old"}),
     ));
     let native = sdk.shared.clone();
-    let local = LocalIndex::bind(&f.library, "demo", &f.main).unwrap();
-    sdk.during_write = Some(Box::new(move || {
-        local
-            .edit()
-            .unwrap()
-            .write(&manifest(2, "concurrent", "next", false))
-            .unwrap();
-    }));
     let eagle = f.eagle(sdk);
-    let submitted = f.sync(&eagle, ITEM, None);
-    assert!(submitted.succeeded(), "{submitted:?}");
-    assert!(native.borrow().display_calls.is_empty());
+    assert!(f.sync(&eagle, ITEM, None).succeeded());
+    let edited_revision = f.seed(&manifest(2, "unpublished", "next", false));
     let report = f.confirm(&eagle, true);
     assert!(report.succeeded(), "{report:?}");
+    let target = native.borrow();
+    assert_eq!(target.display.as_ref().unwrap().1["annotation"], "first");
+    assert_eq!(target.writes, [ITEM], "display must not replace again");
     assert_eq!(
-        native.borrow().display.as_ref().unwrap().1["annotation"],
-        "first"
-    );
-    assert_eq!(
-        f.local.require().unwrap().manifest["resources"][0]["title"],
-        "concurrent"
+        f.local.require().unwrap().projection.revision,
+        edited_revision
     );
 }
 

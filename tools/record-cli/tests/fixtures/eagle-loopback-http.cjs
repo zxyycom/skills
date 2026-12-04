@@ -2,7 +2,7 @@
 
 const http = require("node:http");
 
-function request(port, route, method, headers, body) {
+function request(port, route, method, headers, body, signal) {
   return new Promise((resolve, reject) => {
     const outgoing = http.request(
       {
@@ -11,6 +11,7 @@ function request(port, route, method, headers, body) {
         path: route,
         method,
         agent: false,
+        signal,
         headers
       },
       async (response) => {
@@ -35,13 +36,13 @@ function request(port, route, method, headers, body) {
   });
 }
 
-function postRaw(port, token, route, value) {
+function postRaw(port, token, route, value, signal) {
   const body = Buffer.from(JSON.stringify(value));
   return request(port, route, "POST", {
     authorization: `Bearer ${token}`,
     "content-type": "application/json",
     "content-length": body.length
-  }, body);
+  }, body, signal);
 }
 
 async function post(port, token, route, value) {

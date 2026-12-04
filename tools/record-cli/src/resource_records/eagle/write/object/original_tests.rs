@@ -1,8 +1,8 @@
-//! Add receipts and independent verification through the original stream.
+//! Keep library-local sources out of imports and verify unresolved originals independently.
 
 use super::*;
 use crate::resource_records::eagle::http::{CallError, Original, Tool};
-use std::{cell::Cell, io::Cursor, rc::Rc};
+use std::io::Cursor;
 
 const ITEM: &str = "IMPORTED-1";
 const BYTES: &[u8] = b"\x00\xffsynthetic original";
@@ -12,8 +12,6 @@ struct Metadata {
     item: Value,
     basename: String,
     bytes: Vec<u8>,
-    imports: Rc<Cell<u32>>,
-    reads: Rc<Cell<u32>>,
 }
 
 impl Transport for Metadata {
@@ -26,10 +24,6 @@ impl Transport for Metadata {
                 );
                 Ok(json!([self.item]))
             }
-            Tool::Add => {
-                self.imports.set(self.imports.get() + 1);
-                Ok(json!([{"success":true,"itemId":ITEM}]))
-            }
             _ => panic!("unexpected tool: {tool:?}"),
         }
     }
@@ -37,7 +31,6 @@ impl Transport for Metadata {
     fn original(&self, library: &Path, id: &str) -> Result<Original, String> {
         assert_eq!(library, self.path);
         assert_eq!(id, ITEM);
-        self.reads.set(self.reads.get() + 1);
         Ok(Original::fixture(
             self.basename.clone(),
             self.bytes.len() as u64,
@@ -46,33 +39,8 @@ impl Transport for Metadata {
     }
 }
 
-enum Action {
-    Import,
-    Resume,
-}
-
-impl Action {
-    fn invoke(self, eagle: &Eagle, reg: &Registration) -> (Result<String, String>, u32) {
-        match self {
-            Action::Import => (eagle.import_local_object(reg), 1),
-            Action::Resume => (
-                eagle
-                    .reusable_object(reg, &[], true)
-                    .map_err(|error| match error {
-                        PrepareError::Unknown(message) => message,
-                        _ => panic!("pending result must not authorize a retry"),
-                    })
-                    .map(|id| id.expect("fixture returned a tagged candidate")),
-                0,
-            ),
-        }
-    }
-}
-
-fn note_and_source(directory: &Path, name_in_note: Option<&str>) -> (Registration, ObjectNote) {
-    let source = directory.join("original.png");
-    fs::write(&source, BYTES).unwrap();
-    let reg = Registration {
+fn registration(source: PathBuf) -> Registration {
+    Registration {
         reference: "Asset@v1".into(),
         key: "fixture-registration".into(),
         sha256: sha(BYTES),
@@ -81,7 +49,16 @@ fn note_and_source(directory: &Path, name_in_note: Option<&str>) -> (Registratio
         fresh: true,
         reuse: None,
         request_hash: None,
-    };
+    }
+}
+
+fn check_pending_reuse(
+    library: &Path,
+    name_in_note: Option<&str>,
+    stream_name: &str,
+    stream_bytes: &[u8],
+) -> Result<String, String> {
+    let reg = registration(library.with_file_name("original.png"));
     let note = ObjectNote {
         format: OBJECT_TAG.into(),
         library_id: "fixture".into(),
@@ -92,96 +69,65 @@ fn note_and_source(directory: &Path, name_in_note: Option<&str>) -> (Registratio
         request_hash: None,
         versions: None,
     };
-    (reg, note)
-}
-
-fn check(
-    action: Action,
-    name_in_note: Option<&str>,
-    stream_name: &str,
-    stream_bytes: &[u8],
-    stage_inside_library: bool,
-) -> Result<String, String> {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = fs::canonicalize(tmp.path()).unwrap();
-    let library = root.join("fixture.library");
-    fs::create_dir(&library).unwrap();
-    let (reg, note) = note_and_source(
-        if stage_inside_library {
-            &library
-        } else {
-            &root
-        },
-        name_in_note,
-    );
-    let imports = Rc::new(Cell::new(0));
-    let reads = Rc::new(Cell::new(0));
     let metadata = Metadata {
-        path: library_binding(&library).unwrap(),
+        path: library_binding(library).unwrap(),
         item: json!({"id":ITEM,"isDeleted":false,"tags":[OBJECT_TAG,registration_tag(&reg)],
             "filePath":"file:///never-open-this-fixture-path",
             "annotation":serde_json::to_string(&note).unwrap()}),
         basename: stream_name.into(),
         bytes: stream_bytes.to_owned(),
-        imports: imports.clone(),
-        reads: reads.clone(),
     };
-    let eagle = Eagle::with_transport(&library, "fixture", Box::new(metadata)).unwrap();
-    if stage_inside_library {
-        let error = eagle.import_local_object(&reg).unwrap_err();
-        assert_eq!(imports.get(), 0);
-        assert_eq!(reads.get(), 0);
-        return Err(error);
-    }
-    let (result, expected_imports) = action.invoke(&eagle, &reg);
-    assert_eq!(imports.get(), expected_imports);
-    if expected_imports > 0 {
-        assert_eq!(reads.get(), 0);
-    }
-    result
+    let eagle = Eagle::with_transport(library, "fixture", Box::new(metadata)).unwrap();
+    eagle
+        .reusable_object(&reg, &[], true)
+        .map_err(|error| match error {
+            PrepareError::Unknown(message) => message,
+            _ => panic!("pending result must not authorize a retry"),
+        })
+        .map(|id| id.expect("fixture returned a tagged candidate"))
 }
 
 #[test]
-fn native_import_accepts_id_without_reading_original_and_refuses_internal_source() {
-    assert_eq!(
-        check(
-            Action::Import,
-            Some("original.png"),
-            "renamed.png",
-            b"changed",
-            false
-        )
-        .unwrap(),
-        ITEM
-    );
+fn native_import_refuses_internal_source_before_contacting_eagle() {
+    struct NoTransport;
+
+    impl Transport for NoTransport {
+        fn call(&self, tool: Tool, _params: Value) -> Result<Value, CallError> {
+            panic!("internal source must not call {tool:?}");
+        }
+
+        fn original(&self, _library: &Path, _id: &str) -> Result<Original, String> {
+            panic!("internal source must not read an original");
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let library = fs::canonicalize(tmp.path())
+        .unwrap()
+        .join("fixture.library");
+    fs::create_dir(&library).unwrap();
+    let reg = registration(library.join("original.png"));
+    fs::write(&reg.source, BYTES).unwrap();
+    let eagle = Eagle::build(&library, "fixture", Box::new(NoTransport)).unwrap();
     assert!(
-        check(
-            Action::Import,
-            Some("original.png"),
-            "original.png",
-            BYTES,
-            true
-        )
-        .unwrap_err()
-        .contains("outside the bound library")
+        eagle
+            .import_local_object(&reg)
+            .is_err_and(|error| matches!(error, AddError::NotSent(detail) if detail.contains("outside the bound library")))
     );
 }
 
 #[test]
 fn pending_reuse_checks_filename_and_complete_hash_without_reimporting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let library = fs::canonicalize(tmp.path())
+        .unwrap()
+        .join("fixture.library");
     assert_eq!(
-        check(
-            Action::Resume,
-            Some("original.png"),
-            "renamed.png",
-            BYTES,
-            false
-        )
-        .unwrap(),
+        check_pending_reuse(&library, Some("original.png"), "renamed.png", BYTES).unwrap(),
         ITEM
     );
     assert_eq!(
-        check(Action::Resume, None, "original.png", BYTES, false).unwrap(),
+        check_pending_reuse(&library, None, "original.png", BYTES).unwrap(),
         ITEM
     );
     for (name, basename, bytes, message) in [
@@ -199,7 +145,7 @@ fn pending_reuse_checks_filename_and_complete_hash_without_reimporting() {
             "FINGERPRINT_MISMATCH",
         ),
     ] {
-        let error = check(Action::Resume, name, basename, bytes, false).unwrap_err();
+        let error = check_pending_reuse(&library, name, basename, bytes).unwrap_err();
         assert!(
             error.contains(message) && error.contains("do not reimport"),
             "{error}"

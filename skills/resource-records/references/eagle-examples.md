@@ -8,8 +8,9 @@ $rr = Join-Path $pkg 'bin/resource-records.exe'
 $version = (Get-Content -Raw -LiteralPath "$pkg/native-runtime.json" | ConvertFrom-Json).runtimeVersion
 if ((& $rr --version) -cne "resource-records $version") { throw '包和程序版本不符' }
 $help = (& $rr --help) -join "`n"
-if (!$help.Contains('--index-path') -or !$help.Contains('  sync ') -or !$help.Contains('  restore ')) {
-  throw '该程序未提供本地主索引命令；按其同版说明操作'
+if (!$help.Contains('--index-path') -or !$help.Contains('  sync --confirm ') -or
+    !$help.Contains('  sync --display ') -or !$help.Contains('  restore ')) {
+  throw '该程序缺少本示例需要的主索引或副本命令；按其同版说明操作'
 }
 ```
 
@@ -40,7 +41,7 @@ New-Item -ItemType Directory originals | Out-Null
 
 ## Eagle 隔离版本登记
 
-只编写请求时，从下表取一份。要演练应用，把四份请求放在同一新目录内，按[离线预检](#yaml-离线预检示例)准备合成 PNG，再按表依次执行。下列空主索引只用于全新的专用隔离库或 SDK 夹具：创建库外 `demo-local/`，将 JSON 保存为其中全新的 `main.json`（UTF-8，无 BOM）。在真实 Eagle 执行时核实当前活动库、本地写入与 Eagle 原生导入授权。首次导入依靠原生接口；后继复用及 `fetch` 需要同库原件读取会话。演练副本和展示时按各自的[会话与授权](eagle-write.md#eagle-写入启用门槛)准备。
+只编写请求时，从下表取一份。要演练应用，把四份请求放在同一新目录内，按[离线预检](#yaml-离线预检示例)准备合成 PNG，再按表依次执行。下列空主索引只用于全新的专用隔离库或 SDK 夹具：创建库外 `demo-local/`，将 JSON 保存为其中全新的 `main.json`（UTF-8，无 BOM）。在真实 Eagle 执行时，先按[导入前置](batch-requests.md#eagle-原件导入)准备目标活动库和同库接口；后继复用与未命中缓存的取件需要同库原件读取会话。
 
 ```json
 {"schemaVersion":2,"libraryId":"demo-eagle","idHighWater":0,"resources":[],"relations":[],"currentByLineage":{},"receipts":{}}
@@ -79,7 +80,7 @@ if ($item.status -ne 'applied' -or $item.evidence.localCommitted -ne $true) {
 }
 ```
 
-四项均已生效时，用新进程核对：
+四项均已生效时，用新进程核对。要证明本轮至少读取了两件 Eagle 原件，下面使用全新的库外 `demo-fetch-cache` 目录，核对第一版和换件后的版本是缓存未命中；同一原件的复用版可命中：
 
 ```powershell
 foreach ($ref in '1@v1','1@v2','73@v3') {
@@ -98,6 +99,6 @@ if ($LASTEXITCODE -ne 0) { throw '前序回读失败' }
 
 ### 隔离副本和展示
 
-1. 按[固定项绑定](cli-operations.md#eagle-当前索引)设置已核准的同库固定条目 ID。获准替换并验证读写会话后，执行 `& $rr sync @bound --json`，预期 `result.index.status: submitted`。保留条目 ID 和候选摘要。
-2. 如果只演练确认，等 SDK 完成后执行 `& $rr sync @bound --confirm --json`，预期 `confirmed` 且 `targetSha256` 匹配候选。占用或结果未知时按[未决提交对账](eagle-write.md#核对未决提交)分流。
-3. 如果演练展示，取得 Eagle 原生展示写入授权后执行 `& $rr sync @bound --display --json`。本次会先确认副本，所以上一步不是前置。核对 `result.display.items[]`，再按媒体条目 ID 回读两条展示：旧原件显示 v2 标题，注释为 v2（当前）、v1；新原件显示 v3 标题，注释仅为 v3 正文。分别记录本地回读、固定副本、原生展示回读与客户端实看的实际覆盖。
+1. 按[固定项绑定](cli-operations.md#eagle-当前索引)设置已核准的同库固定条目 ID。获准替换并验证读写会话后，执行 `& $rr sync @bound --json`，预期 `result.index.status: submitted`。保留条目 ID 和候选摘要；收到受理只说明已发起替换。
+2. 只验副本时执行 `& $rr sync @bound --confirm --json`；验副本和展示时，取得 Eagle 原生展示写入授权后改用 `& $rr sync @bound --display --json`。两者均应报告 `result.index.status: confirmed` 且 `result.index.targetSha256` 匹配候选。占用或结果未知时按[未决提交对账](eagle-write.md#核对未决提交)分流。
+3. 执行了 `--display` 时核对 `result.display.items[]`，再按媒体条目 ID [回读原生字段](cli-operations.md#eagle-原生条目与未登记资源)：旧原件显示 v2 标题，注释为 v2（当前）、v1；新原件显示 v3 标题，注释仅为 v3 正文。分别记录本地回读、固定副本、原生展示回读与客户端实看的实际覆盖。

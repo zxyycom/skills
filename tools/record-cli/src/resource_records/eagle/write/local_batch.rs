@@ -10,9 +10,13 @@ use super::{
     local_index::{EditLock, LocalIndex, LocalSnapshot},
 };
 use crate::resource_records::batch::{self, ItemStatus, LocalSources, Operation, Report, Request};
+use crate::resource_records::eagle::http::AddError;
 pub(super) use claims::has_unsettled_imports;
 use serde_json::{Value, json};
-use std::{cell::RefCell, path::Path};
+use std::{
+    cell::{Ref, RefCell},
+    path::Path,
+};
 
 pub(in crate::resource_records) fn preview_local(
     index: &LocalIndex,
@@ -62,7 +66,7 @@ pub(in crate::resource_records) fn apply_local(
 
 trait Media {
     fn discover(&self, reg: &Registration, pending: bool) -> Result<Option<String>, String>;
-    fn import(&self, reg: &Registration) -> Result<String, String>;
+    fn import(&self, reg: &Registration) -> Result<String, AddError>;
     fn verify(&self, facts: &[(String, String)]) -> Result<(), String>;
     fn verify_confirmed(&self, id: &str, reg: &Registration) -> Result<(), String>;
     fn verify_existing(&self, binding: &plan::IndexedRegistration) -> Result<(), String>;
@@ -74,7 +78,7 @@ struct LazyMedia<F> {
 }
 
 impl<F: FnOnce() -> Result<Eagle, String>> LazyMedia<F> {
-    fn run<T>(&self, f: impl FnOnce(&Eagle) -> Result<T, String>) -> Result<T, String> {
+    fn connection(&self) -> Result<Ref<'_, Eagle>, String> {
         if self.bound.borrow().is_none() {
             let open = self
                 .open
@@ -83,44 +87,43 @@ impl<F: FnOnce() -> Result<Eagle, String>> LazyMedia<F> {
                 .ok_or("Eagle media connection failed earlier")?;
             self.bound.replace(Some(open()?));
         }
-        f(self.bound.borrow().as_ref().expect("bound"))
+        Ok(Ref::map(self.bound.borrow(), |eagle| {
+            eagle.as_ref().expect("bound")
+        }))
     }
 }
 
 impl<F: FnOnce() -> Result<Eagle, String>> Media for LazyMedia<F> {
     fn discover(&self, reg: &Registration, pending: bool) -> Result<Option<String>, String> {
-        self.run(|eagle| {
-            eagle
-                .reusable_object(reg, &[], pending)
-                .map_err(|e| e.to_string())
-        })
+        self.connection()?
+            .reusable_object(reg, &[], pending)
+            .map_err(|e| e.to_string())
     }
 
-    fn import(&self, reg: &Registration) -> Result<String, String> {
-        self.run(|eagle| eagle.import_local_object(reg))
+    fn import(&self, reg: &Registration) -> Result<String, AddError> {
+        self.connection()
+            .map_err(AddError::NotSent)?
+            .import_local_object(reg)
     }
 
     fn verify(&self, facts: &[(String, String)]) -> Result<(), String> {
-        self.run(|eagle| {
-            for (id, digest) in facts {
-                eagle.verified_object(id, digest)?;
-            }
-            Ok(())
-        })
+        let eagle = self.connection()?;
+        for (id, digest) in facts {
+            eagle.verified_object(id, digest)?;
+        }
+        Ok(())
     }
 
     fn verify_confirmed(&self, id: &str, reg: &Registration) -> Result<(), String> {
-        self.run(|eagle| eagle.verify_import_receipt(id, reg))
+        self.connection()?.verify_import_receipt(id, reg)
     }
 
     fn verify_existing(&self, binding: &plan::IndexedRegistration) -> Result<(), String> {
-        self.run(|eagle| {
-            eagle.verify_indexed_object(
-                &binding.id,
-                binding.filename.as_deref(),
-                &binding.registration,
-            )
-        })
+        self.connection()?.verify_indexed_object(
+            &binding.id,
+            binding.filename.as_deref(),
+            &binding.registration,
+        )
     }
 }
 

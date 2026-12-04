@@ -4,11 +4,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { webcrypto } = require("node:crypto");
+const { channel } = require("node:diagnostics_channel");
 const { performance } = require("node:perf_hooks");
 const { serve } = require("../../eagle-replace-service/service.cjs");
 const { plainPath } = require("../../eagle-replace-service/paths.cjs");
 const replacement = require("../../eagle-replace-service/replace.cjs");
-const { challenge, post } = require("./eagle-loopback-http.cjs");
+const { challenge, post, postRaw } = require("./eagle-loopback-http.cjs");
 const { scratch } = require("./eagle-plugin-fixture.cjs");
 const CASE = { timeout: 90000 };
 const HTTP_CASE = { timeout: 5000 };
@@ -173,6 +174,63 @@ test(
     assert.equal(response.body.status, "not_invoked");
     assert.equal(response.body.diagnostic.code, "PROTOCOL_MISMATCH");
     assert.equal(getById.mock.callCount(), 0);
+  }
+);
+
+test(
+  "disconnecting an original read during SDK lookup releases the same target for replacement",
+  HTTP_CASE,
+  async (t) => {
+    const library = path.resolve("A.library");
+    const target = { libraryPath: library, itemId: "A" };
+    const replacementRequest = { ...target, sourcePath: path.resolve("candidate.bin") };
+    const reader = new AbortController();
+    const enteredLookup = Promise.withResolvers();
+    const stalledLookup = Promise.withResolvers();
+    const readDisconnected = Promise.withResolvers();
+    mockPreparedReplacement(t);
+    const replacements = [];
+    const item = { id: "A", replaceFile: (sourcePath) => { replacements.push(sourcePath); } };
+    const getById = t.mock.fn(() => item);
+    getById.mock.mockImplementationOnce(() => {
+      enteredLookup.resolve();
+      return stalledLookup.promise;
+    }, 0);
+    const listener = await serve({ library: { path: library }, item: { getById } }, 0,
+      { token: TOKEN, libraryPath: library, mode: "read-write" },
+      { active: () => true, invalidate() {}, writeGate: { busy: false } });
+    // Wait for the server's close, not just the client's abort exception.
+    const requests = channel("http.server.request.start");
+    const observe = ({ request, response }) => {
+      if (request.socket.localPort === listener.port && request.url === "/v1/original") {
+        response.once("close", readDisconnected.resolve);
+      }
+    };
+    requests.subscribe(observe);
+    t.after(() => {
+      requests.unsubscribe(observe);
+      reader.abort();
+      stalledLookup.resolve(undefined);
+      listener.abort();
+    });
+
+    const disconnected = assert.rejects(
+      postRaw(listener.port, TOKEN, "/v1/original", target, reader.signal),
+      { name: "AbortError" }
+    );
+    await Promise.race([
+      enteredLookup.promise,
+      disconnected.then(() => assert.fail("Original read never reached SDK lookup"))
+    ]);
+    const offer = () => post(listener.port, TOKEN, "/v2/replace", replacementRequest);
+    const busy = await offer();
+    assert.equal(busy.code, 409);
+    assert.equal(busy.body.diagnostic.code, "BUSY");
+
+    reader.abort();
+    await Promise.all([disconnected, readDisconnected.promise]);
+    assert.deepEqual(await offer(), { code: 202, body: { status: "submitted" } });
+    assert.deepEqual(replacements, [replacementRequest.sourcePath]);
   }
 );
 

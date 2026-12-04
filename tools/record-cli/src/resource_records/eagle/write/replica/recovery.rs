@@ -16,13 +16,22 @@ pub(super) fn restore_from(
         let _edit = local.edit()?;
         local.read()?.map(|snapshot| snapshot.projection.revision)
     };
-    let (observed, candidate_path) = match reconcile(local, eagle, &journal, &mut report)? {
-        Reconciliation::None => (Observed::read(local, eagle, journal.item())?, None),
+    let (observed, candidate_path) = match reconcile(local, eagle, &journal)? {
+        Reconciliation::None => (Observed::read(local, eagle, journal.item(), None)?, None),
         Reconciliation::Confirmed(observed) => {
             let path = journal.candidate(&observed.mark.target_sha256);
             (*observed, Some(path))
         }
-        Reconciliation::Blocked => return Ok(report),
+        Reconciliation::Unconfirmed {
+            candidate_sha256,
+            detail,
+        } => {
+            report.index = IndexStage::Unknown {
+                candidate_sha256,
+                detail,
+            };
+            return Ok(report);
+        }
     };
     journal.check_restore(&observed)?;
     report.index = IndexStage::Read {

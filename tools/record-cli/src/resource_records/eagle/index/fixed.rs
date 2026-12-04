@@ -47,6 +47,19 @@ impl Payload {
     }
 }
 
+fn decode_fixed_payload(bytes: &[u8]) -> Result<Payload, String> {
+    let envelope: Envelope<'_> = serde_json::from_slice(bytes)
+        .map_err(|_| "Eagle INVALID_INDEX: malformed fixed index envelope")?;
+    if envelope.format != FORMAT {
+        return Err("Eagle INVALID_INDEX: fixed index format".into());
+    }
+    if sha(envelope.payload.get().as_bytes()) != envelope.sha256 {
+        return Err("Eagle FINGERPRINT_MISMATCH: fixed index payload".into());
+    }
+    serde_json::from_str(envelope.payload.get())
+        .map_err(|_| "Eagle INVALID_INDEX: malformed fixed index payload".into())
+}
+
 impl Eagle {
     pub(super) fn fixed_current(&self, id: &str) -> Result<Loaded, String> {
         // A replace can temporarily hide the item/file or make it unreadable.
@@ -94,7 +107,7 @@ impl Eagle {
     }
 
     fn decode_fixed(&self, id: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
-        self.decode_fixed_with_parent(id, bytes)
+        self.decode_fixed_with_parent(id, bytes, None)
             .map(|(fixed, _)| fixed)
     }
 
@@ -102,20 +115,20 @@ impl Eagle {
         &self,
         id: &str,
         bytes: Vec<u8>,
+        expected: Option<&str>,
     ) -> Result<(Loaded, Option<String>), String> {
         if bytes.len() as u64 > MAX_INDEX {
             return Err("Eagle INVALID_INDEX: fixed index exceeds size limit".into());
         }
-        let envelope: Envelope<'_> = serde_json::from_slice(&bytes)
-            .map_err(|_| "Eagle INVALID_INDEX: malformed fixed index envelope")?;
-        if envelope.format != FORMAT {
-            return Err("Eagle INVALID_INDEX: fixed index format".into());
+        let revision = sha(&bytes);
+        if let Some(expected) = expected
+            && revision != expected
+        {
+            return Err(format!(
+                "observed fixed SHA-256 {revision}, expected {expected}; investigate before retrying"
+            ));
         }
-        if sha(envelope.payload.get().as_bytes()) != envelope.sha256 {
-            return Err("Eagle FINGERPRINT_MISMATCH: fixed index payload".into());
-        }
-        let payload: Payload = serde_json::from_str(envelope.payload.get())
-            .map_err(|_| "Eagle INVALID_INDEX: malformed fixed index payload")?;
+        let payload = decode_fixed_payload(&bytes)?;
         payload.check_identity(id)?;
         let doc = Document {
             format: SNAPSHOT_FORMAT.into(),
@@ -127,7 +140,7 @@ impl Eagle {
         Ok((
             Loaded {
                 manifest: doc.manifest,
-                revision: sha(&bytes),
+                revision,
                 item_id: id.into(),
                 bytes,
                 seed_tag: payload.seed_tag,

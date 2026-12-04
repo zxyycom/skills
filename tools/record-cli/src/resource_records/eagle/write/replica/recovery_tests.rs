@@ -44,8 +44,7 @@ fn violations() -> Value {
 #[test]
 fn sync_checks_every_historical_body_before_replacing_or_displaying() {
     let f = Fixture::new();
-    let at_limit = format!("#\n{}", "💡".repeat(998));
-    let excess = format!("{at_limit}界");
+    let excess = format!("#\n{}", "💡".repeat(999));
     let longer = format!("{excess}!");
     let sdk = Sdk::owned(Default::default(), false);
     let target = sdk.shared.clone();
@@ -118,41 +117,23 @@ fn restore_revalidates_local_after_read_and_rejects_known_rollback_or_fork() {
         &manifest(5, "valid", "", false),
     );
     target.borrow_mut().bytes = fixed;
-    let (reader, writer) = mpsc::sync_channel(0);
-    let (done, committed) = mpsc::sync_channel(0);
-    let library = f.library.clone();
-    let main = f.main.clone();
-    let concurrent = thread::spawn(move || {
-        writer.recv_timeout(Duration::from_secs(5)).unwrap();
-        LocalIndex::bind(&library, "demo", &main)
-            .unwrap()
-            .edit()
-            .unwrap()
-            .write(&manifest(5, "author", "", false))
-            .unwrap();
-        done.send(()).unwrap();
+    let local = LocalIndex::bind(&f.library, "demo", &f.main).unwrap();
+    let with_hook = f.eagle(Sdk {
+        shared: target,
+        during_read: Some(Box::new(move || {
+            local
+                .edit()
+                .unwrap()
+                .write(&manifest(5, "author", "", false))
+                .unwrap();
+        })),
+        ..Sdk::owned(Default::default(), false)
     });
-    let with_hook = Eagle::build(
-        &f.library,
-        "demo",
-        Box::new(Sdk {
-            shared: target.clone(),
-            library_name: "not-opened.library",
-            lose_reply: false,
-            during_read: Some(Box::new(move || {
-                reader.send(()).unwrap();
-                committed.recv_timeout(Duration::from_secs(5)).unwrap();
-            })),
-            during_write: None,
-        }),
-    )
-    .unwrap();
     assert!(
         restore_from(&f.local, &with_hook, f.journal(ITEM))
             .unwrap_err()
             .contains("changed during")
     );
-    concurrent.join().unwrap();
     assert_eq!(
         f.local.require().unwrap().manifest["resources"][0]["title"],
         "author"

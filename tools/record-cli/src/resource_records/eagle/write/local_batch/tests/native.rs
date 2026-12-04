@@ -14,17 +14,23 @@ struct NativeFixture {
 struct NativeState {
     items: Vec<(Value, Vec<u8>, String)>,
     calls: usize,
-    lose_first_add: bool,
+    first_add_fault: Option<AddFault>,
     forbid_readback: bool,
     shift_main_revision: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy)]
+enum AddFault {
+    NotSent,
+    ReplyLost,
 }
 
 impl Transport for NativeFixture {
     fn call(&self, tool: Tool, params: Value) -> Result<Value, CallError> {
         let mut state = self.state.borrow_mut();
         assert!(
-            !state.forbid_readback || state.calls == 0,
-            "normal registration made a call after Add: {tool:?}"
+            !state.forbid_readback || state.calls == 0 || !matches!(tool, Tool::Get),
+            "normal registration read metadata after Add"
         );
         match tool {
             Tool::AppInfo => Ok(json!({"libraryPath":self.library})),
@@ -47,6 +53,10 @@ impl Transport for NativeFixture {
             }
             Tool::Add => {
                 state.calls += 1;
+                let fault = state.first_add_fault.take();
+                if matches!(fault, Some(AddFault::NotSent)) {
+                    return Err(CallError::NotSent("synthetic Add did not connect".into()));
+                }
                 let input = &params["items"][0];
                 let path = Path::new(input["source"]["path"].as_str().unwrap());
                 let bytes = fs::read(path).unwrap();
@@ -60,7 +70,7 @@ impl Transport for NativeFixture {
                     bytes.push(b' ');
                     lock.write_bytes(bytes).unwrap();
                 }
-                if state.calls == 1 && state.lose_first_add {
+                if matches!(fault, Some(AddFault::ReplyLost)) {
                     return Err(CallError::Unconfirmed(
                         "synthetic response lost after Add".into(),
                     ));
@@ -125,6 +135,7 @@ fn native_add_receipt_commits_without_readback_even_with_a_later_pack() {
     }));
     let report = run_native(&fixture, &state, &request);
     assert_eq!(report["status"], "applied", "{report}");
+    assert_eq!(state.borrow().calls, 1);
     let evidence = &report["operations"][0]["evidence"];
     assert_eq!(evidence["importStatus"], "confirmed");
     assert_eq!(evidence["itemId"], "Native1");
@@ -142,11 +153,38 @@ fn native_add_receipt_commits_without_readback_even_with_a_later_pack() {
 }
 
 #[test]
+fn definitely_unsent_native_add_can_retry_the_same_key() {
+    let fixture = Fixture::new(0);
+    let request = fixture.auto("not-sent", "");
+    let state = Rc::new(RefCell::new(NativeState {
+        first_add_fault: Some(AddFault::NotSent),
+        ..Default::default()
+    }));
+    let before = fixture.index.require().unwrap().bytes;
+    let stopped = run_native(&fixture, &state, &request);
+    assert_eq!(
+        stopped["operations"][0]["status"], "not-applied",
+        "{stopped}"
+    );
+    assert_eq!(fixture.index.require().unwrap().bytes, before);
+    assert!(state.borrow().items.is_empty());
+
+    let retried = run_native(&fixture, &state, &request);
+    assert_eq!(retried["status"], "applied", "{retried}");
+    let native = state.borrow();
+    assert_eq!(native.items.len(), 1);
+    assert_eq!(
+        retried["operations"][0]["evidence"]["itemId"],
+        native.items[0].0["id"]
+    );
+}
+
+#[test]
 fn native_add_sends_marker_with_original_and_recovers_lost_response_by_id_and_bytes() {
     let fixture = Fixture::new(0);
     let request = fixture.auto("native", "");
     let state = Rc::new(RefCell::new(NativeState {
-        lose_first_add: true,
+        first_add_fault: Some(AddFault::ReplyLost),
         ..Default::default()
     }));
     let invoke = |request: &Request| run_native(&fixture, &state, request);
@@ -249,7 +287,7 @@ fn missing_receipt_and_note_cannot_reuse_or_reimport_tagged_item() {
     let fixture = Fixture::new(0);
     let request = fixture.auto("unknown", "");
     let state = Rc::new(RefCell::new(NativeState {
-        lose_first_add: true,
+        first_add_fault: Some(AddFault::ReplyLost),
         ..Default::default()
     }));
     let lost = run_native(&fixture, &state, &request);

@@ -220,9 +220,28 @@ async function serve(eagle, port, session, lifecycle) {
       "ITEM_NOT_FOUND", `Eagle item was not found (${target.id})`);
     return item;
   }
+  async function lookupForRead(target, check, signal) {
+    // A disconnected lookup owns no file. Release its read reservation even if SDK lookup stalls.
+    signal.throwIfAborted();
+    let onDisconnect;
+    const disconnected = new Promise((_, rejectLookup) => {
+      onDisconnect = () => rejectLookup(signal.reason);
+      signal.addEventListener("abort", onDisconnect, { once: true });
+    });
+    try {
+      return await Promise.race([lookup(target, check), disconnected]);
+    } finally {
+      signal.removeEventListener("abort", onDisconnect);
+    }
+  }
+  function requireNoReaders(key) {
+    requireThat(!reads.has(key), 409, "BUSY", "An original read for this item is in progress. Retry the replacement after the read ends");
+  }
   async function replace(target, res, check, atStage, signal) {
     atStage("write-gate");
     requireThat(!writeGate.busy, 409, "BUSY", "Replacement service is busy. Wait for Eagle to finish and check the panel before trying again");
+    const key = readKey(target);
+    requireNoReaders(key);
     writeGate.busy = true;
     let prepared;
     let handedOff = false;
@@ -236,7 +255,7 @@ async function serve(eagle, port, session, lifecycle) {
       prepared = preparation.prepared;
       preparation.check();
       atStage("write-gate");
-      requireThat(!reads.has(readKey(target)), 409, "BUSY", "An original read for this item is in progress. Retry the replacement after the read ends");
+      requireNoReaders(key);
       atStage("replace-sdk");
       writeGate.inFlight = { itemId: target.id, libraryPath: target.library, startedAt: Date.now() };
       let result;
@@ -264,7 +283,7 @@ async function serve(eagle, port, session, lifecycle) {
     reads.set(key, (reads.get(key) ?? 0) + 1);
     try {
       atStage("lookup");
-      const item = await lookup(target, check);
+      const item = await lookupForRead(target, check, signal);
       atStage("original-open");
       const opened = await openOriginal(item, target.library, check);
       await sendOriginal(res, opened, signal, check);

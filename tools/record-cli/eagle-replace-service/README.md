@@ -1,6 +1,6 @@
 # Eagle 本机原件服务（Windows）
 
-本插件为同版 Resource Records CLI 提供绑定活动库的原件读取和替换会话。[发布与恢复契约](../../../skills/resource-records/references/eagle-write.md)解释 CLI 如何提交、确认及更新展示；[本机原件服务协议](protocol.md)负责设置、连接与端点。
+本插件为同版 Resource Records CLI 提供绑定活动库的原件读取和固定副本替换会话。调用者按[副本契约](../../../skills/resource-records/references/eagle-write.md)选择提交、确认、展示或恢复；[原件导入](../../../skills/resource-records/references/batch-requests.md#eagle-原件导入)由 `batch` 经 Eagle 官方 MCP Server 处理。设置文件、连接与端点见[本机原件服务协议](protocol.md)。
 
 ## 安装和升级
 
@@ -20,7 +20,7 @@
 
 ### 在途替换与异常
 
-「正在等待 Eagle 返回」显示正在执行替换的库、条目及等待时长。插件发起 SDK 后立即返回受理，等待期间新的替换请求和对同库同条目原件的读取均可能返回 `BUSY`。切库或停止服务会撤销会话，但已发起的 SDK 调用仍可能完成。
+「正在等待 Eagle 返回」显示正在执行替换的库、条目及等待时长。插件发起 SDK 后立即返回受理，该回执不报告异步结果。等待期间新的替换请求和对同库同条目原件的读取均可能返回 `BUSY`。切库或停止服务会撤销会话，但已发起的 SDK 调用仍可能完成。
 
 「最近的替换异常」显示本次插件加载以来最近一次 SDK 异常的时间、库、条目及去敏诊断，也包括受理后的异步失败。出现异常或持续无响应时，保留候选及回执，按[未决提交对账](../../../skills/resource-records/references/eagle-write.md#核对未决提交)核对；需要重启时由操作者确认处理。
 

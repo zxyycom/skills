@@ -1,5 +1,7 @@
 //! Per-key OS locks span media work; durable receipts survive any local commit failure.
-use super::{Candidate, Failure, LocalIndex, LocalSnapshot, Media, Registration, plan::Step};
+mod unsettled;
+
+use super::{AddError, Candidate, Failure, LocalIndex, Media, Registration, plan::Step};
 use crate::resource_records::eagle::write::{
     digest_value,
     local_index::{atomic_write, lock_handle, read_file},
@@ -7,10 +9,11 @@ use crate::resource_records::eagle::write::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashSet},
-    fs::{self, File, TryLockError},
+    collections::BTreeMap,
+    fs::{File, TryLockError},
     path::{Path, PathBuf},
 };
+pub(in crate::resource_records::eagle::write) use unsettled::has_unsettled_imports;
 
 #[derive(Default)]
 pub(super) struct Claims(BTreeMap<usize, Claim>);
@@ -182,7 +185,20 @@ impl Claim {
             self.receipt.state = ImportState::Prepared;
             return Err(error);
         }
-        media.import(reg)
+        match media.import(reg) {
+            Ok(item_id) => Ok(item_id),
+            Err(AddError::Unknown(detail)) => Err(detail),
+            Err(AddError::NotSent(detail)) => {
+                self.receipt.state = ImportState::Prepared;
+                if let Err(error) = self.persist() {
+                    self.receipt.state = ImportState::Unknown;
+                    return Err(format!(
+                        "{detail}; could not durably restore the prepared import receipt: {error}; reconcile before retry"
+                    ));
+                }
+                Err(detail)
+            }
+        }
     }
 
     fn confirm(&mut self, item_id: String, original_verified: bool) -> Result<(), String> {
@@ -256,38 +272,6 @@ impl Receipt {
         }
         Ok(())
     }
-
-    fn is_unsettled(&self, committed: &HashSet<ImportIdentity<'_>>) -> bool {
-        match &self.state {
-            ImportState::Prepared => false,
-            ImportState::Unknown => true,
-            ImportState::Confirmed { item_id } => !committed.contains(&ImportIdentity {
-                key: &self.registration_key,
-                item_id,
-                sha256: &self.sha256,
-                filename: &self.filename,
-            }),
-        }
-    }
-}
-
-#[derive(PartialEq, Eq, Hash)]
-struct ImportIdentity<'a> {
-    key: &'a str,
-    item_id: &'a str,
-    sha256: &'a str,
-    filename: &'a str,
-}
-
-impl<'a> ImportIdentity<'a> {
-    fn from_file(file: &'a Value) -> Option<Self> {
-        Some(Self {
-            key: file["registrationKey"].as_str()?,
-            item_id: file["objectId"].as_str()?,
-            sha256: file["sha256"].as_str()?,
-            filename: file["filename"].as_str()?,
-        })
-    }
 }
 
 fn claim_paths(index: &LocalIndex, key: &str) -> Result<(PathBuf, PathBuf), String> {
@@ -330,62 +314,4 @@ pub(super) fn check_no_other_claim(index: &LocalIndex, key: &str) -> Result<(), 
         );
     }
     Ok(())
-}
-
-pub(in crate::resource_records::eagle::write) fn has_unsettled_imports(
-    index: &LocalIndex,
-    current: Option<&LocalSnapshot>,
-) -> Result<bool, String> {
-    if current.is_some_and(|snapshot| {
-        snapshot.manifest["pendingImports"]
-            .as_object()
-            .is_some_and(|m| !m.is_empty())
-    }) {
-        return Ok(true);
-    }
-    use crate::resource_records::eagle::projection::{array, files};
-    let committed = current
-        .into_iter()
-        .flat_map(|snapshot| array(&snapshot.manifest, "resources"))
-        .flat_map(files)
-        .filter_map(ImportIdentity::from_file)
-        .collect();
-    let prefix = index.sidecar("import-");
-    let prefix = prefix
-        .file_name()
-        .expect("sidecar has filename")
-        .to_string_lossy();
-    for entry in fs::read_dir(index.stage_root()).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        if is_receipt_name(&entry.file_name(), &prefix)
-            && entry_unsettled(index, &committed, &entry.path())?
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-fn is_receipt_name(name: &std::ffi::OsStr, prefix: &str) -> bool {
-    let Some(name) = name.to_str() else {
-        return false;
-    };
-    #[cfg(windows)]
-    let (name, prefix) = (name.to_lowercase(), prefix.to_lowercase());
-    name.strip_prefix(&*prefix)
-        .and_then(|suffix| suffix.strip_suffix(".json"))
-        .is_some_and(crate::resource_records::byte_copy::valid_sha256)
-}
-
-fn entry_unsettled(
-    index: &LocalIndex,
-    committed: &HashSet<ImportIdentity<'_>>,
-    path: &Path,
-) -> Result<bool, String> {
-    let held = lock_handle(&path.with_extension("lock"))?;
-    match held.try_lock() {
-        Err(TryLockError::WouldBlock) => Ok(true),
-        Err(TryLockError::Error(e)) => Err(format!("Eagle import key lock: {e}")),
-        Ok(()) => Ok(read_receipt(path, index)?.is_some_and(|row| row.is_unsettled(committed))),
-    }
 }
