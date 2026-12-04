@@ -166,42 +166,36 @@
       "FILE-TEXT-SEARCH-UNICODE-001": "sha256:c256e6ed33d139ae9d226ab35742d342422fd1120fbe35d2bf3b92e8329aa091",
       "FILE-TEXT-SEARCH-UNICODE-CASE-001": "sha256:1b930b6b2d389aee2476bb3165ede8e1d3ccfc9ea6867661d70b34fccfcabb07",
       "FILE-TEXT-SEARCH-UNICODE-RANGE-001": "sha256:b5d26feccaed24eeced503aaebd335488485a8fa64f442afe9f53c524e7f34b0",
-      "GATE-CATALOG-LEAF-OWNER-001": "sha256:3ad7a5fe2239b0940522028a9b5b7caa444395cfb41bc76e2a233a778914b9f3",
       "GATE-CLI-PATH-NORMALIZATION-001": "sha256:b0ef6c91f63d8fbc99cf473ffd3a63885b2db3788f19b8dd795979ccaec578a7",
       "GATE-CLI-PERFORMANCE-BOUNDARY-001": "sha256:b9ddef6a5c45501aea9950e82977e19d6fe6648ec091b60f6c0642ac16a415ea",
       "GATE-CLI-PERFORMANCE-WRITE-FAILURE-001": "sha256:578c20379a00d98cb5f940ae23a844bf6881aaf85feda1de8199ce143e7e5bc2",
       "GATE-CLI-RESULT-001": "sha256:ce0150cded4fd6b58fa9f17d7bec1742a185e3c8601dbbf236d1da78ffc6ad6c",
       "GATE-COMPLETE-CODE-METRICS-001": "sha256:4d29f879d38057204c0f267e1f64477d9948f45367d76898a7f6f1523d7069ec",
-      "GATE-DEFINITION-CATALOG-001": "sha256:04eee5a327aa9502fecd23eec7b47301330b734a57720f57204aed688c1b0af0",
-      "GATE-DISTRIBUTION-DEPENDENCY-001": "sha256:26cb313b78a02adfd991b0f6c107778aff8aae0e1a2d88be63a826f67e02f851",
+      "GATE-DEFINITION-CATALOG-001": "sha256:3ad66260d4894dd84520d98637eb8188c3c52c7a07ad7f4ff92c4bad7cf95232",
       "GATE-EMPTY-CODE-METRICS-001": "sha256:98180c9fd01ef59c6d9e3d01f8abad2bf29948557e338a04b3eec611e3c87aa2",
       "GATE-ENVIRONMENT-CHECK-001": "sha256:35c206ba15e8a1ee18395a739336972ee4067b370a46e2a2a87320e62516e8d1",
-      "GATE-FILE-SELECTION-001": "sha256:3da6cac860ce9c794c9732c463897b0af6f363e8374dbdaea128232ebcfa1454",
-      "GATE-FUNCTION-LIMIT-POLICY-001": "sha256:99a0563f2d8c8df5c2708dcf295a39674cba06bc959b374ed1a53907df22f374",
       "GATE-GENERATION-PRECONDITION-001": "sha256:9fcd26f5b8220520c24c3f308099ae327604c7dab9328e9833aa57a2966c1713",
-      "GATE-INCREMENTAL-ACTIVATION-001": "sha256:a24bbbba232649a5e5202c7b9d33eb3e99a6b8e968dbcfdd6604eb8c93e7cc43",
-      "GATE-LAYOUT-IDENTITIES-001": "sha256:4d9d84c611a2b64173d8a558d1ea609ba31bff26032a93a39ab61908578fdad2",
-      "GATE-MARKDOWN-CAPACITY-001": "sha256:077adc6ca49ebe368223be756f77da1e540596b829502c072ecb22a11ef85f1f",
-      "GATE-MARKDOWN-LINT-001": "sha256:35ad73d54f20686b69086cc2c3bf1710c281ce05b9c8ffb6d157dae43c81e1ac",
+      "GATE-INCREMENTAL-ACTIVATION-001": "sha256:eb3cbf729761aefd22095182b2b91ebed2bbd568bb6b7bd294b9716ad1f9d544",
+      "GATE-LAYOUT-IDENTITIES-001": "sha256:52bc303bdb6a3bcc353ba984238d7b91021024d1c5d1593de670beadcd758a2b",
+      "GATE-MARKDOWN-LINT-001": "sha256:3d8159acbc18af8bb53de4068b1a840f40a164bdbe3c77febdb5cf5f8234393d",
       "GATE-MARKDOWN-NATIVE-FLAGS-001": "sha256:4c139c127179d094e12387a8f9a8ebb9072ccf82bf72000b45cf670f178b11e6",
       "GATE-MARKDOWN-NATIVE-LINKS-001": "sha256:6a1631fa21d974d82b582305612559c7bc1615e80f3d51ad44e420597f038a05",
       "GATE-MARKDOWN-PROOF-ACQUISITION-001": "sha256:48854407db2eba21abaade54e7c546c22849f31e0f687b2e6f6a9acc21a43ec8",
       "GATE-MARKDOWN-PROOF-COLLECTION-001": "sha256:32e020c390b3ee0f66d04e951f2b36447ae76a4ad9ae2b840612a922cac65462",
       "GATE-MARKDOWN-PROOF-DRIFT-001": "sha256:6890ec334e6c8bb21d8e601cfd9660754758735a5d2deb23651a395ab907803f",
       "GATE-MARKDOWN-PROOF-EXCLUSIONS-001": "sha256:357056e58bc63e7a3f3b53f269976e9f5de789ec96e6233d8b23ba12c0eb896e",
-      "GATE-MARKDOWN-PROOF-KIND-001": "sha256:00c529b61f512ec2614e053c1953e69f2bd2d5bd8df7b0341d7e7da3a78dcc27",
+      "GATE-MARKDOWN-PROOF-KIND-001": "sha256:8b68953d421dd4e1f66cca91f09993f6c2e5f6752df75665b6cefa0b94b4b797",
       "GATE-MARKDOWN-PROOF-MISSING-001": "sha256:baf1a02f35c27e03d87dc19e6f7bb8107bd6e75e4e6e0a906e421466e58d495e",
       "GATE-MARKDOWN-PROOF-MISSINGEXCLUDED-001": "sha256:ceabb8c0aa2468c3232a5373ce7adec7d0f0624cb44181ee3ae212b66db2b109",
-      "GATE-MARKDOWN-PROOF-MODE-001": "sha256:6d4813c95775c3cd9282a0206e05bdd95879b610bca877d4eea0f65517983f03",
+      "GATE-MARKDOWN-PROOF-MODE-001": "sha256:5fea0c4f56b0c63c8760a5d4347b551c3e63acbb0e3f75698dfae57f83b1ee43",
       "GATE-MARKDOWN-PROOF-READ-001": "sha256:85883342d825ad5189408e1393ccc56b6971d9790713e2d805167fa9a14cdfe7",
-      "GATE-MARKDOWN-PROOF-ROUTING-001": "sha256:0c359dd4dcc76d92ef65dd1de92e2e947e75ac92f2e8b69585a7a58375a7a56f",
+      "GATE-MARKDOWN-PROOF-ROUTING-001": "sha256:637b1a2500a3c2ada775e96de79de85344396f3b85b69a19f4c469acbae086a9",
       "GATE-METRICS-BLOCKING-001": "sha256:117b497aea2bb4c203cd1b2e8dc051c78002a3e36944734539884be66b0c00d8",
-      "GATE-NARROW-PUBLICATION-001": "sha256:b626820488b519f4a768ccc34a3ebf5be5bd133e29d20dd2cace4b7c4a90f35f",
+      "GATE-NARROW-PUBLICATION-001": "sha256:a725f987744d4fe666262805e7916f98d539250e9f52e2f0c34e6e51a45f77fb",
       "GATE-NATIVE-BUILD-CODE-001": "sha256:333a3220cd09eca098dd9f31fc7a19ae3a07ee663f3b7d273e77ca7ecbb2fa1b",
       "GATE-NATIVE-BUILD-MATERIALS-001": "sha256:fa954af3b681946af1a89e0dd01932babef8f2798fb5e3a35b4b60ceee6f1b36",
       "GATE-NATIVE-COMMAND-LAUNCH-001": "sha256:f0bb76570a8c1b1e6218a3a86a2e009f2c6c8102319c13468c2388f8f8e8339f",
       "GATE-NATIVE-DURATION-BUDGET-001": "sha256:0e19abd2836cc7b11df4f429d39a4732319e1bcefcfa7f0203fbf1a37a0e207a",
-      "GATE-NATIVE-RUNTIME-REGISTRATION-001": "sha256:049dc415bcd7e9b735c567946612ac07818849be457ab94a44860db843d16b0e",
       "GATE-PERFORMANCE-EXECUTED-SAMPLES-001": "sha256:8f25a5d06d53243a5f50174eb5db22f1c64a150e5141bc36b5e92a4a018119a6",
       "GATE-PERFORMANCE-INVALID-001": "sha256:be90cddfbf3f5f95024a7ce64f0e2ca75bec19c8884836c600e456c8d25338d0",
       "GATE-PERFORMANCE-NATIVE-STATISTICS-001": "sha256:fb8915a0d4e1c099eeb056148e963063bc09bdb42467779f3ab7214474ded5a8",
@@ -210,15 +204,12 @@
       "GATE-PERFORMANCE-UNAVAILABLE-001": "sha256:6cad9fd55b5ac1986f475b958a1da7d5f1c5d81bb216b4a663fd6a824f465814",
       "GATE-QUICK-RECEIPT-ISOLATION-001": "sha256:5d23c3ed881f2f2b4191c33d1b9c796b4f788defdfdb1d1ff65511957b216ac4",
       "GATE-RELEASE-FULL-EXECUTION-001": "sha256:402342000123e84744a2befeaea7347bab18db752966fe0ce29687b092cb5bfc",
-      "GATE-RELEASE-PACKAGE-ISOLATION-001": "sha256:983920efa37984ab56b6057aff13d7ceb2c8e11862a53d77e3349e95c410db9c",
-      "GATE-RELEASE-PRIVATE-HANDOFF-001": "sha256:b531529bf6e18c4b7b535ef33e8bfbab7e730557a17f3251dbaed89e819dddb9",
-      "GATE-RELEASE-SNAPSHOT-TOCTOU-001": "sha256:fd5d3a2fe06b026efbced0ae8c18266d0da4c08f056763a95e36cd5d4de81f18",
-      "GATE-RELEASE-VERSION-FAILURE-001": "sha256:c577f7694ee8829993bfb7efcbbcad48c3f5864615fcaa6520bd01cbc9d436b7",
-      "GATE-SCHEMA-BINDING-POLICY-001": "sha256:2d43a82d10d67a12ab69da9096b4d3bc91847cbe38bd4fc2226506055b6d6993",
+      "GATE-RELEASE-PACKAGE-ISOLATION-001": "sha256:7e70978352fd3a3b2fc1f1f6a11985493ee81571899c45211641621839796bbb",
+      "GATE-RELEASE-SNAPSHOT-TOCTOU-001": "sha256:4631da9f5d8328b8c7ca84d018d02636f67d08634eae1dc8173f511b981425fa",
+      "GATE-RELEASE-VERSION-FAILURE-001": "sha256:8842f0ae7d5def79e1fc0160757d4a8bd0bae92a015204c88fbbf47c129d351e",
       "GATE-SCOPE-DISCOVERY-001": "sha256:ece1946a1f9afb13845caa8d1704cf0277109ee0574c97217f3af5aa0e78b8e0",
-      "GATE-SCOPE-NESTED-METRICS-001": "sha256:6c1c4c553a4439ec39d57f90681bff08a35a8941b9ce7c6f9635620cd65be339",
-      "GATE-SCRIPT-ADAPTER-001": "sha256:4704ef409f0e73d7d440201df8ae793914a2b0392a83905f580a2fa642f3478c",
-      "GATE-SECRET-CAPACITY-001": "sha256:d19f504810cf0bd1d5143e32dd6d32fa524a49afb7bc204f4842cafc4d11c7e6",
+      "GATE-SCRIPT-ADAPTER-001": "sha256:1fac7503faef2979a0f644663742844217174c56ab095e4c3763d333753c163b",
+      "GATE-SECRET-CAPACITY-001": "sha256:c9a8b6f39bd73072886ca15987754a6afcaabcc605f7afb4e5957a15e557126f",
       "GATE-SELECTED-ACTIVATION-001": "sha256:c96786e974773237be73bf6a397f6c594bff3b3f4ca85665b64b9f2beffed2d6",
       "GATE-SELECTED-ARGUMENTS-001": "sha256:9256c92872f09ab580007e073348aafbb7a4bec30493210ef33e145489180252",
       "GATE-SELECTED-BUILD-SOURCE-001": "sha256:a57d2aca76824b62a78f0960f3c4bf95c9e3ca11c2025bf207659ded33eca2ca",
@@ -227,15 +218,13 @@
       "GATE-SELECTED-CODE-OWNERSHIP-001": "sha256:75e7556bba499bfbc29ca547a5160f0ee8fcc949633a0723aa842fe1e2a155c2",
       "GATE-SELECTED-CODE-UNION-001": "sha256:1dfb1dfcbd17315e32c03c26fa5d38619b25c0ec3ea2ba25732a5aaa0a8d00c1",
       "GATE-SELECTED-FUNCTION-BOUNDARY-001": "sha256:dea3fc1847a1492d66bde9be713c5c674a7e55a09d64d59840c1b448a8382551",
-      "GATE-SELECTED-GENERATION-SKILLS-001": "sha256:c506c1ac503cee04f25d2f8d47e670ed5272fab48a6fd8b4a45b209848f292d6",
       "GATE-SELECTED-INVALID-ARGUMENTS-001": "sha256:cd4fe3d6c6f7f52d5125ef5e98b242845ccb39c1038bfa10129198610ed341b8",
-      "GATE-SELECTED-PROVIDER-ARGV-001": "sha256:26db4a1fc7d565c7c1d426c0bee3881f3d0804181b4e432a48d6f61ceb4fb89c",
+      "GATE-SELECTED-PROVIDER-ARGV-001": "sha256:15318b2462046686adf01edc269dc2da093be1dc70a6ccd432b3916f634b027d",
       "GATE-SELECTED-PROVIDER-RERUN-001": "sha256:21073084fc6a5991507aaef170c105fe713ad59b8c8aa2c9b89d2046d5799ec7",
       "GATE-SELECTED-RECEIPT-ISOLATION-001": "sha256:31ecc4b875849fd09898b315c9ff80780dde28ccad9e8e8fdbb46b06e66fd400",
       "GATE-SELECTED-VERSION-CONTROL-001": "sha256:858d8d2d434299449695dee13ab0b86e163aac7053d8d0df6bfb1e01be5ce786",
-      "GATE-SEMANTIC-IMPORT-SYNTAX-001": "sha256:f1bacc013ffb565322e9128054a65e59037eeeddba9060f45c9242bba4d8ac06",
       "GATE-SNAPSHOT-FALLBACK-DIAGNOSTIC-SAFETY-001": "sha256:09c427136bf656045132ba189fc44e9677920c6916b408671cb2cbead46ee05d",
-      "GATE-TOOL-PROOF-COMPONENTS-001": "sha256:2207be2c0c014a06e4219dfc84e77f3491907d089058b79072fd8b603bed3b9c",
+      "GATE-TOOL-PROOF-COMPONENTS-001": "sha256:048434a9412cf69bf4f0547b97466bc8e5780c9d3d78830c01714233818849c1",
       "GATE-UNCLOSED-INPUT-DIAGNOSTIC-SAFETY-001": "sha256:801e53cd0334d653508672f95c683d1ea8724bd7dbaf86c3d17e92e3178f0eef",
       "GATE-UNCLOSED-INPUT-DIAGNOSTICS-001": "sha256:27d6e8ab91a3877dbea94f663e706ccee528f1b223ae9f3fd288f14943214388",
       "GENERATED-DECLARATION-NESTED-CLOSURE-001": "sha256:b91d6064c5623e09f958bd7a10f2ac7be82ed13f29956e3e4109c8caaad30817",
@@ -540,7 +529,7 @@
       "NATIVE-RECORD-AUTHOR-PUBLISH-001": "sha256:90174c9a3efcbd3fade3e12b03cdc38b19df8f9d5ebdc5fcbf84d4abb3ed7685",
       "NATIVE-RECORD-CLI-CONTRACT-001": "sha256:6159e0b1855208f2ac97df9a866ebf890a73361318c612c1942077cc9a8a9b61",
       "NATIVE-RECORD-CLI-TXN-RESULT-001": "sha256:c9ba27ab17842beb0261b3dd2ebebb9592182a47ccecd2bc5f1c58c97133110d",
-      "NATIVE-RECORD-COLLECTOR-001": "sha256:25d3324c5a2ffb7c68865e8b1a15f2a7e9f88b17e50f787c6cdf8923619e87d8",
+      "NATIVE-RECORD-COLLECTOR-001": "sha256:af5fd8407037f06a852bbd72afdfc101e97be23194f248c647a75f0d6149c29d",
       "NATIVE-RECORD-DECISION-FLOW-001": "sha256:3882eef519829d78f56ca2a6159b2fc8e0dedf0963970c4962664b8ba0e7f167",
       "NATIVE-RECORD-DECISION-IDENTITY-001": "sha256:aabb2af6d30c17b5628073e632448490ec06871f43da5296146adff77c182661",
       "NATIVE-RECORD-DECISION-PENDING-001": "sha256:7dde175f186cfd5385c72e2f074349930367b623b291b913049f936e7805fdd4",
@@ -785,7 +774,7 @@
       "RESOURCE-MARKDOWN-INDEX-INTERRUPTION-001": "sha256:0f04ba91e16dc65486ea07e90c4be60e13285d00367421091d8cbb0c181ddf37",
       "RESOURCE-MARKDOWN-LOSSLESS-EDIT-001": "sha256:d1e2d21e672d0840619c337c7c969fadb63df82c7bcab5c793868bbfb559d658",
       "RESOURCE-MEDIA-PACK-001": "sha256:1ae2aa8d68cd036663a9dae3d5def641e679bfbea6a8cbfa0bb843eebfd7301a",
-      "RESOURCE-PLATFORM-EVIDENCE-001": "sha256:a7dc0b0aeb3b24e834b1867cd36e67584595a5e03bc6832121928d1dad8b1c9a",
+      "RESOURCE-PLATFORM-EVIDENCE-001": "sha256:2727d935ecbff4ff39c5db644e0fe113cf8602110320ef4591552c6477c117fb",
       "RESOURCE-QUERIES-CASE-001": "sha256:b48ee578be84097f0aed9cc7da0d9148f21f39ad04eb527d72999b2aacacf9a6",
       "RESOURCE-SCHEMA-CASE-001": "sha256:2ea08d1b0dbb0227d29496e657048ff42bfa8719afdf2b48b19154614d5bca4e",
       "RESOURCE-SELECTION-TRACE-001": "sha256:ae5601d83fde437c27128b929e5b2ce5c1a30076d6df678ed4fce911504913db",
@@ -810,8 +799,8 @@
       "RESOURCE-SUCCESSOR-YAML-001": "sha256:08e5d9b77fc601599a50adc9ed03929e3c7d79409dc92aeebfccad2046bea207",
       "RESOURCE-TRACE-EXACT-MAIN-001": "sha256:ac1f3ba93772f0374d3e17a1dce5223e51e11411eb8413761bcaca369dcfc54f",
       "RETIRED-PUBLISHER-ENTRY-001": "sha256:6d2998412a34ef32f7e0008d4a02bb62272f65a5c4537a161f14453b92dd970a",
-      "RUNTIME-PARENT-SYMLINK-ESCAPE-001": "sha256:2c5d596465c4641534651046e5d80ce2ca034699bd6aa0a173a8ac905dcb305e",
-      "RUNTIME-SELECTED-SOURCE-CLOSURE-001": "sha256:12a70e84c014127ea8983a437a1b00adddca2de31361bd1c6d2ff9f550665e4c",
+      "RUNTIME-PARENT-SYMLINK-ESCAPE-001": "sha256:1ebd8b836dac4f5fc0e992216f0e7065c3194a33ef8127e774baf7e1a706b2f7",
+      "RUNTIME-SELECTED-SOURCE-CLOSURE-001": "sha256:dc3fd9e6b8f939ba8e3b9f0b230930a65f977f141b85ccdd419b6b7e32f7707c",
       "SKILL-PACKAGE-BASELINE-CONCURRENCY-001": "sha256:79a87f486064414069ccfff04f3c8c925d291e4db47364268810030c137cb52d",
       "SKILL-PACKAGE-HASH-001": "sha256:9f7be4d48884a50e610192838267c0b6d1e81ac2b5fd3d714e2b3dddce1c41c9",
       "SKILL-PACKAGE-HASH-002": "sha256:69714402373419a3385ad356c689b4efa6c27c2a57d34c03c8f0b51577d570e2",
@@ -1019,16 +1008,16 @@
       "TEST-EVIDENCE-NODE-SMOKE-CLEANUP-001": "sha256:f3d48e91c91469597f5c6fd072718dd1575ea3c2c14c5e811472dfc1e9d11628",
       "TEST-EVIDENCE-PROJECT-AST-GREP-DECODE-001": "sha256:4169d874d2fd550880289984c3b01a21ad79270d6d89f0ed397b69ca8f96893b",
       "TEST-EVIDENCE-PROJECT-COMMAND-001": "sha256:d7aab0ceafb46d731abcf1766b0b2f7a844ea02565a289d5d9468d4602914be4",
-      "TEST-EVIDENCE-PROJECT-COVERAGE-001": "sha256:08870c631309fe86a1062dcc9a288d209b811610f3ae8f9cbf701c9a28687190",
+      "TEST-EVIDENCE-PROJECT-COVERAGE-001": "sha256:224922d64360e351353b9972096017c26fa0ffa1bbb5e86327d7ea9b0df79587",
       "TEST-EVIDENCE-PROJECT-JUNIT-001": "sha256:a220f4b91fa2c2267ec0f82a1b858adea48b3d544b9f7716e2e34aeca0767694",
       "TEST-EVIDENCE-PROJECT-MATRIX-001": "sha256:e7e3a47a144595f3d3aff9cb187fd4902c28f6845b11f2c65392244e91c04773",
       "TEST-EVIDENCE-PROJECT-MERGE-001": "sha256:7d8e6818888e95f81363bcda8a081cd92327dfdf48b6f115aae1d4a56191ec5f",
-      "TEST-EVIDENCE-PROJECT-NODE-REGISTRATION-001": "sha256:cf81ff96ba182887a5d18a3004e01aed287d43f6883ec509f5a9afc4c6552f23",
+      "TEST-EVIDENCE-PROJECT-NODE-REGISTRATION-001": "sha256:8492c280a0d53ab296d3102bceca15875384156438508b4ee69b5aaa70c1a442",
       "TEST-EVIDENCE-PROJECT-OUTPUT-SAFETY-001": "sha256:30820e7be587f9bfeed71b27903687b794d2f3876f7534f7e0465cd761543135",
       "TEST-EVIDENCE-PROJECT-REGISTRATION-GUARD-001": "sha256:aae6d2f02b872fa8dc122589a469de47bdf22dde1f6c880d7c75cad94dfb4890",
       "TEST-EVIDENCE-PROJECT-SCAN-SCOPE-001": "sha256:92e3a419aed953bf06d308900fd0f559515227dd1476c954fc2f34f1d0c25966",
-      "TEST-EVIDENCE-PROJECT-SOURCE-DRIFT-001": "sha256:1c4822943e5e36c767372f6489cbb3c7aad39d861324da6dbb2019774952b401",
-      "TEST-EVIDENCE-PROJECT-SOURCE-PROBES-001": "sha256:8d9b3c3ef4a680da181f7e545f9f25353d6e2d7cb5100f8d62295136cbda9737",
+      "TEST-EVIDENCE-PROJECT-SOURCE-DRIFT-001": "sha256:89910ea1d1de06a444117a6e2b600878e4eb0a41000d7ee848bb0ce7dbfb225b",
+      "TEST-EVIDENCE-PROJECT-SOURCE-PROBES-001": "sha256:73fcb59a3228b29ce1d7312cfd72ee7f24868f86a247ea91094d8d8fffdae7aa",
       "TEST-EVIDENCE-QUERY-KEYED-ID-001": "sha256:d0e4fde946a9b2632978ac9329bd006565038249074872b92566f1ec1ded9332",
       "TEST-EVIDENCE-QUERY-SHOW-001": "sha256:b6429db7e3aabb1b7aaf9959af41e2c431b8e5a7d13df8a3e611f2c46034127c",
       "TEST-EVIDENCE-RECORD-KEY-SCHEMA-001": "sha256:274a461c47a84698656581f6e7317bb4dfcaf2b78c51115434e45cfe0d4077c3",
@@ -1051,10 +1040,10 @@
       "TEST-EVIDENCE-STAGE-UNCHANGED-001": "sha256:e589f094c35e5949e2a4edcc8e3ce2b2276550672ea35c6b6f315476a70f3908",
       "TEST-EVIDENCE-SYNC-SELECTOR-RAW-001": "sha256:eab0d997a8b12dda1f4e800cf3bff6c6e389f97e97498d04d8cc13633ff72b32",
       "TEST-EVIDENCE-UNREADABLE-INDEX-001": "sha256:944aef3f8c8a64062ba1fdd99b77c1f42dd012fad750dec22a080787e6a9765b",
-      "UPDATER-SELECTED-ARGUMENTS-001": "sha256:3abf6024d06a751e5232c5a38c070d43884a30cafa8e545669ad0837123957e2",
-      "UPDATER-SELECTED-CLI-ISOLATION-001": "sha256:023d0b42bf2e8264aa646e281496a46c68ef6140053c3a56ba5e656ae5d6e5e0",
-      "UPDATER-SELECTED-CLI-REJECTION-001": "sha256:f402f6e8ba7d87b12c04101a42a868b1a375e43429d4f270f53dad911091e61b",
-      "UPDATER-SELECTED-DISCOVERY-001": "sha256:c5e587c3ade60cbb384ada085d3cc2f5414f8d83d1ba60c39a704c97532806d1",
+      "UPDATER-SELECTED-ARGUMENTS-001": "sha256:a93ac0917e87e7b4ceac3e4af6838566fc14a3c871a9d674e2efb6a7232b8de3",
+      "UPDATER-SELECTED-CLI-ISOLATION-001": "sha256:c98472730bdccf4fb1df4ac390670be123f74ca7405d5a82512fb4b9272deef5",
+      "UPDATER-SELECTED-CLI-REJECTION-001": "sha256:8e1bef0adef779fd8f71fc2c194e83c6dc4d17384598675e9aef2bf05acb8b37",
+      "UPDATER-SELECTED-DISCOVERY-001": "sha256:f4891368cdfcdaa0d5ebc7105fa11368cfde580e77589ee27d8b29406fa7abaf",
       "VERSION-CONTROL-CHANGES-001": "sha256:72976faa56433d5068695fe80a5269efda0f6803e1a2bfeb54ede6f49f9cc006",
       "VERSION-CONTROL-CONFLICT-001": "sha256:0df80c7b721688e19a61a3957371bad58322b7f4e7252ca755798644673cc2c7",
       "VERSION-CONTROL-CONTENT-PAYLOAD-BOUNDARY-001": "sha256:b370ed8b62d32d7cb933fb54f46b0a97a4cb94868a3999890569e0617df6f60f",
@@ -2812,16 +2801,6 @@
         "test:1ed1ef93c9382da15910dc706e1af8d84058808768da84b8d103ca6bd16ea290"
       ]
     },
-    "GATE-CATALOG-LEAF-OWNER-001": {
-      "title": "catalog 保留 leaf 身份而不消费无关 helper",
-      "sourcePath": "cases/gate-catalog-leaf-owner.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:4b86c593833386ee6b3cd158474f3350ceb81dd3a459af715c8772a5da6d417c"
-      ]
-    },
     "GATE-CLI-PATH-NORMALIZATION-001": {
       "title": "Gate 采集与执行共享实际规范化的 PATH",
       "sourcePath": "cases/gate-cli-path-normalization.md",
@@ -2884,29 +2863,16 @@
       ]
     },
     "GATE-DEFINITION-CATALOG-001": {
-      "title": "Gate 完整 Definition 声明项目选择、前置和资源配置",
+      "title": "Gate Definition 声明项目选择与交付前置",
       "sourcePath": "cases/gate-definition-catalog-001.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:02055d79f6bcee7539c24ff4eff2d086a6112798761ed071aa0cf03286513dba",
-        "test:060af526a158a85d169eba0c1db9e0ad4bf5ee549ad485bf05f0f90eb251a04a",
-        "test:57315b9b4af6b3cec87ec031776e0abc5d6edc76e54da057735ed2060732a76e",
-        "test:6a5a8860e0536c2188f4e99be258ee528f00d09f16dbb204e285ee03b15e4324",
+        "test:7795ed2515d72eb0607c8553ab51afc998def0fc11506549c135f106d3ec43b4",
         "test:920b23dd5536416e9499cd599fbab2aed384d7de3ec2e7cc7adfcd8e04cbcc65",
-        "test:b5bd42bbb59b56de218a9ac674b85871d21d973339df64a210d401cb3101d8bc",
-        "test:f69ced8ca79877d97b0a92de39974fe9cff643c8e544fa904fe22f8538db14e7"
-      ]
-    },
-    "GATE-DISTRIBUTION-DEPENDENCY-001": {
-      "title": "公开分发 consumer 声明统一当前生成前置",
-      "sourcePath": "cases/gate-distribution-dependency-001.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:02055d79f6bcee7539c24ff4eff2d086a6112798761ed071aa0cf03286513dba"
+        "test:a8d354c408963128813e6eb1ddf0464e27f0ef55ee1ac63cb7e1a14226979399",
+        "test:b5bd42bbb59b56de218a9ac674b85871d21d973339df64a210d401cb3101d8bc"
       ]
     },
     "GATE-EMPTY-CODE-METRICS-001": {
@@ -2930,26 +2896,6 @@
         "test:de5c55d425045eecb823a94dc851acdc2a84d241ed114ec7c908c0b19ae52464"
       ]
     },
-    "GATE-FILE-SELECTION-001": {
-      "title": "原生 Check 排除历史内容和未建立候选",
-      "sourcePath": "cases/gate-file-selection-001.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:4a45dc4f44483a71b6b422ac4d2829b8ee022745937cfbb2ed3d52e5ea05dda7"
-      ]
-    },
-    "GATE-FUNCTION-LIMIT-POLICY-001": {
-      "title": "自动化与测试函数限额独立配置",
-      "sourcePath": "cases/gate-function-limit-policy.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:76054778e7df8602df77390a87c93aa112d4532cbe20fe4d148368c43c84dc59"
-      ]
-    },
     "GATE-GENERATION-PRECONDITION-001": {
       "title": "生成 provider 失败阻断分发 consumer",
       "sourcePath": "cases/gate-generation-precondition.md",
@@ -2968,50 +2914,38 @@
       ],
       "testIds": [
         "test:0e6174025a63b00d62e9817747cf354e3e563f656eb00d11b517d025e329ff68",
+        "test:2fb76708e510e04e1a0a149e68d43f9fcdb1775401ef0bf2704f9db3be22c00b",
         "test:4576387f82bd117c6c48a19b7333fd21c998cd404b83041740624f24b0930aca",
         "test:4cf1481a980a7c9e2b698a960216ccebdb521f7b6ab5bfcec15c04d491d7e914",
         "test:5b0ddc62633a4d952de6dc4fe902b64d3eea0ffe89220a3b7cf88286b944d1e4",
         "test:5d54646d5e0fb8e28461dd0f04f9c3dc45606d0604364af5a35abf99a0249ac0",
-        "test:609ca3e91f4ca884938567a13296abcada4e1ebdaf40ad4aef69ca543252d097",
         "test:6ab9df7c2a90fd876d134cca161d161f555bc9ff40bb0ebff31dc8311f21d41e",
-        "test:6f5d366897a26ff4053346848ac02d30cd303b4b26c1214abcd96261ec1880a2",
-        "test:d825378f472ef53ac559c333ac43315d190105fe505b3cf2d065eb83b8566b11",
+        "test:7b95c67a845a779a534d4469a5ce1586d1f2a9c6a240dc09a39e6a7ed64e8207",
+        "test:93b68e5f5a76214f2f1e9b51b68fee5846e91f3faaeeaaa4d55b64f71a235288",
         "test:dd79f2cb4055b222db945a10f9b889fa1276ac8b859428482e5fbfb6a4134f58",
-        "test:e9c31928ab6887c81bde7172119ea4ec63857a995d16df071fe1c20dff4ca57f",
+        "test:e27d8dea28b7eb4e361e79e2c315cac72ce5059f16192e4390c91035bb2182fc",
         "test:f0f651c00091ab5166b7ab9ad7756d7bcea980ffbc33cc8a13c386c38548350d",
-        "test:f3c7e9fa7c0844ac9424ae52276364b6b0232c8d7279000d68db7beaee7a2a70",
-        "test:f6a6b1afb19b36c558e1976ae1955a6a1f536cce46d6cfae035317d70cb49133"
+        "test:f3c7e9fa7c0844ac9424ae52276364b6b0232c8d7279000d68db7beaee7a2a70"
       ]
     },
     "GATE-LAYOUT-IDENTITIES-001": {
-      "title": "目录身份覆盖布局新增删除重命名与类型变化",
+      "title": "结构验证跟踪空目录和资源类型",
       "sourcePath": "cases/gate-validation-layout-identities.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:9a8ea1a0073c817fb7225348745edd63be4ead493d02415ab8d7c81d8992b41e"
-      ]
-    },
-    "GATE-MARKDOWN-CAPACITY-001": {
-      "title": "完整链接容量与失败边界",
-      "sourcePath": "cases/gate-markdown-link-capacity.md",
-      "tags": [
-        "gate",
-        "markdown"
-      ],
-      "testIds": [
-        "test:60bddbced988ef0814c76f437580c607fad01f0dae40341cc0be45a4eb1562e3"
+        "test:25d1d3392fb38e3993ae59a5480d7ab1bbe8c7644a7c82f9cd930a27797d8c2f"
       ]
     },
     "GATE-MARKDOWN-LINT-001": {
-      "title": "Markdown 门禁只启用六项批准规则并限制维护范围",
+      "title": "Markdown lint 按维护范围阻断文档问题",
       "sourcePath": "cases/gate-markdown-lint-001.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:98b628bcf9bf3ae33eb3e449b6d0cce53baf180ac07ccd35779127a17c38a12e"
+        "test:96c51d4fbbe23e2ad4d31159ed7301e118f08f6fe11ae56b64feff3bdafef306"
       ]
     },
     "GATE-MARKDOWN-NATIVE-FLAGS-001": {
@@ -3145,13 +3079,13 @@
       ]
     },
     "GATE-NARROW-PUBLICATION-001": {
-      "title": "局部输入仍覆盖 ignored 材料且保持全快照漂移保护",
+      "title": "局部证明可复用不代表本轮可发布",
       "sourcePath": "cases/gate-narrow-input-publication.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:2288e2f1c2667cc1e1ddd6c4f74eb1120863b4b181adda0a2e183af46824dcc4"
+        "test:9e48a146476ee0a7af2da0c5b8e4871900b11e651466077781faf7a13557ab5e"
       ]
     },
     "GATE-NATIVE-BUILD-CODE-001": {
@@ -3194,16 +3128,6 @@
       ],
       "testIds": [
         "test:3bf8df9034599514c468d0126f9fd51ce4ba0ab74c30c7de6631ad417b8aabd1"
-      ]
-    },
-    "GATE-NATIVE-RUNTIME-REGISTRATION-001": {
-      "title": "原生 runtime Gate 与稳定测试入口一致",
-      "sourcePath": "cases/gate-native-runtime-registration.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:3975f6f74f52f833d17c1ba258b208dbc4ad5ea03599547089080805db84ef31"
       ]
     },
     "GATE-PERFORMANCE-EXECUTED-SAMPLES-001": {
@@ -3303,16 +3227,6 @@
         "test:1475f7f31d3c59cf8dd7c2525f1f403806fde531a4ff98b82ca77bc603b775b7"
       ]
     },
-    "GATE-RELEASE-PRIVATE-HANDOFF-001": {
-      "title": "发布步骤消费同次 Run 的私有 typed handoff",
-      "sourcePath": "cases/gate-release-private-handoff-001.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:547ebc66f1097451b1de21df3fc6585d10d84a4784f7e710475d5a207b5a20fa"
-      ]
-    },
     "GATE-RELEASE-SNAPSHOT-TOCTOU-001": {
       "title": "authorization 与打包使用 prepare 捕获的同一 snapshot",
       "sourcePath": "cases/gate-release-snapshot-toctou-001.md",
@@ -3324,24 +3238,14 @@
       ]
     },
     "GATE-RELEASE-VERSION-FAILURE-001": {
-      "title": "准备、版本、打包失败或取消不能形成成功交付",
+      "title": "准备、版本或打包失败不能形成成功交付",
       "sourcePath": "cases/gate-release-version-failure-001.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
         "test:35bbd5ea3bc4ccb1baf57d7c762185360a488abd2d33a3bb5dce01d2d8458210",
-        "test:cd6e5b12abd3c12a51604344970d80e5937088aef5e657ef04fcebac85f143d5"
-      ]
-    },
-    "GATE-SCHEMA-BINDING-POLICY-001": {
-      "title": "索引 schema 绑定权威来源",
-      "sourcePath": "cases/gate-schema-binding-policy.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:57e37204b86535ab00b9751a0556004ff33cb25a5b3294af1d8b2cdda762deff"
+        "test:393fe65568ebfeef07f6bbba50ea78d564a2fb352aeed20d8ac48088f4ed1e06"
       ]
     },
     "GATE-SCOPE-DISCOVERY-001": {
@@ -3354,35 +3258,24 @@
         "test:0f73dbbf34972dc50b55f20c4ae93fcad074cec5b0b004176f51747268512ac5"
       ]
     },
-    "GATE-SCOPE-NESTED-METRICS-001": {
-      "title": "嵌套维护目录保留精确 Scope 指标范围",
-      "sourcePath": "cases/gate-scope-nested-metrics-001.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:521c23dbfc5e687465a84db62aad047860917d29fbdc760c685f64b16bdd1e38"
-      ]
-    },
     "GATE-SCRIPT-ADAPTER-001": {
-      "title": "项目命令配置与直接重跑 argv 保持明确边界",
+      "title": "直接重跑提示保留参数边界",
       "sourcePath": "cases/gate-script-adapter-001.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:9529e14512893972e4458d422aec6da67916f618df53ac97969587dafa6c247e",
-        "test:f0695c8222a376aa1edd36578404ad42cabc1c0cea2fe1bbb64f8f5383490824"
+        "test:9529e14512893972e4458d422aec6da67916f618df53ac97969587dafa6c247e"
       ]
     },
     "GATE-SECRET-CAPACITY-001": {
-      "title": "项目密钥检测固定容量政策并扫描代表选集",
+      "title": "密钥检测覆盖源码、Git hook 和根配置",
       "sourcePath": "cases/gate-secret-capacity.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:803576b4b574eae843ee3b9d357ad1f354f1ab4476c085d3b13194016930a2ee"
+        "test:93bfe05d0c458250e80522457d64600cdee6f02a5ca4e2ddf74d93faee29223f"
       ]
     },
     "GATE-SELECTED-ACTIVATION-001": {
@@ -3465,16 +3358,6 @@
         "test:755210d3b59fe90c70b82bbe1138f73be452d480f4e2d7e1e12822eaccccce39"
       ]
     },
-    "GATE-SELECTED-GENERATION-SKILLS-001": {
-      "title": "生成前置范围来自实际选中 consumer",
-      "sourcePath": "cases/gate-selected-generation-skills.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:a9bfcb7b5cc85d43fcea8ef9db4971633ed72c630a90365b354932d49fdf95c3"
-      ]
-    },
     "GATE-SELECTED-INVALID-ARGUMENTS-001": {
       "title": "非法选组在 Gate 副作用之前拒绝",
       "sourcePath": "cases/gate-selected-invalid-arguments.md",
@@ -3525,16 +3408,6 @@
         "test:1fb5227eebff43dbc36a963b235941e00adb8cf3313c02003c721e340f712617"
       ]
     },
-    "GATE-SEMANTIC-IMPORT-SYNTAX-001": {
-      "title": "catalog 只采纳实际 import 语法",
-      "sourcePath": "cases/gate-semantic-import-syntax.md",
-      "tags": [
-        "repository-tooling"
-      ],
-      "testIds": [
-        "test:3ca5987eec09be54c64e4a50f4b024091ed6ab375c7d78b0f2b5684f7b8167d4"
-      ]
-    },
     "GATE-SNAPSHOT-FALLBACK-DIAGNOSTIC-SAFETY-001": {
       "title": "采集失败上下文与未闭合路径分开且安全公开",
       "sourcePath": "cases/gate-snapshot-fallback-diagnostic-safety.md",
@@ -3553,7 +3426,7 @@
       ],
       "testIds": [
         "test:32e8a1d8c2f5eda83ac363f5b94dbbc07a586abdb312b4c2702032ff88edd390",
-        "test:a35aa42febded3c86e91e274e0f5644c4e239ccf46e134f7bcec6deccd15c8fa"
+        "test:868e1fdf6093a03f93a9728cc52f50a9a9dacc4385b1bda61f035d76802cb91a"
       ]
     },
     "GATE-UNCLOSED-INPUT-DIAGNOSTIC-SAFETY-001": {
@@ -6652,8 +6525,7 @@
         "test:0e5406749c599de832a81dd491bd72208d966f0cb7bd29e021d18f5a80810db0",
         "test:6314a0ef63ea947e8e2a30bec20657177e50841568b085143bac523de54fedad",
         "test:7d64416438952d5100295605b714e508d842084977b12395528475d050836b16",
-        "test:ab0432d760d02d372ee9ca9e277a14a7f0a1519c0a261a5045399087bb703717",
-        "test:db099995286448b155fde47b67afcd4891558bef112d3031789a35aefbfe1628"
+        "test:ab0432d760d02d372ee9ca9e277a14a7f0a1519c0a261a5045399087bb703717"
       ]
     },
     "NATIVE-RECORD-DECISION-FLOW-001": {
@@ -9250,10 +9122,8 @@
         "test-evidence"
       ],
       "testIds": [
-        "test:053432875dec1481e93c3639bb52b4b1c355b7041a7c2d45bec65d856df65281",
-        "test:3398979ce653c672574e66a2631bac4cc24caaf01edcc8894cda624d3ad13d76",
-        "test:bce6d2101432f2d50f3562169b5dc1db688ab423633166b83854fcf044f422a5",
-        "test:d45274e6e9e2e48642a7ec8316d1f5b556d9236f97a24d92ce649230e46e3019"
+        "test:d45274e6e9e2e48642a7ec8316d1f5b556d9236f97a24d92ce649230e46e3019",
+        "test:f01a5121eb2729044f8dff08245c0363275756dc6ca2d463951b6f6a58c9f1a9"
       ]
     },
     "RESOURCE-QUERIES-CASE-001": {
@@ -9501,23 +9371,23 @@
       ]
     },
     "RUNTIME-PARENT-SYMLINK-ESCAPE-001": {
-      "title": "源码父目录链接逃逸在扫描或读取外部字节前拒绝",
+      "title": "源码采集与构建拒绝父目录链接逃逸",
       "sourcePath": "cases/runtime-parent-symlink-escape.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:103f01f8aa3e1633a8a0bba646ee7aed610cab46d8107f73c5c932c01c2e6fd7"
+        "test:2bf1977bfc5d83e9b71849c962c59ed340929670157bc03d8244111dded6b042"
       ]
     },
     "RUNTIME-SELECTED-SOURCE-CLOSURE-001": {
-      "title": "源码事实只读真实传递闭包并拒绝越域复用",
+      "title": "只采集所选入口的真实传递源码",
       "sourcePath": "cases/runtime-selected-source-closure.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:b9a69276a3c042180a8a4967e0ebc8559df76202ff72174930f1b1687eee23b2"
+        "test:356ad4590b6b2f92f9a2d2cce31ec9397eb97755eb1c289ff8b220481df76e6a"
       ]
     },
     "SKILL-PACKAGE-BASELINE-CONCURRENCY-001": {
@@ -11616,7 +11486,7 @@
         "repository-tooling"
       ],
       "testIds": [
-        "test:00af63449b1c74cb910cfe1ec3526f603ba62e9210b5fd7122068b3dfd5b0efa"
+        "test:f01a5121eb2729044f8dff08245c0363275756dc6ca2d463951b6f6a58c9f1a9"
       ]
     },
     "TEST-EVIDENCE-PROJECT-JUNIT-001": {
@@ -11656,7 +11526,8 @@
         "repository-tooling"
       ],
       "testIds": [
-        "test:e20783e25a338d1dd6b83122e14b63c11ae17a4dadb9fd4b3ba87278309b9e02"
+        "test:7d6df3e6c710af0a41c2d432be5342d0b9dceb724c4b87d84f9cf01b5323a53b",
+        "test:f01a5121eb2729044f8dff08245c0363275756dc6ca2d463951b6f6a58c9f1a9"
       ]
     },
     "TEST-EVIDENCE-PROJECT-OUTPUT-SAFETY-001": {
@@ -11706,8 +11577,7 @@
         "repository-tooling"
       ],
       "testIds": [
-        "test:c3c34755d557963af192008132b99f3de3841112285f356e7fe0ff710482f0a0",
-        "test:ca7b2b54d4f9b0f2787a9a4cd848f2b5541ac1cb5710fd3d5d083fc315ec131d"
+        "test:89415b0426e26795f8fd531e2f6f74a23c1cbd4fab11c69435a7d3e5f102db2d"
       ]
     },
     "TEST-EVIDENCE-QUERY-KEYED-ID-001": {
@@ -11952,17 +11822,17 @@
         "repository-tooling"
       ],
       "testIds": [
-        "test:c2b40f31f990befc50faa5901b4d811e977d93f5262d524221f2b6aaba90b342"
+        "test:f25e9435e085dd9e7e00bac84383c4269ce59a5cb0f4ae3a63cf0bbd4b607e94"
       ]
     },
     "UPDATER-SELECTED-CLI-REJECTION-001": {
-      "title": "真实 CLI 非法选集零写拒绝",
+      "title": "不完整选集在首个适配器加载前拒绝",
       "sourcePath": "cases/updater-selected-cli-rejection.md",
       "tags": [
         "repository-tooling"
       ],
       "testIds": [
-        "test:247b967840c6e93d7015398ffb026868263e3810c1cd98490d4751ccabc77f6b"
+        "test:06719697a9355768964745271b8ce6009c22fed384193452bf635367cd717de8"
       ]
     },
     "UPDATER-SELECTED-DISCOVERY-001": {

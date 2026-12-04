@@ -1,7 +1,7 @@
-### Case GATE-LAYOUT-IDENTITIES-001: 目录身份覆盖布局新增删除重命名与类型变化
+### Case GATE-LAYOUT-IDENTITIES-001: 结构验证跟踪空目录和资源类型
 
 Tests:
-- `test:9a8ea1a0073c817fb7225348745edd63be4ead493d02415ab8d7c81d8992b41e`
+- `test:25d1d3392fb38e3993ae59a5480d7ab1bbe8c7644a7c82f9cd930a27797d8c2f`
 
 Tags:
 - `repository-tooling`
@@ -10,4 +10,4 @@ Contract:
 - 结构校验输入必须覆盖技能集合与可选资源路径的存在性和文件类型，不依赖已存在入口文件内容变化。
 
 Proves:
-- 新增技能、删除入口、重命名技能目录、增加资源目录、替换为普通文件及删除资源路径，以及禁止的根状态文件新增/删除，均使 validate 重新执行。
+- 不依赖 Git 路径列表，新增空技能目录、重命名该目录、新增资源目录和用同名普通文件替换该资源目录，都使计划选择结构验证。

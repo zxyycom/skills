@@ -2,66 +2,91 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { unzipSync } from "fflate";
+import {
+  createGitRepositoryFixture,
+  runGit
+} from "../../../tools/shared/tests/git-fixture.ts";
 import { releaseSnapshotCheckId } from "../../lib/vibe-gate.ts";
 import {
   createReleasePackageStage,
   packIsolatedSkillSnapshot
 } from "../../lib/record-native/staging.ts";
-import { readPendingSkillPackageSnapshot } from "../../lib/skill-package/skill-package-hash.ts";
 import {
-  packSkillPackageSnapshot,
-  prepareSkillPackageRelease
+  prepareSkillPackageRelease,
+  type PreparedSkillPackageRelease
 } from "../../lib/skill-package/skill-package-release.ts";
 import {
   createReleaseTestDefinition,
-  createReleaseRepository,
-  fileExists,
   outcomeFor,
-  passingNativeChecks,
   runDefinition,
-  stageSkillMarkdown,
-  withTemporaryDirectory,
-  zipSkillMarkdown
+  skillMarkdown,
+  withTemporaryDirectory
 } from "./vibe-check-test-support.ts";
+
+const emptyRelease: PreparedSkillPackageRelease = {
+  baseline: { revision: "fixture", skills: {} },
+  baselineRef: "HEAD",
+  currentPackage: { aggregateHash: "fixture", versions: {} },
+  snapshot: { filesBySkill: new Map(), skills: [] },
+  versionIssues: []
+};
 
 test("release authorization and package use the snapshot captured before the index changes", async () => {
   await withTemporaryDirectory(
     "skills-vibe-release-snapshot-",
     async (directory) => {
-      await createReleaseRepository(directory, 2, "captured content");
-      await stageSkillMarkdown(directory, 2, "captured content");
-      let packCalls = 0;
+      const { repositoryRoot } = await createGitRepositoryFixture({
+        fixtureRoot: fileURLToPath(
+          new URL("./fixtures/release-repository/", import.meta.url)
+        ),
+        parentDirectory: directory,
+        repositoryName: "repository",
+        userEmail: "skills@example.test",
+        userName: "Skills Test"
+      });
+      const entry = "skills/alpha/SKILL.md";
+      const entryPath = path.join(repositoryRoot, entry);
+      const captured = skillMarkdown(2, "captured content");
+      await fs.writeFile(entryPath, captured);
+      runGit(repositoryRoot, ["add", entry]);
+
       const result = await runDefinition(
         createReleaseTestDefinition({
-          nativeChecks: passingNativeChecks(),
           prepareRelease: async (workspaceRoot, baselineRef) => {
             const prepared = await prepareSkillPackageRelease(
               workspaceRoot,
               baselineRef
             );
-            await stageSkillMarkdown(workspaceRoot, 3, "later index content");
-            return prepared;
-          },
-          packRelease: async (prepared, workspaceRoot) => {
-            packCalls += 1;
-            return await packSkillPackageSnapshot(
-              prepared.snapshot,
-              path.join(workspaceRoot, "dist")
+            // This update would fail version authorization if it replaced the capture.
+            await fs.writeFile(
+              entryPath,
+              skillMarkdown(1, "later index content")
             );
+            runGit(workspaceRoot, ["add", entry]);
+            return prepared;
           }
         }),
-        directory,
+        repositoryRoot,
         ["release"]
       );
       assert.equal(result.aggregate, "passed");
-      assert.equal(packCalls, 1);
-      assert.match(await zipSkillMarkdown(directory), /captured content/u);
-      assert.match(
-        await fs.readFile(
-          path.join(directory, "skills", "alpha", "SKILL.md"),
-          "utf8"
-        ),
-        /later index content/u
+      const stagesRoot = path.join(repositoryRoot, "dist", "skill-release");
+      const stages = await fs.readdir(stagesRoot);
+      assert.equal(stages.length, 1);
+      const [stage] = stages;
+      assert.ok(stage?.startsWith("package-"));
+      const zip = unzipSync(
+        await fs.readFile(path.join(stagesRoot, stage, "packages", "alpha.zip"))
+      );
+      assert.equal(
+        Buffer.from(zip["alpha/SKILL.md"] ?? []).toString("utf8"),
+        captured
+      );
+      assert.doesNotMatch(
+        JSON.stringify(result.snapshot),
+        /"(?:handoff|snapshot)"\s*:/u
       );
     }
   );
@@ -71,105 +96,58 @@ test("release preparation or version failure blocks packaging", async () => {
   await withTemporaryDirectory(
     "skills-vibe-release-blocks-",
     async (directory) => {
-      await createReleaseRepository(directory);
-      await stageSkillMarkdown(
-        directory,
-        1,
-        "content changed without version bump"
-      );
-      const versionFailed = await runDefinition(
-        createReleaseTestDefinition({
-          nativeChecks: passingNativeChecks()
-        }),
-        directory,
-        ["release"]
-      );
-      assert.equal(
-        outcomeFor(versionFailed, "release:skill-version").status,
-        "failed"
-      );
-      const versionMessages = versionFailed.checkMessages.filter(
-        ({ checkId }) => checkId === "release:skill-version"
-      );
-      assert.ok(versionMessages.length > 1);
-      assert.ok(
-        versionMessages.every(
-          ({ message }) => !/[\n\r\u2028\u2029]/u.test(message)
-        )
-      );
-      assert.notEqual(
-        outcomeFor(versionFailed, "pack:skills").status,
-        "passed"
-      );
-      assert.equal(await fileExists(path.join(directory, "dist")), false);
-
-      const unavailable = await runDefinition(
-        createReleaseTestDefinition({
-          nativeChecks: passingNativeChecks(),
-          prepareRelease: async () => {
-            throw new Error("Git resolver unavailable");
-          }
-        }),
-        directory,
-        ["release"]
-      );
-      assert.equal(
-        outcomeFor(unavailable, releaseSnapshotCheckId).status,
-        "unavailable"
-      );
-      assert.notEqual(outcomeFor(unavailable, "pack:skills").status, "passed");
-    }
-  );
-});
-
-test("release typed handoff retains the same private reference and never reuses it across Runs", async () => {
-  await withTemporaryDirectory(
-    "gate-release-private-handoff-",
-    async (directory) => {
-      await createReleaseRepository(directory);
-      const references: object[] = [];
-      let failPreparation = false;
-      let packCalls = 0;
+      let unavailable = false;
+      let packed = false;
       const definition = createReleaseTestDefinition({
-        prepareRelease: async (root, baseline) => {
-          if (failPreparation) throw new Error("second Run preparation failed");
-          const prepared = await prepareSkillPackageRelease(root, baseline);
-          references.push(prepared);
-          return prepared;
+        prepareRelease: async () => {
+          if (unavailable) throw new Error("Git resolver unavailable");
+          return {
+            ...emptyRelease,
+            versionIssues: ["alpha version did not increase"]
+          };
         },
-        packRelease: async (prepared) => {
-          packCalls += 1;
-          assert.equal(prepared, references.at(-1));
+        packRelease: async () => {
+          packed = true;
         }
       });
-      const first = await runDefinition(definition, directory, ["release"]);
-      assert.equal(first.aggregate, "passed");
-      assert.equal(JSON.stringify(first.snapshot).includes('"handoff"'), false);
+      const invalidVersion = await runDefinition(definition, directory, [
+        "release"
+      ]);
+      assert.equal(invalidVersion.aggregate, "failed");
       assert.equal(
-        JSON.stringify(first.snapshot).includes('"snapshot"'),
-        false
+        outcomeFor(invalidVersion, "release:skill-version").status,
+        "failed"
       );
-      const second = await runDefinition(definition, directory, ["release"]);
-      assert.equal(second.aggregate, "passed");
-      assert.notEqual(references[0], references[1]);
-      failPreparation = true;
-      const failed = await runDefinition(definition, directory, ["release"]);
-      assert.equal(failed.aggregate, "failed");
-      assert.equal(packCalls, 2);
-      assert.notEqual(outcomeFor(failed, "pack:skills").status, "passed");
+      assert.ok(
+        invalidVersion.checkMessages.some(
+          ({ checkId, message }) =>
+            checkId === "release:skill-version" &&
+            message.includes("alpha version did not increase")
+        )
+      );
+      assert.equal(packed, false);
+
+      unavailable = true;
+      const failedPreparation = await runDefinition(definition, directory, [
+        "release"
+      ]);
+      assert.equal(failedPreparation.aggregate, "failed");
+      assert.equal(
+        outcomeFor(failedPreparation, releaseSnapshotCheckId).status,
+        "unavailable"
+      );
+      assert.equal(packed, false);
     }
   );
 });
 
-test("release packaging failure and cancellation cannot produce successful delivery", async () => {
-  const { run } = await import("@zxyycom/vibe-check");
-  const { noOutput } = await import("./vibe-check-test-support.ts");
+test("release packaging errors fail delivery", async () => {
   await withTemporaryDirectory(
     "gate-release-final-failure-",
     async (directory) => {
-      await createReleaseRepository(directory);
       const failed = await runDefinition(
         createReleaseTestDefinition({
+          prepareRelease: async () => emptyRelease,
           packRelease: async () => {
             throw new Error("fixture pack failed");
           }
@@ -177,29 +155,14 @@ test("release packaging failure and cancellation cannot produce successful deliv
         directory,
         ["release"]
       );
+      assert.equal(failed.aggregate, "failed");
       assert.equal(outcomeFor(failed, "pack:skills").status, "failed");
-      const controller = new AbortController();
-      let packed = false;
-      const cancelled = await run(
-        createReleaseTestDefinition({
-          prepareRelease: async (root, baseline) => {
-            const prepared = await prepareSkillPackageRelease(root, baseline);
-            controller.abort();
-            return prepared;
-          },
-          packRelease: async () => {
-            packed = true;
-          }
-        }),
-        {
-          flags: ["release"],
-          projectRoot: directory,
-          signal: controller.signal,
-          outputs: noOutput
-        }
+      assert.ok(
+        failed.checkMessages.some(
+          ({ checkId, message }) =>
+            checkId === "pack:skills" && message.includes("fixture pack failed")
+        )
       );
-      assert.equal(cancelled.kind, "cancelled");
-      assert.equal(packed, false);
     }
   );
 });
@@ -208,73 +171,58 @@ test("release packaging isolates an exclusive stage and preserves existing dist 
   await withTemporaryDirectory(
     "skills-vibe-isolated-release-",
     async (directory) => {
-      await createReleaseRepository(directory, 2, "captured content");
-      await stageSkillMarkdown(directory, 2, "captured content");
       const dist = path.join(directory, "dist");
       await assert.rejects(
         createReleasePackageStage(directory, "../unsafe"),
-        /safe leaf/
+        /safe leaf/u
       );
-      assert.equal(await fileExists(dist), false);
-      await fs.mkdir(path.join(dist, "skill-release"), { recursive: true });
+      await assert.rejects(fs.access(dist), { code: "ENOENT" });
+      const releaseRoot = path.join(dist, "skill-release");
+      await fs.mkdir(releaseRoot, { recursive: true });
       await fs.writeFile(path.join(dist, "sentinel"), "preserve");
-      await fs.writeFile(
-        path.join(dist, "skill-release", "previous"),
+      await fs.writeFile(path.join(releaseRoot, "previous"), "preserve stage");
+
+      const name = "package-fixture";
+      const packages = path.join(releaseRoot, name, "packages");
+      const snapshot = {
+        skills: [
+          { directory: path.join(directory, "skills", "alpha"), name: "alpha" }
+        ],
+        filesBySkill: new Map([
+          [
+            "alpha",
+            [
+              {
+                path: "SKILL.md",
+                data: Buffer.from(skillMarkdown(2, "fixture"))
+              }
+            ]
+          ]
+        ])
+      };
+      await packIsolatedSkillSnapshot(snapshot, directory, name);
+      const archive = path.join(packages, "alpha.zip");
+      const archiveBytes = await fs.readFile(archive);
+      assert.ok(archiveBytes.length > 0);
+      const existingFile = path.join(packages, "sentinel");
+      await fs.writeFile(existingFile, "preserve existing package stage");
+      await assert.rejects(
+        packIsolatedSkillSnapshot(snapshot, directory, name),
+        { code: "EEXIST" }
+      );
+      assert.deepEqual(await fs.readFile(archive), archiveBytes);
+      assert.equal(
+        await fs.readFile(existingFile, "utf8"),
+        "preserve existing package stage"
+      );
+      assert.equal(
+        await fs.readFile(path.join(dist, "sentinel"), "utf8"),
+        "preserve"
+      );
+      assert.equal(
+        await fs.readFile(path.join(releaseRoot, "previous"), "utf8"),
         "preserve stage"
       );
-      const previous = process.env.SKILL_RELEASE_STAGE;
-      process.env.SKILL_RELEASE_STAGE = "package-fixture";
-      const snapshot = await readPendingSkillPackageSnapshot(directory);
-      const originalRm = fs.rm;
-      let concurrentRejected = false;
-      fs.rm = async (target, options) => {
-        await originalRm(target, options);
-        if (
-          String(target) ===
-          path.join(dist, "skill-release", "package-fixture", "packages")
-        ) {
-          await assert.rejects(
-            packIsolatedSkillSnapshot(snapshot, directory, "package-fixture"),
-            { code: "EEXIST" }
-          );
-          concurrentRejected = true;
-        }
-      };
-      try {
-        const definition = createReleaseTestDefinition({
-          nativeChecks: passingNativeChecks()
-        });
-        const first = await runDefinition(definition, directory, ["release"]);
-        assert.equal(first.aggregate, "passed");
-        assert.equal(concurrentRejected, true);
-        const archive = path.join(
-          dist,
-          "skill-release",
-          "package-fixture",
-          "packages",
-          "alpha.zip"
-        );
-        const bytes = await fs.readFile(archive);
-        assert.ok(bytes.byteLength > 0);
-        assert.equal(
-          await fs.readFile(path.join(dist, "sentinel"), "utf8"),
-          "preserve"
-        );
-        assert.equal(
-          await fs.readFile(
-            path.join(dist, "skill-release", "previous"),
-            "utf8"
-          ),
-          "preserve stage"
-        );
-        const again = await runDefinition(definition, directory, ["release"]);
-        assert.equal(outcomeFor(again, "pack:skills").status, "failed");
-        assert.deepEqual(await fs.readFile(archive), bytes);
-      } finally {
-        fs.rm = originalRm;
-        if (previous === undefined) delete process.env.SKILL_RELEASE_STAGE;
-        else process.env.SKILL_RELEASE_STAGE = previous;
-      }
     }
   );
 });

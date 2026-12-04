@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {
+  runGit,
+  withTemporaryDirectory
+} from "../../../../tests/gate/vibe-check-test-support.ts";
 import { captureCommand as captureGateCommand } from "../impact-toolchain.ts";
 import {
   baseGateCheckIds,
@@ -27,19 +30,6 @@ export type ImpactTestFixture = Readonly<{
   passedCheckIds: ReadonlySet<string>;
 }>;
 
-function runGit(directory: string, arguments_: readonly string[]): void {
-  const result = spawnSync("git", arguments_, {
-    cwd: directory,
-    encoding: "utf8",
-    windowsHide: true
-  });
-  assert.equal(
-    result.status,
-    0,
-    `git ${arguments_.join(" ")} failed: ${result.stderr || result.stdout}`
-  );
-}
-
 function isFixedGitIdentityProbe(args: readonly string[]): boolean {
   return (
     (args.length === 1 && args[0] === "--version") ||
@@ -58,6 +48,31 @@ export async function writeImpactFixture(
   const target = path.join(directory, ...relativePath.split("/"));
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, contents);
+}
+
+/** Real files and receipt storage, with no Git state or executable probes. */
+export async function withDiskImpactFixture(
+  operation: (fixture: ImpactTestFixture) => Promise<void>
+): Promise<void> {
+  await withTemporaryDirectory(
+    "skills-gate-impact-disk-",
+    async (directory) => {
+      await operation({
+        cacheDirectory: path.join(directory, ".log", "gate-cache"),
+        captureDependencies: {
+          captureCommand: (command, args) =>
+            Promise.resolve(
+              command === "git" && args[0] === "ls-files"
+                ? Buffer.alloc(0)
+                : Buffer.from(JSON.stringify([command, args]))
+            ),
+          environment: {}
+        },
+        directory,
+        passedCheckIds: new Set(baseGateCheckIds)
+      });
+    }
+  );
 }
 
 export async function withImpactFixture(
@@ -84,11 +99,7 @@ export async function withImpactFixture(
       "tools/shared/src/value.ts",
       "export const shared = 1;\n"
     );
-    runGit(directory, ["init", "--quiet"]);
-    runGit(directory, ["config", "user.email", "skills@example.test"]);
-    runGit(directory, ["config", "user.name", "Skills Test"]);
-    runGit(directory, ["add", "."]);
-    runGit(directory, ["commit", "--quiet", "--message", "fixture"]);
+    runGit(directory, ["init", "--quiet", "--template="]);
     await operation({
       cacheDirectory: path.join(directory, ".log", "gate-cache"),
       captureDependencies: {

@@ -10,4 +10,4 @@ Contract:
 - 普通 Markdown 文件改成目录时，原生源集合与 kind 身份变化必须使内容证明失效。
 
 Proves:
-- ignored 根 Markdown 文件被同名空目录替换后，lint 重新执行。
+- 根 Markdown 文件被同名空目录替换后，该路径不再进入快照，计划选择 lint。

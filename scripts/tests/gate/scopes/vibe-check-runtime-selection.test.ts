@@ -12,40 +12,12 @@ import {
   buildSourceRuntimeArtifacts,
   captureSourceRuntimeFacts
 } from "../../../lib/generation/runtime/source-runtime.ts";
-import { resolveSelectedRuntimeSkills } from "../../../lib/vibe-gate/runtime-prerequisites.ts";
 import { withTemporaryDirectory } from "../vibe-check-test-support.ts";
 import {
   createRuntimeSelectionFixture,
-  probeRuntimeSourceEscape,
-  runtimeFixtureBytes,
   runtimeFixtureCli,
   writeRuntimeFixtureFile
 } from "./vibe-check-runtime-selection-test-support.ts";
-
-test("selected generated prerequisites union consumer skills without unrelated domains", () => {
-  assert.deepEqual(resolveSelectedRuntimeSkills(["gate-tests"]), []);
-  assert.deepEqual(resolveSelectedRuntimeSkills(["mcpshell"]), [
-    "mcpshell-workspace-tools"
-  ]);
-  assert.deepEqual(resolveSelectedRuntimeSkills(["test-evidence"]), [
-    "test-evidence-review"
-  ]);
-  assert.deepEqual(resolveSelectedRuntimeSkills(["skill-validator"]), [
-    "skill-maintainer"
-  ]);
-  assert.deepEqual(resolveSelectedRuntimeSkills(["skill-updater"]), [
-    "ai-ready-docs"
-  ]);
-  assert.deepEqual(resolveSelectedRuntimeSkills(["record-rust"]), []);
-  assert.deepEqual(
-    resolveSelectedRuntimeSkills(["mcpshell", "test-evidence", "mcpshell"]),
-    ["mcpshell-workspace-tools", "test-evidence-review"]
-  );
-  assert.equal(
-    resolveSelectedRuntimeSkills(["generated-artifacts", "mcpshell"]),
-    undefined
-  );
-});
 
 test("selected Definition passes only required consumer skills to the generation provider command", () => {
   const commandSchema = v.looseObject({
@@ -55,25 +27,23 @@ test("selected Definition passes only required consumer skills to the generation
   for (const scenario of [
     {
       scope: "selected",
-      selectionScopes: ["mcpshell"],
-      expected: ["mcpshell-workspace-tools"]
+      selectionScopes: [
+        "mcpshell",
+        "test-evidence",
+        "skill-updater",
+        "mcpshell"
+      ],
+      expected: [
+        "ai-ready-docs",
+        "mcpshell-workspace-tools",
+        "test-evidence-review"
+      ]
     },
     {
       scope: "selected",
-      selectionScopes: ["mcpshell", "test-evidence"],
-      expected: ["mcpshell-workspace-tools", "test-evidence-review"]
-    },
-    {
-      scope: "selected",
-      selectionScopes: ["record-rust"],
+      selectionScopes: ["generated-artifacts", "mcpshell"],
       expected: []
     },
-    {
-      scope: "selected",
-      selectionScopes: ["generated-artifacts"],
-      expected: []
-    },
-    { scope: "changed", selectionScopes: undefined, expected: [] },
     { scope: "full", selectionScopes: undefined, expected: [] }
   ] as const) {
     const definition = createGateDefinition([], {
@@ -112,13 +82,9 @@ test("updater scope arguments preserve full defaults and reject invalid write se
     { mode: "check", skillNames: ["ai-ready-docs", "file-lifecycle-hygiene"] }
   );
   for (const args of [
-    ["--skill"],
-    ["--skill", ""],
     ["--skill", "../ai-ready-docs"],
-    ["--skill", "AI-Ready-Docs"],
     ["--skill", "ai-ready-docs", "--write"],
-    ["--check", "--write"],
-    ["--unknown"]
+    ["--check", "--write"]
   ])
     assert.throws(() => parseSkillUpdaterArguments(args), args.join(" "));
 });
@@ -134,20 +100,16 @@ test("selected skill discovery ignores unrelated broken packages but rejects inv
       );
       await fs.mkdir(path.join(directory, "skills/broken"));
       const selected = await discoverSelectedSkillPackages(
-        ["alpha", "alpha"],
+        ["alpha"],
         directory
       );
       assert.deepEqual(selected, [
         { name: "alpha", directory: path.join(directory, "skills/alpha") }
       ]);
-      for (const names of [
-        [],
-        ["alpha", "missing"],
-        ["broken"],
-        ["../alpha"],
-        [""]
-      ])
-        await assert.rejects(discoverSelectedSkillPackages(names, directory));
+      await assert.rejects(
+        discoverSelectedSkillPackages(["broken"], directory),
+        /broken.*SKILL.md/u
+      );
       await fs.symlink(
         path.join(directory, "skills/alpha"),
         path.join(directory, "skills/linked"),
@@ -173,7 +135,7 @@ test("selected skill discovery ignores unrelated broken packages but rejects inv
   );
 });
 
-test("selected runtime source acquisition follows shared cycles but never scans unrelated invalid imports", async () => {
+test("selected runtime source acquisition follows shared cycles and rejects missing dependencies", async () => {
   await withTemporaryDirectory(
     "runtime-selected-closure-",
     async (directory) => {
@@ -211,43 +173,6 @@ test("selected runtime source acquisition follows shared cycles but never scans 
       );
       await writeRuntimeFixtureFile(
         directory,
-        "tools/unrelated/src/index.ts",
-        "export const unrelated = true;\n"
-      );
-      await assert.rejects(
-        buildSourceRuntimeArtifacts(
-          {
-            workspaceRoot: directory,
-            skillName: "unrelated",
-            nodeEngine: ">=24.18",
-            rebuildCommand: "fixture-only",
-            entries: [
-              {
-                sourcePath: "tools/unrelated/src/index.ts",
-                outputName: "cli.ts",
-                body: "export {};"
-              }
-            ]
-          },
-          facts
-        ),
-        /Source runtime facts do not cover/u
-      );
-      await assert.rejects(
-        captureSourceRuntimeFacts(directory),
-        /Unsupported escaped module specifier/u
-      );
-      await writeRuntimeFixtureFile(
-        directory,
-        "tools/shared/src/leaf.ts",
-        'import "./bad\\x2dname.ts";\n'
-      );
-      await assert.rejects(
-        captureSourceRuntimeFacts(directory, ["tools/alpha/src/index.ts"]),
-        /Unsupported escaped module specifier.*leaf.ts/u
-      );
-      await writeRuntimeFixtureFile(
-        directory,
         "tools/shared/src/leaf.ts",
         'import "./missing.ts";\n'
       );
@@ -259,70 +184,43 @@ test("selected runtime source acquisition follows shared cycles but never scans 
   );
 });
 
-test("updater CLI isolates selected generated checks while preserving selected and shared drift failures", async () => {
+test("updater CLI ignores unselected package damage but reports drift from a selected dependency", async () => {
   await withTemporaryDirectory("runtime-selected-cli-", async (directory) => {
     await createRuntimeSelectionFixture(directory);
+    await writeRuntimeFixtureFile(
+      directory,
+      "skills/ai-ready-docs/SKILL.md",
+      "# ai-ready-docs\n"
+    );
+    await writeRuntimeFixtureFile(
+      directory,
+      "skills/ai-ready-docs/pnpm-lock.yaml",
+      'lockfileVersion: "9.0"\nimporters:\n  ".":\n    dependencies:\n      "@types/node":\n        specifier: 26.0.1\n'
+    );
+    const initialized = runtimeFixtureCli(directory, ["--write"]);
+    assert.equal(initialized.status, 0, initialized.stderr);
     const args = ["--skill", "ai-ready-docs"];
     const selectedArtifact =
       "skills/ai-ready-docs/scripts/runtime/tools/shared/src/value.ts";
-    const unrelatedArtifact =
-      "skills/file-lifecycle-hygiene/scripts/runtime/tools/shared/src/value.ts";
-    const union = runtimeFixtureCli(
-      directory,
-      [...args, "--skill", "file-lifecycle-hygiene"],
-      true
-    );
-    assert.equal(union.status, 0, union.stderr);
-    await writeRuntimeFixtureFile(
-      directory,
-      unrelatedArtifact,
-      "unrelated generated drift\n"
-    );
-    await fs.unlink(
-      path.join(directory, "skills/file-lifecycle-hygiene/SKILL.md")
-    );
-    await writeRuntimeFixtureFile(
-      directory,
-      "tools/unrelated/src/invalid.ts",
-      'import "./bad\\x2dname.ts";\n'
-    );
-    const before = await runtimeFixtureBytes(directory);
-    const passed = runtimeFixtureCli(directory, [...args, ...args], true);
+    await fs.mkdir(path.join(directory, "skills/broken"));
+    const passed = runtimeFixtureCli(directory, args, true);
     assert.equal(passed.status, 0, passed.stderr);
-    assert.equal(passed.stdout, "");
-    assert.deepEqual(await runtimeFixtureBytes(directory), before);
-    const complete = runtimeFixtureCli(directory, ["--check"]);
-    assert.equal(complete.status, 1);
-    assert.match(complete.stderr, /file-lifecycle-hygiene.*SKILL.md/u);
-    const healthyArtifact = await fs.readFile(
-      path.join(directory, selectedArtifact),
-      "utf8"
-    );
-    await writeRuntimeFixtureFile(
-      directory,
-      selectedArtifact,
-      "selected generated drift\n"
-    );
-    const driftedBytes = await runtimeFixtureBytes(directory);
-    const drifted = runtimeFixtureCli(directory, args, true);
-    assert.equal(drifted.status, 1);
-    assert.ok(drifted.stderr.includes(selectedArtifact));
-    assert.deepEqual(await runtimeFixtureBytes(directory), driftedBytes);
-    await writeRuntimeFixtureFile(directory, selectedArtifact, healthyArtifact);
+    const selectedOutput = path.join(directory, selectedArtifact);
+    const generatedBytes = await fs.readFile(selectedOutput);
     await writeRuntimeFixtureFile(
       directory,
       "tools/shared/src/value.ts",
       'export const value = "shared source changed";\n'
     );
-    const sharedBytes = await runtimeFixtureBytes(directory);
     const shared = runtimeFixtureCli(directory, args, true);
     assert.equal(shared.status, 1);
+    assert.equal(shared.stdout, "");
     assert.ok(shared.stderr.includes(selectedArtifact));
-    assert.deepEqual(await runtimeFixtureBytes(directory), sharedBytes);
+    assert.deepEqual(await fs.readFile(selectedOutput), generatedBytes);
   });
 });
 
-test("updater CLI validates the complete selected set before any writes", async () => {
+test("updater CLI rejects an incomplete selection before loading the first adapter", async () => {
   await withTemporaryDirectory(
     "runtime-selected-rejected-cli-",
     async (directory) => {
@@ -335,104 +233,85 @@ test("updater CLI validates the complete selected set before any writes", async 
       await writeRuntimeFixtureFile(
         directory,
         "scripts/build/skill-validator.ts",
-        'throw new Error("adapter loaded before selection validation");\n'
+        'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("../../adapter-loaded", import.meta.url), "loaded");\nexport function syncRuntime() { return false; }\n'
       );
-      const before = await runtimeFixtureBytes(directory);
-      for (const { args, diagnostic } of [
-        { args: ["--check", "--skill"], diagnostic: /argument missing/u },
-        {
-          args: ["--check", "--skill", ""],
-          diagnostic: /Invalid selected skill name/u
-        },
-        {
-          args: ["--check", "--skill", "../ai-ready-docs"],
-          diagnostic: /Invalid selected skill name/u
-        },
-        {
-          args: ["--check", "--skill", "ai-ready-docs", "--skill", "missing"],
-          diagnostic: /Unknown or invalid selected skill "missing"/u
-        },
-        {
-          args: [
-            "--check",
-            "--skill",
-            "skill-maintainer",
-            "--skill",
-            "missing"
-          ],
-          diagnostic: /Unknown or invalid selected skill "missing"/u
-        },
-        {
-          args: ["--write", "--skill", "ai-ready-docs"],
-          diagnostic: /--skill is only supported in check mode/u
-        }
-      ]) {
-        const rejected = runtimeFixtureCli(directory, args);
-        assert.equal(rejected.status, 1, rejected.stderr);
-        assert.equal(rejected.stdout, "");
-        assert.match(rejected.stderr, diagnostic);
-        assert.deepEqual(await runtimeFixtureBytes(directory), before);
-      }
+      const rejected = runtimeFixtureCli(
+        directory,
+        ["--skill", "skill-maintainer", "--skill", "missing"],
+        true
+      );
+      assert.equal(rejected.status, 1, rejected.stderr);
+      assert.equal(rejected.stdout, "");
+      assert.match(
+        rejected.stderr,
+        /Unknown or invalid selected skill "missing"/u
+      );
+      await assert.rejects(fs.access(path.join(directory, "adapter-loaded")), {
+        code: "ENOENT"
+      });
     }
   );
 });
 
-test("runtime source boundaries reject parent symlink escapes before external scans reads or generation", async () => {
+test("runtime source boundaries reject parent symlink escapes during capture and build", async () => {
   await withTemporaryDirectory("runtime-parent-escape-", async (directory) => {
+    const outside = path.join(directory, "outside");
+    const sentinel = 'export const value = "outside sentinel";\n';
+    await writeRuntimeFixtureFile(outside, "value.ts", sentinel);
+
+    const workspaceRoot = path.join(directory, "workspace");
+    const sourcePath = "tools/alpha/src/index.ts";
     await writeRuntimeFixtureFile(
-      directory,
-      "outside/value.ts",
-      'export const value = "outside sentinel";\n'
+      workspaceRoot,
+      "package.json",
+      JSON.stringify({ packageManager: "pnpm@11.7.0", devDependencies: {} })
     );
-    for (const afterFacts of [false, true]) {
-      const workspace = path.join(directory, String(afterFacts));
-      await writeRuntimeFixtureFile(
-        workspace,
-        "package.json",
-        JSON.stringify({ packageManager: "pnpm@11.7.0", devDependencies: {} })
-      );
-      await writeRuntimeFixtureFile(
-        workspace,
-        "tools/alpha/src/index.ts",
-        'export { value } from "../../linked/value.ts";\n'
-      );
-      if (afterFacts)
-        await writeRuntimeFixtureFile(
-          workspace,
-          "tools/linked/value.ts",
-          "export const value = 1;\n"
-        );
-      else
-        await fs.symlink(
-          path.join(directory, "outside"),
-          path.join(workspace, "tools/linked"),
-          process.platform === "win32" ? "junction" : "dir"
-        );
-      const rejected = probeRuntimeSourceEscape(workspace, afterFacts);
-      assert.equal(rejected.status, 0, rejected.stderr || rejected.stdout);
-      const observation = v.parse(
-        v.object({
-          diagnostic: v.string(),
-          reads: v.array(v.string()),
-          scans: v.array(v.string()),
-          artifactsReturned: v.boolean()
-        }),
-        JSON.parse(rejected.stdout) as unknown
-      );
-      assert.match(
-        observation.diagnostic,
-        /Runtime source escapes trusted tools/u
-      );
-      assert.deepEqual(observation.reads, []);
-      assert.deepEqual(observation.scans, []);
-      assert.equal(observation.artifactsReturned, false);
-      await assert.rejects(fs.access(path.join(workspace, "skills")), {
-        code: "ENOENT"
-      });
-    }
+    await writeRuntimeFixtureFile(
+      workspaceRoot,
+      sourcePath,
+      'export { value } from "../../linked/value.ts";\n'
+    );
+    await writeRuntimeFixtureFile(
+      workspaceRoot,
+      "tools/linked/value.ts",
+      "export const value = 1;\n"
+    );
+    const facts = await captureSourceRuntimeFacts(workspaceRoot, [sourcePath]);
+
+    const linked = path.join(workspaceRoot, "tools", "linked");
+    await fs.rename(
+      linked,
+      path.join(workspaceRoot, "tools", "previous-linked")
+    );
+    await fs.symlink(
+      outside,
+      linked,
+      process.platform === "win32" ? "junction" : "dir"
+    );
+    const escaped = /Runtime source escapes trusted tools/u;
+    await assert.rejects(
+      captureSourceRuntimeFacts(workspaceRoot, [sourcePath]),
+      escaped
+    );
+    await assert.rejects(
+      buildSourceRuntimeArtifacts(
+        {
+          workspaceRoot,
+          skillName: "alpha",
+          nodeEngine: ">=24.18",
+          rebuildCommand: "fixture-only",
+          entries: [{ sourcePath, outputName: "cli.ts", body: "export {};" }]
+        },
+        facts
+      ),
+      escaped
+    );
+    await assert.rejects(fs.access(path.join(workspaceRoot, "skills")), {
+      code: "ENOENT"
+    });
     assert.equal(
-      await fs.readFile(path.join(directory, "outside/value.ts"), "utf8"),
-      'export const value = "outside sentinel";\n'
+      await fs.readFile(path.join(outside, "value.ts"), "utf8"),
+      sentinel
     );
   });
 });

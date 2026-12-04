@@ -1,14 +1,13 @@
-### Case UPDATER-SELECTED-CLI-REJECTION-001: 真实 CLI 非法选集零写拒绝
+### Case UPDATER-SELECTED-CLI-REJECTION-001: 不完整选集在首个适配器加载前拒绝
 
 Tests:
-- `test:247b967840c6e93d7015398ffb026868263e3810c1cd98490d4751ccabc77f6b`
+- `test:06719697a9355768964745271b8ce6009c22fed384193452bf635367cd717de8`
 
 Tags:
 - `repository-tooling`
 
 Contract:
-- 生成 CLI 必须在加载适配器及写入之前验证完整所选集合，不能用部分有效成员继续生成或接纳选组 write。
+- 生成 CLI 必须在加载任何领域适配器前验证完整所选集合，不能以其中部分有效成员继续。
 
 Proves:
-- 健康隔离 fixture 上缺值、空名、路径、有效名加未知名及 write+skill 均由真实 CLI 退出 1；stdout 为空，stderr 匹配对应参数或身份错误，完整普通文件树 hash 始终不变。
-- 有效领域 skill 的适配器设置为加载即抛出哨兵错误；该 skill 与未知名同选时仍报告未知名，证明完整选集校验发生在适配器加载之前。
+- 真实选组命令依次接收有效领域 skill 与未知名。前者的适配器一经求值即写标记文件；命令退出 1、stdout 为空、stderr 报告未知名，标记文件不存在。

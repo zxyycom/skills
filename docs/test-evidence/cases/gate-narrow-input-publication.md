@@ -1,13 +1,13 @@
-### Case GATE-NARROW-PUBLICATION-001: 局部输入仍覆盖 ignored 材料且保持全快照漂移保护
+### Case GATE-NARROW-PUBLICATION-001: 局部证明可复用不代表本轮可发布
 
 Tests:
-- `test:2288e2f1c2667cc1e1ddd6c4f74eb1120863b4b181adda0a2e183af46824dcc4`
+- `test:9e48a146476ee0a7af2da0c5b8e4871900b11e651466077781faf7a13557ab5e`
 
 Tags:
 - `repository-tooling`
 
 Contract:
-- 订阅收窄不缩减磁盘采集与发布事务；ignored 的实际输入仍被捕获，起止任意工作区漂移仍阻断证明。
+- 发布器比较起止工作区快照，即使变化未使某个局部检查的 receipt 失效也不得发布。
 
 Proves:
-- ignored generated-file 测试文件删除、重建和重命名均使原语测试重跑，稳定时可复用；执行后新增局部消费者未读的 renderer 仍以 workspace-drift 拒绝发布。
+- 准备计划后新增共享 renderer，发布返回 `workspace-drift`；重新采集后，`generated-file` 的已有证明仍可复用。

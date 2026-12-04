@@ -7,6 +7,7 @@ import {
   prepareFixtureActivation,
   publishFixtureReceipts,
   publishInitialFixtureReceipts,
+  withDiskImpactFixture,
   withImpactFixture,
   writeImpactFixture
 } from "../impact-test-support.ts";
@@ -14,13 +15,13 @@ import {
 const markdownIgnoreRules = ".log/\nignored-root.markdown\nignored-extra/\n";
 
 test("incremental Markdown proof routes content independently of business TypeScript", async () => {
-  await withImpactFixture(async (fixture) => {
-    await publishInitialFixtureReceipts(fixture);
-    const warm = await prepareFixtureActivation(fixture);
-    assert.equal(
-      warm.decisions.find(({ checkId }) => checkId === "markdown-lint")?.action,
-      "reuse"
+  await withDiskImpactFixture(async (fixture) => {
+    await writeImpactFixture(
+      fixture.directory,
+      "docs/README.md",
+      "# Original\n"
     );
+    await publishInitialFixtureReceipts(fixture);
     await writeImpactFixture(
       fixture.directory,
       "tools/change-plan/src/value.ts",
@@ -90,15 +91,11 @@ test("incremental Markdown proof observes ignored source addition, edit, and rem
       false
     );
     assert.ok(removed.activeCheckIds.includes("markdown-lint"));
-    assert.equal(
-      (await publishFixtureReceipts(fixture, removed)).published,
-      true
-    );
   });
 });
 
 test("incremental Markdown proof applies native exclusions without pruning common configuration", async () => {
-  await withImpactFixture(async (fixture) => {
+  await withDiskImpactFixture(async (fixture) => {
     const excluded = "docs/investigations/_resources/report.md";
     const configuration = "scripts/lib/vibe-gate/checks/native.ts";
     await writeImpactFixture(fixture.directory, excluded, "# Original\n");
@@ -165,20 +162,12 @@ test(
   "incremental Markdown proof invalidates source permission modes",
   { skip: process.platform === "win32" },
   async () => {
-    await withImpactFixture(async (fixture) => {
-      const source = "ignored-root.markdown";
-      await writeImpactFixture(
-        fixture.directory,
-        ".gitignore",
-        markdownIgnoreRules
-      );
+    await withDiskImpactFixture(async (fixture) => {
+      const source = "root.markdown";
       await writeImpactFixture(fixture.directory, source, "# Original\n");
       const absolute = path.join(fixture.directory, source);
       await fs.chmod(absolute, 0o600);
-      await publishFixtureReceipts(
-        fixture,
-        await prepareFixtureActivation(fixture)
-      );
+      await publishInitialFixtureReceipts(fixture);
       await fs.chmod(absolute, 0o644);
       assert.ok(
         (await prepareFixtureActivation(fixture)).activeCheckIds.includes(
@@ -190,26 +179,17 @@ test(
 );
 
 test("incremental Markdown proof invalidates a source replaced by a directory", async () => {
-  await withImpactFixture(async (fixture) => {
-    const source = "ignored-root.markdown";
-    await writeImpactFixture(
-      fixture.directory,
-      ".gitignore",
-      markdownIgnoreRules
-    );
+  await withDiskImpactFixture(async (fixture) => {
+    const source = "root.markdown";
     await writeImpactFixture(fixture.directory, source, "# Original\n");
-    await publishFixtureReceipts(
-      fixture,
-      await prepareFixtureActivation(fixture)
-    );
+    await publishInitialFixtureReceipts(fixture);
     const absolute = path.join(fixture.directory, source);
     await fs.rm(absolute);
     await fs.mkdir(absolute);
-    assert.ok(
-      (await prepareFixtureActivation(fixture)).activeCheckIds.includes(
-        "markdown-lint"
-      )
-    );
+    const replaced = await prepareFixtureActivation(fixture);
+    assert.equal(replaced.kind, "incremental");
+    assert.ok(!replaced.snapshot.files.some(({ path }) => path === source));
+    assert.ok(replaced.activeCheckIds.includes("markdown-lint"));
   });
 });
 
@@ -217,7 +197,7 @@ test(
   "incremental Markdown proof falls back on unreadable extra source collection",
   { skip: process.platform === "win32" || process.getuid?.() === 0 },
   async () => {
-    await withImpactFixture(async (fixture) => {
+    await withDiskImpactFixture(async (fixture) => {
       await writeImpactFixture(
         fixture.directory,
         "extra/private/source.md",

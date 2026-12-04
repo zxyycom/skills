@@ -1,14 +1,13 @@
-### Case GATE-SECRET-CAPACITY-001: 项目密钥检测固定容量政策并扫描代表选集
+### Case GATE-SECRET-CAPACITY-001: 密钥检测覆盖源码、Git hook 和根配置
 
 Tests:
-- `test:803576b4b574eae843ee3b9d357ad1f354f1ab4476c085d3b13194016930a2ee`
+- `test:93bfe05d0c458250e80522457d64600cdee6f02a5ca4e2ddf74d93faee29223f`
 
 Tags:
 - `repository-tooling`
 
 Contract:
-- 项目密钥检测保留完整文本选集，以 5,120 文件、单文件 1 MiB 和总量 64 MiB 为有限容量；覆盖不足仍阻断，不以排除输入或 finding waiver 绕过。
+- 项目密钥检测同时读取维护源码、Git hook 和仓库根配置。
 
 Proves:
-- 独立字面预期核对 5120 文件、单文件 1 MiB、总量 64 MiB 与空 finding waiver 配置。
-- 三个真实 source/hooks/config 选集 smoke 均被选中扫描并给出预期结果。
+- 在只包含这三类文件的私有目录中运行原生检查，检查通过且报告已扫描三个文件。

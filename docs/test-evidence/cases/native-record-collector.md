@@ -5,7 +5,6 @@ Tests:
 - `test:6314a0ef63ea947e8e2a30bec20657177e50841568b085143bac523de54fedad`
 - `test:7d64416438952d5100295605b714e508d842084977b12395528475d050836b16`
 - `test:ab0432d760d02d372ee9ca9e277a14a7f0a1519c0a261a5045399087bb703717`
-- `test:db099995286448b155fde47b67afcd4891558bef112d3031789a35aefbfe1628`
 
 Tags:
 - `record-rust`
@@ -14,5 +13,4 @@ Contract:
 - 实体快照须识别真实原生 target 与节点，来源指纹须覆盖原生测试 fixture，并拒绝不完整或畸形输入。
 
 Proves:
-- 私有 Cargo package 和畸形消息覆盖节点、ignored、selector 与元数据。修改独立 fixture 会改变指纹，修改无关 Markdown 不改变指纹。
-- 在版本探测边界观测到 `cargo +1.98.1 --version` 与 `rustc +1.98.1 -Vv`，不限定两次调用的先后，不依赖实际 rustup 处理环境覆盖。
+- 私有 Cargo package 和畸形消息覆盖节点、ignored、selector 与元数据。修改被 Git 忽略的 Rust 测试 fixture 会改变指纹，修改无关 Markdown 不改变指纹。

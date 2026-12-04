@@ -7,7 +7,7 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- 选组发现先完整校验所选普通目录与 SKILL.md 普通文件，既不枚举无关损坏包，也不接受链接或逃逸身份。
+- 选组发现校验所选普通目录与 SKILL.md 普通文件，不枚举无关损坏包，也不接受链接身份。
 
 Proves:
-- 隔离真实目录中 alpha 去重成功，无关 broken 缺 SKILL 不阻断；空集合、未知成员、选中损坏包、路径或空名失败；目录 symlink 与 SKILL.md symlink 均拒绝。
+- 隔离真实目录中 alpha 发现成功，无关 broken 缺 SKILL 不阻断；选中 broken 时报告其缺少 SKILL，目录 symlink 与 SKILL.md symlink 均拒绝。

@@ -1,14 +1,14 @@
-### Case RUNTIME-SELECTED-SOURCE-CLOSURE-001: 源码事实只读真实传递闭包并拒绝越域复用
+### Case RUNTIME-SELECTED-SOURCE-CLOSURE-001: 只采集所选入口的真实传递源码
 
 Tests:
-- `test:b9a69276a3c042180a8a4967e0ebc8559df76202ff72174930f1b1687eee23b2`
+- `test:356ad4590b6b2f92f9a2d2cce31ec9397eb97755eb1c289ff8b220481df76e6a`
 
 Tags:
 - `repository-tooling`
 
 Contract:
-- 窄生成沿 entry 的真实递归模块引用采集，保留 shared 闭包并容忍循环，不全扫无关源码；窄事实不能被其他 entry 冒用。
+- 窄生成沿 entry 的递归模块引用采集，保留 shared 闭包并容忍循环，不全扫无关源码；传递依赖缺失时不能视作采集成功。
 
 Proves:
-- 真实 ast-grep 采集只得到 alpha 与 shared 两文件，.js 引用归一为 .ts 且循环终止；全量采集会拒绝无关 escaped import，而窄采集成功。
-- 把窄事实用于未覆盖 entry 时明确拒绝；选中 shared 的 escaped import 或缺失传递文件仍失败，不把漏读当成功。
+- 真实 ast-grep 采集只得到 alpha 与 shared 两文件，.js 引用归一为 .ts 且循环终止，无关文件的 escaped import 不阻断。
+- 选中 shared 引入缺失的传递文件时，采集失败并定位缺失文件。

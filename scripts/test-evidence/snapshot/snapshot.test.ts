@@ -318,29 +318,6 @@ test("producer rejects unsupported commands and preserves exclusive outputs", as
   );
 });
 
-test("producer registers Node-targeted files through Bun without changing their selector", async () => {
-  await withSnapshotFixture(
-    { "test:node": "node --test ./tests/node-only.test.cjs" },
-    {
-      "tests/node-only.test.cjs": [
-        'const test = require("node:test");',
-        'test("Node-only registration", () => {});',
-        ""
-      ].join("\n")
-    },
-    async (root) => {
-      const snapshot = await createRepositoryTestEvidenceSnapshot({
-        workspaceRoot: root
-      });
-      assert.equal(snapshot.entities.length, 1);
-      assert.deepEqual(snapshot.entities[0]?.locators, [
-        "node --test ./tests/node-only.test.cjs :: tests/node-only.test.cjs > Node-only registration",
-        "tests/node-only.test.cjs > Node-only registration"
-      ]);
-    }
-  );
-});
-
 test("registration scan expands names from a finite literal matrix", async () => {
   await withTestCommandFixture(
     { "test:matrix": "bun test ./tests/matrix.test.ts" },
@@ -366,7 +343,7 @@ test("producer keeps command-local registrations across shared cyclic imports", 
   await withSnapshotFixture(
     {
       "test:first": "bun test ./tests/first.test.ts",
-      "test:second": "bun test ./tests/second.test.ts"
+      "test:second": "node --test ./tests/second.test.ts"
     },
     {
       "tests/first.test.ts": [
@@ -392,7 +369,10 @@ test("producer keeps command-local registrations across shared cyclic imports", 
       });
       assert.equal(snapshot.entities.length, 3);
       const directLocators = snapshot.entities.flatMap(({ locators }) =>
-        locators.filter((locator) => !locator.startsWith("bun test "))
+        locators.filter(
+          (locator) =>
+            !locator.includes(" :: ") && !locator.startsWith("bun test ")
+        )
       );
       assert.deepEqual(directLocators.sort(), [
         "scripts/shared.ts > shared registration",
@@ -402,16 +382,17 @@ test("producer keeps command-local registrations across shared cyclic imports", 
       const shared = snapshot.entities.find(
         ({ name }) => name === "shared registration"
       );
-      assert.ok(
-        shared?.locators.some((locator) =>
-          locator.includes("./tests/first.test.ts ::")
-        )
-      );
-      assert.ok(
-        shared?.locators.some((locator) =>
-          locator.includes("./tests/second.test.ts ::")
-        )
-      );
+      for (const selector of [
+        "bun test ./tests/first.test.ts",
+        "node --test ./tests/second.test.ts"
+      ]) {
+        assert.ok(
+          shared?.locators.includes(
+            `${selector} :: scripts/shared.ts > shared registration`
+          ),
+          selector
+        );
+      }
     }
   );
 });

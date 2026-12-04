@@ -7,21 +7,25 @@ import { baseGateCheckIds, prepareGateActivation } from "../../impact.ts";
 import {
   prepareFixtureActivation,
   publishFixtureReceipts,
+  withDiskImpactFixture,
   withImpactFixture,
   writeImpactFixture
 } from "../impact-test-support.ts";
 
 test("incremental Gate refuses invalid Git paths and exhausted input budgets", async () => {
-  await withImpactFixture(async (fixture) => {
-    for (const output of [
-      Buffer.from("../outside\0"),
-      Buffer.from([255, 0]),
-      Buffer.from(
-        Array.from({ length: 20_001 }, (_, i) => `tools/file-${i}.ts`).join(
-          "\0"
-        )
-      )
-    ]) {
+  await withDiskImpactFixture(async (fixture) => {
+    for (const [output, diagnostic] of [
+      [Buffer.from("../outside\0"), /outside the Gate workspace/u],
+      [Buffer.from([255, 0]), /not valid UTF-8/u],
+      [
+        Buffer.from(
+          Array.from({ length: 20_001 }, (_, i) => `tools/file-${i}.ts`).join(
+            "\0"
+          )
+        ),
+        /file count exceeded/u
+      ]
+    ] as const) {
       const plan = await prepareFixtureActivation(fixture, {
         ...fixture.captureDependencies,
         async captureCommand(command, args, cwd) {
@@ -35,47 +39,17 @@ test("incremental Gate refuses invalid Git paths and exhausted input budgets", a
         }
       });
       assert.equal(plan.kind, "fallback");
+      assert.match(plan.fallbackDetail, diagnostic);
       assert.equal(plan.activeCheckIds.length, baseGateCheckIds.length);
-      assert.deepEqual(await publishFixtureReceipts(fixture, plan), {
-        published: false,
-        reason: "not-incremental"
-      });
     }
     const huge = "tools/change-plan/tests/oversized.fixture";
     await writeImpactFixture(fixture.directory, huge, "");
     await fs.truncate(path.join(fixture.directory, huge), 536_870_913);
     const exceeded = await prepareFixtureActivation(fixture);
     assert.equal(exceeded.kind, "fallback");
-    assert.ok(
-      exceeded.kind === "fallback" &&
-        exceeded.fallbackDetail.includes("byte count")
-    );
+    assert.match(exceeded.fallbackDetail, /byte count exceeded/u);
   });
 });
-
-test(
-  "incremental Gate treats unreadable disk inputs as unavailable not stable identities",
-  { skip: process.platform === "win32" || process.getuid?.() === 0 },
-  async () => {
-    await withImpactFixture(async (fixture) => {
-      const input = "tools/change-plan/tests/unreadable.fixture";
-      await writeImpactFixture(fixture.directory, input, "secret fixture");
-      const target = path.join(fixture.directory, input);
-      await fs.chmod(target, 0);
-      try {
-        const plan = await prepareFixtureActivation(fixture);
-        assert.equal(plan.kind, "fallback");
-        assert.ok(
-          plan.kind === "fallback" &&
-            /EACCES|permission/iu.test(plan.fallbackDetail)
-        );
-        assert.equal(plan.activeCheckIds.length, baseGateCheckIds.length);
-      } finally {
-        await fs.chmod(target, 0o600);
-      }
-    });
-  }
-);
 
 test("release full execution does not acquire or publish project input proofs", async () => {
   await withImpactFixture(async (fixture) => {

@@ -10,4 +10,4 @@ Contract:
 - 稳定 Markdown 与规则输入可复用内容检查，不因无关业务 TypeScript 字节变化执行。
 
 Proves:
-- 相同成功输入和普通业务 TS 改动保持 markdown-lint reuse；Markdown 正文变化激活 markdown-content 并执行 lint。
+- 修改普通业务 TypeScript 不影响已发布的 lint 证明；修改 Markdown 正文则激活 `markdown-content` 并使计划选择 lint。

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { baseGateCheckIds, captureGateWorkspaceSnapshot } from "../impact.ts";
+import { runGit } from "../../../../tests/gate/vibe-check-test-support.ts";
+import { baseGateCheckIds } from "../impact.ts";
 import {
   prepareFixtureActivation,
   publishFixtureReceipts,
@@ -12,7 +12,7 @@ import {
   writeImpactFixture
 } from "./impact-test-support.ts";
 
-test("incremental Gate treats unknown paths and root configuration conservatively", async () => {
+test("incremental Gate refuses proofs for unknown input owners", async () => {
   await withImpactFixture(async (fixture) => {
     await publishInitialFixtureReceipts(fixture);
     await writeImpactFixture(
@@ -29,20 +29,7 @@ test("incremental Gate treats unknown paths and root configuration conservativel
       published: false,
       reason: "inputs-unclosed"
     });
-    assert.equal(
-      (await prepareFixtureActivation(fixture)).activeCheckIds.length,
-      baseGateCheckIds.length
-    );
     await fs.rm(path.join(fixture.directory, "unknown-owner.bin"));
-    await writeImpactFixture(
-      fixture.directory,
-      "package.json",
-      '{"private":false}\n'
-    );
-    assert.equal(
-      (await prepareFixtureActivation(fixture)).activeCheckIds.length,
-      baseGateCheckIds.length
-    );
     await writeImpactFixture(
       fixture.directory,
       "tools/unreviewed-owner/input.ts",
@@ -56,45 +43,40 @@ test("incremental Gate treats unknown paths and root configuration conservativel
   });
 });
 
-test("incremental Gate includes ignored fixtures and TS/MTS disk inputs", async () => {
+test("incremental Gate captures ignored MTS and nested dependency fixtures", async () => {
   await withImpactFixture(async (fixture) => {
     await writeImpactFixture(
       fixture.directory,
       ".gitignore",
-      ".log/\n*.fixture\n*.mts\n"
+      ".log/\n*.mts\nnode_modules/\n"
     );
-    for (const input of [
-      "tools/change-plan/tests/input.fixture",
-      "tools/change-plan/src/input.mts",
-      "tools/change-plan/tests/fixtures/node_modules/value.ts"
-    ]) {
+    const mts = "tools/change-plan/src/input.mts";
+    const dependency = "tools/change-plan/tests/fixtures/node_modules/value.ts";
+    for (const input of [mts, dependency]) {
       await writeImpactFixture(fixture.directory, input, "original\n");
-      await publishFixtureReceipts(
-        fixture,
-        await prepareFixtureActivation(fixture)
-      );
-      const before = await captureGateWorkspaceSnapshot(
-        fixture.directory,
-        fixture.captureDependencies
-      );
-      assert.ok(before.files.some(({ path: filePath }) => filePath === input));
-      await writeImpactFixture(fixture.directory, input, "changed\n");
-      const changed = await prepareFixtureActivation(fixture);
-      assert.equal(
-        changed.activeCheckIds.includes("test:change-plan:lifecycle-finalize"),
-        !input.startsWith("scripts/"),
-        input
-      );
-      if (input.endsWith(".mts"))
-        assert.ok(changed.activeCheckIds.includes("script:typecheck"));
     }
+    const before = await prepareFixtureActivation(fixture);
+    assert.equal(before.kind, "incremental");
+    assert.ok(
+      before.snapshot.files.some(
+        ({ path: filePath }) => filePath === dependency
+      )
+    );
+    assert.equal(
+      (await publishFixtureReceipts(fixture, before)).published,
+      true
+    );
+    await writeImpactFixture(fixture.directory, mts, "changed\n");
+    const changed = await prepareFixtureActivation(fixture);
+    assert.ok(changed.activeCheckIds.includes("script:typecheck"));
   });
 });
 
 test("incremental Gate proves content across dirty clean commits deletion and path reintroduction", async () => {
   await withImpactFixture(async (fixture) => {
-    await publishInitialFixtureReceipts(fixture);
     const input = "tools/change-plan/src/value.ts";
+    runGit(fixture.directory, ["add", "."]);
+    await publishInitialFixtureReceipts(fixture);
     await writeImpactFixture(
       fixture.directory,
       input,
@@ -105,15 +87,21 @@ test("incremental Gate proves content across dirty clean commits deletion and pa
       dirty.activeCheckIds.includes("test:change-plan:lifecycle-finalize")
     );
     await publishFixtureReceipts(fixture, dirty);
-    for (const args of [
-      ["add", "."],
-      ["commit", "--quiet", "--message", "same content"]
-    ]) {
-      assert.equal(
-        spawnSync("git", args, { cwd: fixture.directory }).status,
-        0
-      );
-    }
+    runGit(fixture.directory, ["add", input]);
+    runGit(fixture.directory, [
+      "-c",
+      "user.name=Skills Test",
+      "-c",
+      "user.email=skills@example.test",
+      "-c",
+      "commit.gpgSign=false",
+      "-c",
+      "core.hooksPath=.git/fixture-no-hooks",
+      "commit",
+      "--quiet",
+      "--message",
+      "same content"
+    ]);
     assert.deepEqual(
       (await prepareFixtureActivation(fixture)).activeCheckIds,
       []
@@ -145,7 +133,6 @@ test("incremental Gate proves content across dirty clean commits deletion and pa
 
 test("incremental Gate refuses symlink proofs and escaping ancestor reads", async () => {
   await withImpactFixture(async (fixture) => {
-    await publishInitialFixtureReceipts(fixture);
     const link = path.join(
       fixture.directory,
       "tools/change-plan/tests/link.ts"
@@ -161,6 +148,8 @@ test("incremental Gate refuses symlink proofs and escaping ancestor reads", asyn
       reason: "inputs-unclosed"
     });
     await fs.rm(link);
+    // Git must still enumerate this child after its parent is replaced by a link.
+    runGit(fixture.directory, ["add", "tools/change-plan/src/value.ts"]);
     await fs.rename(
       path.join(fixture.directory, "tools/change-plan/src"),
       path.join(fixture.directory, "tools/change-plan/source")

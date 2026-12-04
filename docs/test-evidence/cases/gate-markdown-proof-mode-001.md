@@ -10,4 +10,4 @@ Contract:
 - 内容证明必须绑定当前源权限 mode，而非只比较文件字节。
 
 Proves:
-- POSIX 下 ignored 根源从 0600 改为 0644 后重新执行 lint；Windows 显式跳过无同等语义的断言。
+- POSIX 下根 Markdown 源从 `0600` 改为 `0644` 而字节不变，计划仍选择 lint；Windows 跳过。

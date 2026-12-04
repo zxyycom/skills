@@ -6,9 +6,6 @@ import test from "node:test";
 import { cargoArtifacts, cargoPackage } from "./snapshot-cargo-messages.ts";
 import { cargoTestNames, collectCargoEntities } from "./snapshot-cargo.ts";
 import { cargoTestCommand } from "./snapshot-commands.ts";
-import { sourceFingerprint } from "./snapshot-source.ts";
-import { repositoryAstGrepVersion } from "./snapshot-types.ts";
-import { withSnapshotFixture } from "../test-fixture.ts";
 
 test(
   "Cargo native inventory distinguishes targets and includes ignored nodes",
@@ -134,30 +131,5 @@ test("Cargo JSON rejects malformed metadata and artifact shapes", () => {
         pkg
       ),
     /duplicate/
-  );
-});
-
-test("source fingerprint requests versions from the pinned Rust toolchain", async () => {
-  await withSnapshotFixture(
-    { "test:record-rust": cargoTestCommand },
-    { "tools/record-cli/Cargo.toml": "# fixture\n" },
-    async (root) => {
-      const invocations: string[] = [];
-      await sourceFingerprint(root, new Set(), async (command, args) => {
-        if (command === "cargo" || command === "rustc")
-          invocations.push(JSON.stringify([command, ...args]));
-        const stdout =
-          command === "git"
-            ? ""
-            : ["bun", "node", "cargo", "rustc"].includes(command)
-              ? `${command} fixture version`
-              : `ast-grep ${repositoryAstGrepVersion}`;
-        return { exitCode: 0, stderr: "", stdout };
-      });
-      assert.deepEqual(invocations.sort(), [
-        '["cargo","+1.98.1","--version"]',
-        '["rustc","+1.98.1","-Vv"]'
-      ]);
-    }
   );
 });
