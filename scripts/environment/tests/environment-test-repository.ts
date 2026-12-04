@@ -157,19 +157,6 @@ export async function createHashHookRepository(
   return root;
 }
 
-export function commandPaths(command: string): readonly string[] {
-  const locator = process.platform === "win32" ? "where" : "which";
-  const args = process.platform === "win32" ? [command] : ["-a", command];
-  const result = run(locator, args, workspaceRoot);
-  requireSuccess(result, `${locator} ${command}`);
-  const paths = result.stdout
-    .split(/\r?\n/u)
-    .map((candidate) => candidate.trim())
-    .filter((candidate) => candidate.length > 0);
-  assert.ok(paths.length > 0, `${locator} ${command} returned no path`);
-  return paths;
-}
-
 export function assertHookExecutes(root: string): void {
   const result = run(
     "git",

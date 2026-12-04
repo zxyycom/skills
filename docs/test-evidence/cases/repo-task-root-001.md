@@ -7,10 +7,9 @@ Tags:
 - `repository-tooling`
 
 Contract:
-- 仓库 task-graph package 命令默认从 Git 结构发现当前项目中央 root；唯一显式 root 则切换到目标项目自己的 TS CLI 和 canonical index。
+- `task-graph` 默认使用主工作树的项目根。显式指定另一个项目时，启动器使用该项目自己的 CLI 和索引。
 
 Proves:
-- linked worktree 中省略 root 时，package 命令实际从主 worktree 运行中央 CLI，并向其传入同一个绝对 `--root`。
-- 绝对 `--root <path>` 与相对 `--root=<path>` 都会切换到目标项目，并从目标项目运行其 CLI。
-- 即使进程从 worktree 子目录直接调用 launcher，相对 root 仍以 launcher 所在 worktree 为基准。
-- 缺值、重复 root 或任何 `--index` 时，launcher 在调用领域 CLI 前失败。
+- 在关联工作树运行公开命令并省略 `--root`，CLI 的工作目录和收到的绝对根路径都指向主工作树。
+- 从子目录调用启动器时，`--root=<相对路径>` 以启动器所在的工作树为基准；目标 CLI 的工作目录和收到的根路径均切换到目标项目。
+- `--root` 缺值、重复指定根、显式传入 `--index` 三种请求均退出 1，标准输出为空，标准错误分别指出原因。

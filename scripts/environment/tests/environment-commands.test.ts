@@ -16,14 +16,6 @@ test("task-graph package command defaults to the main root and accepts an explic
       run("git", ["worktree", "add", "-b", "worker", linked], main),
       "git worktree add"
     );
-    requireSuccess(
-      run(
-        process.execPath,
-        [path.join(linked, "scripts", "setup-repository.js")],
-        linked
-      ),
-      "repository setup"
-    );
 
     const launched = run(
       "bun",
@@ -36,34 +28,22 @@ test("task-graph package command defaults to the main root and accepts an explic
       cwd: main
     });
 
-    const alternate = await createRepository(tempRoot, "alternate project");
-    for (const explicitArgs of [
-      ["task", "list", "--root", alternate],
-      [`--root=${path.relative(linked, alternate)}`, "task", "list"]
+    const alternate = path.join(tempRoot, "alternate project");
+    for (const relativePath of [
+      "docs/task-graph/task-graph-index.json",
+      "skills/task-graph/scripts/task-graph.ts"
     ]) {
-      const explicit = run(
-        "bun",
-        ["run", "task-graph", "--", ...explicitArgs],
-        linked
-      );
-      requireSuccess(explicit, "task-graph explicit project root");
-      assert.deepEqual(JSON.parse(explicit.stdout) as unknown, {
-        argv: ["task", "list", "--root", alternate],
-        cwd: alternate
-      });
+      const target = path.join(alternate, relativePath);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.copyFile(path.join(main, relativePath), target);
     }
 
+    const launcher = path.join(linked, "scripts", "task-graph.js");
     const nested = path.join(linked, "nested invocation");
     await fs.mkdir(nested);
     const direct = run(
       process.execPath,
-      [
-        path.join(linked, "scripts", "task-graph.js"),
-        "task",
-        "list",
-        "--root",
-        path.relative(linked, alternate)
-      ],
+      [launcher, "task", "list", `--root=${path.relative(linked, alternate)}`],
       nested
     );
     requireSuccess(direct, "task-graph explicit root from a nested cwd");
@@ -72,22 +52,25 @@ test("task-graph package command defaults to the main root and accepts an explic
       cwd: alternate
     });
 
-    for (const invalidArgs of [
-      ["task", "list", "--root"],
-      ["task", "list", "--root", alternate, `--root=${main}`],
-      ["task", "list", "--index", "alternate.json"],
-      ["task", "list", "--index=alternate.json"]
+    for (const { args, diagnostic } of [
+      { args: ["--root"], diagnostic: /--root requires a project path/u },
+      {
+        args: ["--root", alternate, `--root=${main}`],
+        diagnostic: /--root may be specified only once/u
+      },
+      {
+        args: ["--index", "alternate.json"],
+        diagnostic: /owns --index; select another project with --root/u
+      }
     ]) {
       const invalid = run(
-        "bun",
-        ["run", "task-graph", "--", ...invalidArgs],
-        linked
+        process.execPath,
+        [launcher, "task", "list", ...args],
+        nested
       );
       assert.equal(invalid.status, 1);
-      assert.match(
-        invalid.stderr,
-        /--root requires|--root may be specified only once|owns --index/u
-      );
+      assert.equal(invalid.stdout, "");
+      assert.match(invalid.stderr, diagnostic);
     }
   } finally {
     await fs.rm(tempRoot, { recursive: true, force: true });

@@ -1,17 +1,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { CommandResult } from "./environment-test-process.ts";
-import {
-  run,
-  workspaceRoot,
-  writeExecutable
-} from "./environment-test-process.ts";
+import { run, writeExecutable } from "./environment-test-process.ts";
 
 type MetricToolMode = "missing" | "mismatch" | "probe-failure" | "ready";
 
 type FakeToolOptions = Readonly<{
   bunVersion?: string;
   commandLogPath?: string;
+  includeGitVersionProbe?: boolean;
   nodeVersion?: string;
   scc?: MetricToolMode;
 }>;
@@ -24,6 +21,7 @@ export async function createFakeToolPath(
   await fs.mkdir(bin, { recursive: true });
   const metricTools = { scc: options.scc ?? "ready" };
   const tools = availableFakeTools(metricTools);
+  if (options.includeGitVersionProbe) tools.push("git");
   const bunVersion = options.bunVersion ?? "1.4.2";
   const nodeVersion = options.nodeVersion ?? "24.18.0";
   if (process.platform === "win32") {
@@ -105,6 +103,7 @@ function windowsFakeToolDispatcher(
       : "",
     `if (tool === 'node' && command === '--version') console.log(${JSON.stringify(`v${nodeVersion}`)});`,
     `else if (tool === 'bun' && command === '--version') console.log(${JSON.stringify(bunVersion)});`,
+    "else if (tool === 'git' && command === '--version') console.log('git version 2.52.0');",
     "else if (tool === 'pnpm' && command === '--version') console.log('11.7.0');",
     "else if (tool === 'pnpm' && command === 'list') console.log('[{}]');",
     "else if (tool === 'pnpm' && command === 'install') process.exit(0);",
@@ -159,6 +158,7 @@ function posixFakeToolDispatcher(
     'case "$tool:$command" in',
     `  node:--version) printf '%s\\n' ${quoteShell(`v${nodeVersion}`)} ;;`,
     `  bun:--version) printf '%s\\n' ${quoteShell(bunVersion)} ;;`,
+    "  git:--version) printf '%s\\n' 'git version 2.52.0' ;;",
     "  pnpm:--version) printf '%s\\n' '11.7.0' ;;",
     "  pnpm:list) printf '%s\\n' '[{}]' ;;",
     "  pnpm:install) ;;",
@@ -183,8 +183,14 @@ export function environmentWith(
   pathValue: string = process.env.PATH ?? ""
 ): NodeJS.ProcessEnv {
   return {
-    ...process.env,
-    PATH: `${fakeToolPath}${path.delimiter}${pathValue}`
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([name]) => name.toUpperCase() !== "PATH"
+      )
+    ),
+    PATH: pathValue
+      ? `${fakeToolPath}${path.delimiter}${pathValue}`
+      : fakeToolPath
   };
 }
 
@@ -200,13 +206,4 @@ export function runEnvironment(
     root,
     environment
   );
-}
-
-export function systemCommandPaths(command: string): readonly string[] {
-  const locator = process.platform === "win32" ? "where" : "which";
-  const args = process.platform === "win32" ? [command] : ["-a", command];
-  return run(locator, args, workspaceRoot)
-    .stdout.split(/\r?\n/u)
-    .map((candidate) => candidate.trim())
-    .filter((candidate) => candidate.length > 0);
 }

@@ -119,7 +119,7 @@ test("repository hook setup rejects non-regular hook paths", async () => {
   }
 });
 
-test("environment setup is idempotent in a linked worktree and keeps the main task root", async () => {
+test("repository setup is idempotent in a linked worktree and keeps the main task root", async () => {
   const tempRoot = await fs.mkdtemp(
     path.join(os.tmpdir(), "skills environment worktree ")
   );
@@ -133,26 +133,25 @@ test("environment setup is idempotent in a linked worktree and keeps the main ta
     for (const hookName of repositoryHookNames) {
       await fs.chmod(path.join(linked, ".githooks", hookName), 0o600);
     }
-    const fakeTools = await createFakeToolPath(tempRoot);
-
-    requireSuccess(
-      runEnvironment(linked, "setup", fakeTools),
-      "first linked worktree setup"
-    );
-    requireSuccess(
-      runEnvironment(linked, "setup", fakeTools),
-      "repeated linked worktree setup"
-    );
-    const firstWorktree = run(
+    for (const attempt of ["first", "repeated"]) {
+      const setup = run(
+        process.execPath,
+        [path.join(linked, "scripts", "setup-repository.js")],
+        linked
+      );
+      requireSuccess(setup, `${attempt} linked worktree setup`);
+      assert.equal(
+        setup.stdout.trim(),
+        `Configured repository; task graph root: ${main}`
+      );
+    }
+    const hooks = run(
       "git",
-      ["worktree", "list", "--porcelain"],
+      ["config", "--local", "--get-all", "core.hooksPath"],
       linked
-    ).stdout.split("\n", 1)[0];
-    assert.ok(firstWorktree.startsWith("worktree "));
-    assert.equal(
-      path.normalize(firstWorktree.slice("worktree ".length)),
-      path.normalize(main)
     );
+    requireSuccess(hooks, "linked worktree hooks configuration");
+    assert.equal(hooks.stdout.trim(), ".githooks");
     await assertHooksAreUsable(linked);
     assertHookExecutes(linked);
     assert.equal(
