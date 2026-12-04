@@ -28,7 +28,6 @@ test(
         "--chmod=+x",
         "batch/executable.sh"
       ]);
-      await fs.chmod(path.join(repositoryRoot, "batch/executable.sh"), 0o755);
       const repository = await openVersionControl(repositoryRoot);
       const priorTrace = process.env.GIT_TRACE2_EVENT;
       try {
@@ -51,7 +50,7 @@ test(
             [
               {
                 path: "batch/executable.sh",
-                kind: "executable",
+                kind: policy === "true" ? "regular" : "executable",
                 text: "execute\n"
               },
               { path: "batch/plain.txt", kind: "regular", text: "plain\n" }

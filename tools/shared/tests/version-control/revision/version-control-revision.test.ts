@@ -63,8 +63,9 @@ test(
       const repositoryRoot = path.join(tempRoot, "batched-revision");
       await fs.mkdir(repositoryRoot, { recursive: true });
       initializeRepository(repositoryRoot);
-      await writeFile(repositoryRoot, "docs/*.md", "literal star\n");
-      await writeFile(repositoryRoot, "docs/other.md", "other\n");
+      const literalPath = "docs/[ab].md";
+      await writeFile(repositoryRoot, literalPath, "literal brackets\n");
+      await writeFile(repositoryRoot, "docs/a.md", "glob match\n");
       await writeFile(repositoryRoot, "docs/plain.md", "plain\n");
       await writeFile(repositoryRoot, "docs/run.sh", "run\n");
       await writeFile(repositoryRoot, "root.md", "root\n");
@@ -81,7 +82,7 @@ test(
       const revision = runGit(repositoryRoot, ["rev-parse", "HEAD"]).trim();
       const repository = await openVersionControl(repositoryRoot);
 
-      const exactPaths = ["docs/link.md", "docs/run.sh", "docs/*.md"];
+      const exactPaths = ["docs/link.md", "docs/run.sh", literalPath];
       const exactReads = await repository.prepareRevisionFileReads!(
         revision,
         exactPaths
@@ -99,9 +100,9 @@ test(
           path: file.path
         })),
         [
-          { data: "literal star\n", kind: "regular", path: "docs/*.md" },
+          { data: "literal brackets\n", kind: "regular", path: literalPath },
+          { data: "glob match\n", kind: "regular", path: "docs/a.md" },
           { data: "link target", kind: "symlink", path: "docs/link.md" },
-          { data: "other\n", kind: "regular", path: "docs/other.md" },
           { data: "plain\n", kind: "regular", path: "docs/plain.md" },
           { data: "run\n", kind: "executable", path: "docs/run.sh" },
           { data: "root\n", kind: "regular", path: "root.md" }
@@ -110,14 +111,14 @@ test(
       assert.deepEqual(
         (
           await repository.readRevisionFiles(revision, {
-            pathScopes: ["docs/*.md"]
+            pathScopes: [literalPath]
           })
         ).map((file) => ({
           kind: file.kind,
           data: Buffer.from(file.data).toString("utf8"),
           path: file.path
         })),
-        [{ data: "literal star\n", kind: "regular", path: "docs/*.md" }]
+        [{ data: "literal brackets\n", kind: "regular", path: literalPath }]
       );
       assert.deepEqual(
         (
@@ -134,9 +135,9 @@ test(
           })
         ).map((file) => file.path),
         [
-          "docs/*.md",
+          literalPath,
+          "docs/a.md",
           "docs/link.md",
-          "docs/other.md",
           "docs/plain.md",
           "docs/run.sh"
         ]
