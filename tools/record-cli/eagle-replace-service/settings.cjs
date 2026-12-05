@@ -1,6 +1,6 @@
 "use strict";
 const { spawn } = require("node:child_process");
-const { localPath, powershell, psArgs } = require("./paths.cjs");
+const { localPath, pwshPath, psArgs } = require("./paths.cjs");
 const { diagnostic } = require("./diagnostic.cjs");
 
 const DEFAULT_PORT = 41597;
@@ -72,6 +72,7 @@ function helperError(action, code, stderr, processError) {
 }
 
 function helperStartupError(code, stderr, processError) {
+  if (processError?.code === "ENOENT") return "PowerShell 7 is missing. Check %ProgramFiles%\\PowerShell\\7\\pwsh.exe.";
   const securityError = /CategoryInfo\s*:\s*SecurityError[\s\S]*FullyQualifiedErrorId\s*:\s*UnauthorizedAccess/;
   if (securityError.test(stderr)) return "PowerShell could not load the helper (UnauthorizedAccess). Check execution policy and script permissions.";
   return processError?.code ?? `PowerShell exit ${code ?? "unknown"}`;
@@ -79,7 +80,7 @@ function helperStartupError(code, stderr, processError) {
 
 function run(action, root, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn(powershell, [...psArgs("windows-settings.ps1"), "-Action", action, "-LocalAppData", root], {
+    const child = spawn(pwshPath(), [...psArgs("windows-settings.ps1"), "-Action", action, "-LocalAppData", root], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"]
     });

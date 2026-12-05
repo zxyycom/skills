@@ -37,7 +37,7 @@
 1. 能拆成普通命令参数就拆。
 2. 复杂逻辑本身更清楚、且目标范围和风险已经说明时，可以提权执行原命令。
 3. 需要长期复用或逻辑较长时，优先修改文件或脚本后运行脚本入口。
-4. 需要确认 PowerShell 语法本身时，再用 `codex sandbox powershell -NoProfile -Command "<command>"` 做对照。
+4. 需要确认 PowerShell 语法本身时，再用 `codex sandbox pwsh -NoProfile -Command "<command>"` 做对照。
 
 语法对照只证明 PowerShell 是否接受该表达式，不能证明真实 runner 会放行，也不能证明文件、网络或其他权限已经满足。
 
@@ -46,7 +46,7 @@
 遇到审批或 sandbox 失败时，不要改成这些形式来绕开：
 
 1. `cmd /c <destructive command>`
-2. `powershell -Command "<destructive command>"`
+2. `pwsh -Command "<destructive command>"`
 3. 先 `Get-ChildItem` 枚举路径，再管道传给删除或移动。
 4. 用通配符删除或移动：`Remove-Item *`、`rm -r *`。
 5. 通过重定向写长期源文件。

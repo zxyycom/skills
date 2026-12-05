@@ -4,7 +4,9 @@
 
 ## 安装和升级
 
-目标宿主为 Windows Eagle 4.0.0（build 20260401）。取得同一源码快照的完整插件目录、Resource Records CLI 与 skill。核对安装目录的 `manifest.json` 与该快照的插件清单，核对 CLI `--version` 与该快照的 Cargo package `version`。见[插件清单](manifest.json)和 [CLI 版本源](../Cargo.toml)。
+目标宿主为 Windows Eagle 4.0.0（build 20260401）。插件通过 `%ProgramFiles%\PowerShell\7\pwsh.exe` 核验本机路径和会话文件权限。
+
+取得同一源码快照的完整插件目录、Resource Records CLI 与 skill。核对安装目录的 `manifest.json` 与该快照的插件清单，核对 CLI `--version` 与该快照的 Cargo package `version`。见[插件清单](manifest.json)和 [CLI 版本源](../Cargo.toml)。
 
 1. 成套升级插件、CLI 与 skill。升级前确认可恢复完整旧版，保留主 JSON、库数据、发布候选与回执；有未决提交时先按[对账流程](../../../skills/resource-records/references/eagle-write.md#核对未决提交)核对，再经授权停止原会话。
 2. 首次安装时，选定包含 `manifest.json` 的固定目录，经 Eagle「插件 → 开发者选项 → 导入本地项目」导入。已登记到目标目录时，经授权原位更新整套文件并重新加载。同一插件 ID `ZRRXFIXEDSV01` 若登记在其他目录，先经授权解除该登记，再导入目标目录。

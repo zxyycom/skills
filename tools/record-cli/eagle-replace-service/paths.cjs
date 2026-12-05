@@ -7,8 +7,11 @@ const { diagnostic } = require("./diagnostic.cjs");
 
 const windows = process.platform === "win32";
 const exec = promisify(execFile);
-const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows",
-  "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+function pwshPath() {
+  const programs = process.env.ProgramFiles;
+  if (!programs || !/^[a-z]:[\\/]/i.test(programs)) throw new Error("Cannot locate the system PowerShell 7 installation");
+  return path.join(programs, "PowerShell", "7", "pwsh.exe");
+}
 const psArgs = (script) => ["-NoProfile", "-NonInteractive", "-File", path.join(__dirname, script)];
 // Conservative equality for denying an auxiliary path, not proof of identity.
 const possiblySamePath = (a, b) => windows ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -40,7 +43,7 @@ async function plainPath(...paths) {
   if (windows) {
     // Node does not expose FILE_ATTRIBUTE_REPARSE_POINT for every Windows reparse tag.
     try {
-      await exec(powershell, [...psArgs("windows-path.ps1"), ...paths], {
+      await exec(pwshPath(), [...psArgs("windows-path.ps1"), ...paths], {
         windowsHide: true, timeout: 10000, maxBuffer: 16 * 1024
       });
     } catch (error) {
@@ -51,7 +54,7 @@ async function plainPath(...paths) {
         throw Object.assign(new Error(message), { code });
       }
       if (error?.killed) throw Object.assign(new Error("Windows path check did not complete"), { code: "PATH_CHECK_INTERRUPTED" });
-      throw Object.assign(new Error("Unable to run the Windows path check. Check script permissions and PowerShell execution policy"), { code: error?.code });
+      throw Object.assign(new Error("Unable to run the Windows path check. Check the PowerShell 7 installation and script permissions"), { code: error?.code });
     }
   }
   await Promise.all(paths.map(async (name) => {
@@ -60,4 +63,4 @@ async function plainPath(...paths) {
   }));
 }
 
-module.exports = { localPath, inside, possiblySamePath, plainPath, windowsName, powershell, psArgs };
+module.exports = { localPath, inside, possiblySamePath, plainPath, windowsName, pwshPath, psArgs };

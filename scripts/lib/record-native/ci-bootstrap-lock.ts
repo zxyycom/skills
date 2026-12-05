@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { command } from "./ci-bootstrap-process.ts";
 
 /** Require an OS access error against the locked file, not merely an arbitrary updater failure. */
@@ -39,21 +40,21 @@ export async function withReadOnlyWindowsLock(
 ): Promise<void> {
   if (process.platform !== "win32")
     throw new Error("Windows lock fixture requires Windows");
-  const script = `
-$handle = $null
-try {
-  $handle = [System.IO.File]::Open($env:RECORD_CI_LOCK_FILE, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
-  [Console]::Out.WriteLine('READY')
-  [Console]::Out.Flush()
-  [Console]::In.ReadLine() | Out-Null
-} finally {
-  if ($null -ne $handle) { $handle.Dispose() }
-}`;
+  const script = fileURLToPath(
+    new URL("./ci-bootstrap-lock.ps1", import.meta.url)
+  );
   const child = spawn(
-    "powershell.exe",
-    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+    "pwsh.exe",
+    [
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      script,
+      "-Binary",
+      binary
+    ],
     {
-      env: { ...process.env, RECORD_CI_LOCK_FILE: binary },
       stdio: ["pipe", "pipe", "pipe"]
     }
   );

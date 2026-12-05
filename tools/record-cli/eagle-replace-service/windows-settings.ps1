@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory = $true)][ValidateSet('read', 'write')][string] $Action,
@@ -39,7 +40,7 @@ function New-PrivateAcl([bool] $Directory) {
 function Assert-PrivateAcl($Info) {
     $sidType = [Security.Principal.SecurityIdentifier]
     $sections = [Security.AccessControl.AccessControlSections]'Access, Owner'
-    $acl = $Info.GetAccessControl($sections)
+    $acl = [IO.FileSystemAclExtensions]::GetAccessControl($Info, $sections)
     $rules = $acl.GetAccessRules($true, $true, $sidType)
     if ($acl.GetOwner($sidType) -ne $UserSid -or -not $acl.AreAccessRulesProtected -or $rules.Count -ne $Principals.Count) {
         throw "Settings ACL is not private: $($Info.FullName)"
@@ -78,7 +79,7 @@ if ($null -eq $parentAttrs) {
 $folderAttrs = Get-PlainAttributes $folder
 if ($null -eq $folderAttrs) {
     if ($Action -eq 'read') { return }
-    [void][IO.Directory]::CreateDirectory($folder, (New-PrivateAcl $true))
+    [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($folder), (New-PrivateAcl $true))
     Assert-PlainPath $folder
 }
 Assert-PrivateAcl ([IO.DirectoryInfo]::new($folder))
@@ -102,7 +103,7 @@ if ($Action -eq 'read') {
 $temporary = Join-Path $folder ([Guid]::NewGuid().ToString('N') + '.tmp')
 $ownedTemp = $false
 try {
-    $outputFile = [IO.FileStream]::new($temporary, 'CreateNew', 'Write', 'None', 4096, 'None', (New-PrivateAcl $false))
+    $outputFile = [IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($temporary), 'CreateNew', 'Write', 'None', 4096, 'None', (New-PrivateAcl $false))
     $ownedTemp = $true
     try {
         $stream = [Console]::OpenStandardInput()

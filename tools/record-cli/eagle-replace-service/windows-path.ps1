@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # Also dot-sourced by windows-settings.ps1. A standalone invocation checks path arguments.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

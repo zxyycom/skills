@@ -27,7 +27,7 @@ shell_command 结果: <已观察输出 / 未保留输出 / 未测>
 证据状态: <已实测 / 环境规则 / 观察摘要 / 待补测>
 ```
 
-实际做过 `execpolicy check` 或 `codex sandbox powershell` 对照时，可以在对应记录里补充结果；未做过时不要为了补字段而主动执行。
+实际做过 `execpolicy check` 或 `codex sandbox pwsh` 对照时，可以在对应记录里补充结果。
 
 记录中的“拆开用”表示排查或风险不清时的保守路径；如果整条复杂命令的目的、目标范围和副作用都清楚，且一次执行更适合当前任务，可以按环境规则提权执行。
 
@@ -51,8 +51,6 @@ codex execpolicy check --pretty `
 shell_command 结果：规则检查命令不执行被检查命令。
 
 execpolicy check 结果：已观察到具体 allow 和宽泛 prompt 同时匹配时，最终 decision 可能仍是 `prompt`。
-
-codex sandbox powershell 结果：不适用。
 
 结论：以最终 decision 为准。`prompt` 就审批；`block` 就不要执行；需要长期改变行为时调整 rule。
 
