@@ -13,6 +13,19 @@ const astGrepFileArgumentByteBudget = 20_000;
 const astGrepLanguages = ["ts", "js", "tsx"] as const;
 const suppressionMarker = "ast-grep-ignore";
 type AstGrepLanguage = (typeof astGrepLanguages)[number];
+type AstGrepProcess = Readonly<{
+  executable: string;
+  workspaceRoot: string;
+  runCommand: typeof runSnapshotCommand;
+}>;
+type AstGrepQuery =
+  | Readonly<{ kind: "scan"; inlineRules: string }>
+  | Readonly<{ kind: "pattern"; language: AstGrepLanguage; pattern: string }>
+  | Readonly<{ kind: "comments"; language: AstGrepLanguage }>;
+type AstGrepRow = Readonly<{
+  sourcePath: string;
+  fields: Readonly<Record<string, unknown>>;
+}>;
 
 function importSpecifiers(source: string): readonly string[] {
   const specifiers: string[] = [];
@@ -43,12 +56,21 @@ function resolveRelativeImport(
   ];
 }
 
-async function existingRegularFile(filePath: string): Promise<string | null> {
+async function existingRegularFile(filePath: string): Promise<boolean> {
   try {
     const stat = await fs.lstat(filePath);
-    return stat.isFile() && !stat.isSymbolicLink() ? filePath : null;
-  } catch {
-    return null;
+    return stat.isFile();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    ) {
+      return false;
+    }
+    throw snapshotFailure(
+      `could not inspect test import ${filePath}: ${error instanceof Error ? error.message : String(error)}`
+    );
   }
 }
 
@@ -60,14 +82,14 @@ type ModuleFacts = Readonly<{
 // 读取事实只属于本次快照；起止 source fingerprint 始终独立读取。
 export class SnapshotModuleScan {
   private readonly workspaceRoot: string;
-  private readonly regularFiles = new Map<string, string | null>();
+  private readonly regularFiles = new Map<string, boolean>();
   private readonly modules = new Map<string, ModuleFacts>();
 
   constructor(workspaceRoot: string) {
     this.workspaceRoot = workspaceRoot;
   }
 
-  private async regularFile(filePath: string): Promise<string | null> {
+  private async regularFile(filePath: string): Promise<boolean> {
     const known = this.regularFiles.get(filePath);
     if (known !== undefined) return known;
     const existing = await existingRegularFile(filePath);
@@ -82,9 +104,8 @@ export class SnapshotModuleScan {
     const imports: string[] = [];
     for (const specifier of importSpecifiers(source)) {
       for (const resolved of resolveRelativeImport(filePath, specifier)) {
-        const existing = await this.regularFile(resolved);
-        if (existing !== null) {
-          imports.push(existing);
+        if (await this.regularFile(resolved)) {
+          imports.push(resolved);
           break;
         }
       }
@@ -109,32 +130,26 @@ export class SnapshotModuleScan {
           `test import escapes the workspace: ${candidate}`
         );
       }
-      const filePath = await this.regularFile(candidate);
-      if (filePath === null) {
+      if (!(await this.regularFile(candidate))) {
         throw snapshotFailure(
           `test import is not a regular file: ${posixRelative(this.workspaceRoot, candidate)}`
         );
       }
-      seen.add(filePath);
-      pending.push(...(await this.moduleFacts(filePath)).imports);
+      seen.add(candidate);
+      pending.push(...(await this.moduleFacts(candidate)).imports);
     }
     return [...seen].sort();
   }
 }
 
 function astGrepFileBatches(
-  workspaceRoot: string,
-  filePaths: readonly string[]
+  sourcePaths: readonly string[]
 ): readonly (readonly string[])[] {
-  const relativePaths = [
-    ...new Set(
-      filePaths.map((filePath) => posixRelative(workspaceRoot, filePath))
-    )
-  ].sort();
+  const orderedPaths = [...new Set(sourcePaths)].sort();
   const batches: string[][] = [];
   let batch: string[] = [];
   let argumentBytes = 0;
-  for (const relativePath of relativePaths) {
+  for (const relativePath of orderedPaths) {
     const nextBytes = Buffer.byteLength(relativePath) + 1;
     if (
       batch.length > 0 &&
@@ -151,17 +166,16 @@ function astGrepFileBatches(
   return batches;
 }
 
-export function parseAstGrepMatches(
+function* astGrepRows(
   value: unknown,
   workspaceRoot: string,
-  expectedSourcePaths: ReadonlySet<string>,
-  matchText?: string
-): readonly AstGrepMatch[] {
+  expectedSourcePaths: ReadonlySet<string>
+): Generator<AstGrepRow> {
   if (!Array.isArray(value)) {
     throw snapshotFailure("ast-grep result is not an array");
   }
-  const matches: AstGrepMatch[] = [];
-  for (const candidate of value) {
+  const rows: readonly unknown[] = value;
+  for (const candidate of rows) {
     if (!isRecord(candidate)) {
       throw snapshotFailure("ast-grep result contains a non-object match");
     }
@@ -176,48 +190,44 @@ export function parseAstGrepMatches(
         `ast-grep returned an unexpected source file: ${file}`
       );
     }
-    const variables = parseAstGrepVariables(
-      candidate.metaVariables,
-      sourcePath
-    );
-    if (matchText !== undefined) {
-      if (typeof candidate.text !== "string") {
-        throw snapshotFailure("ast-grep run match has invalid text");
-      }
-      if (!candidate.text.includes(matchText)) continue;
-    }
-    matches.push({ sourcePath, variables });
+    yield { sourcePath, fields: candidate };
   }
-  return matches;
+}
+
+function registrationMatch({ sourcePath, fields }: AstGrepRow): AstGrepMatch {
+  return {
+    sourcePath,
+    variables: parseAstGrepVariables(fields.metaVariables, sourcePath)
+  };
 }
 
 function parseAstGrepVariables(
   metaVariables: unknown,
   sourcePath: string
 ): Record<string, string> {
-  const variables: Record<string, string> = {};
-  if (metaVariables === undefined) return variables;
+  if (metaVariables === undefined) return {};
   if (!isRecord(metaVariables)) {
     throw snapshotFailure(
       `ast-grep match has invalid meta variables: ${sourcePath}`
     );
   }
   const single = metaVariables.single;
-  if (single === undefined) return variables;
+  if (single === undefined) return {};
   if (!isRecord(single)) {
     throw snapshotFailure(
       `ast-grep match has invalid single variables: ${sourcePath}`
     );
   }
-  for (const [name, rawVariable] of Object.entries(single)) {
-    if (!isRecord(rawVariable) || typeof rawVariable.text !== "string") {
-      throw snapshotFailure(
-        `ast-grep match has an invalid ${name} variable: ${sourcePath}`
-      );
-    }
-    variables[name] = rawVariable.text;
-  }
-  return variables;
+  return Object.fromEntries(
+    Object.entries(single).map(([name, rawVariable]) => {
+      if (!isRecord(rawVariable) || typeof rawVariable.text !== "string") {
+        throw snapshotFailure(
+          `ast-grep match has an invalid ${name} variable: ${sourcePath}`
+        );
+      }
+      return [name, rawVariable.text];
+    })
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -231,32 +241,6 @@ function parseAstGrepOutput(output: string, fileCount: number): unknown {
     throw snapshotFailure(
       `ast-grep returned invalid JSON for a ${fileCount}-file batch: ${error instanceof Error ? error.message : String(error)}`
     );
-  }
-}
-
-function appendRuleMatches(
-  value: unknown,
-  workspaceRoot: string,
-  expectedSourcePaths: ReadonlySet<string>,
-  byRule: ReadonlyMap<string, AstGrepMatch[]>
-): void {
-  const matches = parseAstGrepMatches(
-    value,
-    workspaceRoot,
-    expectedSourcePaths
-  );
-  if (!Array.isArray(value))
-    throw snapshotFailure("ast-grep result is not an array");
-  for (const [index, candidate] of value.entries()) {
-    const target =
-      isRecord(candidate) && typeof candidate.ruleId === "string"
-        ? byRule.get(candidate.ruleId)
-        : undefined;
-    const match = matches[index];
-    if (target === undefined || match === undefined) {
-      throw snapshotFailure("ast-grep scan match has an unexpected rule ID");
-    }
-    target.push(match);
   }
 }
 
@@ -292,135 +276,138 @@ export async function astGrepPatternsJson(
   modules: SnapshotModuleScan,
   runCommand = runSnapshotCommand
 ): Promise<ReadonlyMap<string, readonly AstGrepMatch[]>> {
-  const { combined, suppressed } = await partitionSuppressedFiles(
-    executable,
-    workspaceRoot,
+  const scanner = { executable, workspaceRoot, runCommand };
+  const { scanPaths, runPaths } = await partitionSuppressedFiles(
+    scanner,
     filePaths,
-    modules,
-    runCommand
+    modules
   );
   const { byPattern, byRule, inlineRules } = buildAstGrepRules(patterns);
-  for (const batch of astGrepFileBatches(workspaceRoot, combined)) {
-    const result = await runCommand(
-      executable,
-      ["scan", "--inline-rules", inlineRules, ...batch, "--json=compact"],
-      workspaceRoot
-    );
-    // info 规则命中也应为 0；任何非零状态都是扫描失败。
-    if (result.exitCode !== 0) {
+  for await (const row of queryAstGrep(
+    scanner,
+    { kind: "scan", inlineRules },
+    scanPaths
+  )) {
+    const { ruleId } = row.fields;
+    const target = typeof ruleId === "string" ? byRule.get(ruleId) : undefined;
+    if (target === undefined) {
       throw snapshotFailure(
-        `ast-grep scan failed for a ${batch.length}-file batch: ${commandDiagnostic(result)}`
+        `ast-grep scan match has an unexpected rule ID: ${row.sourcePath}`
       );
     }
-    appendRuleMatches(
-      parseAstGrepOutput(result.stdout, batch.length),
-      workspaceRoot,
-      new Set(batch),
-      byRule
-    );
+    target.push(registrationMatch(row));
   }
-  for (const [language, files] of suppressed) {
+  for (const [language, sourcePaths] of runPaths) {
     for (const [pattern, matches] of byPattern) {
-      matches.push(
-        ...(await astGrepJson(
-          executable,
-          workspaceRoot,
-          ["--pattern", pattern],
-          files,
-          language,
-          runCommand
-        ))
-      );
+      for await (const row of queryAstGrep(
+        scanner,
+        { kind: "pattern", language, pattern },
+        sourcePaths
+      )) {
+        matches.push(registrationMatch(row));
+      }
     }
   }
   return byPattern;
 }
 
-async function partitionSuppressedFiles(
-  executable: string,
-  workspaceRoot: string,
-  filePaths: readonly string[],
-  modules: SnapshotModuleScan,
-  runCommand: typeof runSnapshotCommand
-) {
-  const combined: string[] = [];
-  const marked: Record<AstGrepLanguage, string[]> = { ts: [], js: [], tsx: [] };
-  for (const filePath of filePaths) {
-    if (!(await modules.source(filePath)).includes(suppressionMarker)) {
-      combined.push(filePath);
-      continue;
-    }
-    const language = filePath.endsWith(".tsx")
-      ? "tsx"
-      : /\.(?:[cm]?js|jsx)$/u.test(filePath)
-        ? "js"
-        : "ts";
-    marked[language].push(filePath);
-  }
-  const suppressed = new Map<AstGrepLanguage, string[]>();
-  for (const language of astGrepLanguages) {
-    const files = marked[language];
-    if (files.length === 0) continue;
-    // Only comments can suppress scan matches. One native query per language
-    // lets strings containing the directive stay in the combined scan.
-    const comments = await astGrepJson(
-      executable,
-      workspaceRoot,
-      ["--kind", "comment"],
-      files,
-      language,
-      runCommand,
-      suppressionMarker
-    );
-    const suppressedPaths = new Set(
-      comments.map(({ sourcePath }) => sourcePath)
-    );
-    const needsRun: string[] = [];
-    for (const file of files) {
-      if (suppressedPaths.has(posixRelative(workspaceRoot, file))) {
-        needsRun.push(file);
-      } else {
-        combined.push(file);
-      }
-    }
-    if (needsRun.length > 0) suppressed.set(language, needsRun);
-  }
-  return { combined, suppressed };
+function languageOf(sourcePath: string): AstGrepLanguage {
+  if (sourcePath.endsWith(".tsx")) return "tsx";
+  return /\.(?:[cm]?js|jsx)$/u.test(sourcePath) ? "js" : "ts";
 }
 
-async function astGrepJson(
-  executable: string,
-  workspaceRoot: string,
-  query: readonly ["--kind" | "--pattern", string],
+async function partitionSuppressedFiles(
+  scanner: AstGrepProcess,
   filePaths: readonly string[],
-  language: AstGrepLanguage,
-  runCommand: typeof runSnapshotCommand,
-  matchText?: string
-): Promise<readonly AstGrepMatch[]> {
-  const matches: AstGrepMatch[] = [];
-  const batches = astGrepFileBatches(workspaceRoot, filePaths);
-  if (batches.length === 0) {
-    throw snapshotFailure("ast-grep batch requires at least one source file");
+  modules: SnapshotModuleScan
+): Promise<
+  Readonly<{
+    scanPaths: readonly string[];
+    runPaths: ReadonlyMap<AstGrepLanguage, readonly string[]>;
+  }>
+> {
+  const scanPaths: string[] = [];
+  const marked: Record<AstGrepLanguage, string[]> = { ts: [], js: [], tsx: [] };
+  for (const filePath of filePaths) {
+    const sourcePath = posixRelative(scanner.workspaceRoot, filePath);
+    if ((await modules.source(filePath)).includes(suppressionMarker)) {
+      marked[languageOf(sourcePath)].push(sourcePath);
+    } else {
+      scanPaths.push(sourcePath);
+    }
   }
-  for (const batch of batches) {
+  const runPaths = new Map<AstGrepLanguage, readonly string[]>();
+  for (const language of astGrepLanguages) {
+    // scan honors suppression comments. Registration discovery must also see those calls.
+    const suppressed = await suppressedSourcePaths(
+      scanner,
+      language,
+      marked[language]
+    );
+    if (suppressed.size > 0) runPaths.set(language, [...suppressed]);
+    scanPaths.push(
+      ...marked[language].filter((sourcePath) => !suppressed.has(sourcePath))
+    );
+  }
+  return { scanPaths, runPaths };
+}
+
+async function suppressedSourcePaths(
+  scanner: AstGrepProcess,
+  language: AstGrepLanguage,
+  sourcePaths: readonly string[]
+): Promise<ReadonlySet<string>> {
+  const suppressed = new Set<string>();
+  for await (const { sourcePath, fields } of queryAstGrep(
+    scanner,
+    { kind: "comments", language },
+    sourcePaths
+  )) {
+    if (typeof fields.text !== "string") {
+      throw snapshotFailure(`ast-grep comment has invalid text: ${sourcePath}`);
+    }
+    if (fields.text.includes(suppressionMarker)) suppressed.add(sourcePath);
+  }
+  return suppressed;
+}
+
+async function* queryAstGrep(
+  { executable, workspaceRoot, runCommand }: AstGrepProcess,
+  query: AstGrepQuery,
+  sourcePaths: readonly string[]
+): AsyncGenerator<AstGrepRow> {
+  let args: readonly string[];
+  switch (query.kind) {
+    case "scan":
+      args = ["scan", "--inline-rules", query.inlineRules];
+      break;
+    case "pattern":
+      args = ["run", "--pattern", query.pattern, "--lang", query.language];
+      break;
+    case "comments":
+      args = ["run", "--kind", "comment", "--lang", query.language];
+      break;
+  }
+  for (const batch of astGrepFileBatches(sourcePaths)) {
     const result = await runCommand(
       executable,
-      ["run", ...query, "--lang", language, ...batch, "--json=compact"],
+      [...args, "--json=compact", "--", ...batch],
       workspaceRoot
     );
-    if (result.exitCode !== 0 && result.exitCode !== 1) {
+    // An info-level scan exits 0 even with matches. Only `run` signals no match with 1.
+    if (
+      result.exitCode !== 0 &&
+      (query.kind === "scan" || result.exitCode !== 1)
+    ) {
+      const operation = query.kind === "scan" ? "scan" : `${query.kind} query`;
       throw snapshotFailure(
-        `ast-grep failed for a ${batch.length}-file batch: ${commandDiagnostic(result)}`
+        `ast-grep ${operation} failed for a ${batch.length}-file batch: ${commandDiagnostic(result)}`
       );
     }
-    matches.push(
-      ...parseAstGrepMatches(
-        parseAstGrepOutput(result.stdout, batch.length),
-        workspaceRoot,
-        new Set(batch),
-        matchText
-      )
+    yield* astGrepRows(
+      parseAstGrepOutput(result.stdout, batch.length),
+      workspaceRoot,
+      new Set(batch)
     );
   }
-  return matches;
 }

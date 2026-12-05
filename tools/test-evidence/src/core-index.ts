@@ -9,6 +9,7 @@ import {
 } from "../../index-runtime/src/index.ts";
 import {
   testEvidenceCaseIdSchema,
+  testEvidenceCasesPath,
   testEvidenceCaseIndexStateSchema,
   testEvidenceDefinitionVersion,
   testEvidenceIndexMetadataSchema,
@@ -107,21 +108,13 @@ export function mapIndex(
 }
 
 export async function validateTestEvidence(options: { workspaceRoot: string }) {
-  const source = await readCases(options.workspaceRoot);
-  const diagnostics = [...source.diagnostics];
-  if (source.revision !== null)
-    diagnostics.push(
-      ...(
-        await syncTestEvidenceIndexFromSource(
-          { workspaceRoot: options.workspaceRoot, mode: "check" },
-          source
-        )
-      ).diagnostics
-    );
+  const { source, diagnostics } = await readCheckedCaseCatalog(
+    options.workspaceRoot
+  );
   return {
     schemaVersion: testEvidenceSchemaVersion,
     diagnostics,
-    casePath: "docs/test-evidence/cases",
+    casePath: testEvidenceCasesPath,
     indexPath: testEvidenceIndexPath,
     sourceRevision: source.revision,
     summary: {
@@ -134,11 +127,24 @@ export async function validateTestEvidence(options: { workspaceRoot: string }) {
     }
   };
 }
-type SyncTestEvidenceIndexOptions = {
+export async function readCheckedCaseCatalog(
+  workspaceRoot: string
+): Promise<
+  Readonly<{ source: Source; diagnostics: readonly TestEvidenceDiagnostic[] }>
+> {
+  const source = await readCases(workspaceRoot);
+  const { diagnostics } = await syncTestEvidenceIndexFromSource(
+    { workspaceRoot, mode: "check" },
+    source
+  );
+  return { source, diagnostics };
+}
+
+type SyncTestEvidenceIndexOptions = Readonly<{
   workspaceRoot: string;
   mode: "check" | "write";
   selectedCaseIds?: readonly string[];
-};
+}>;
 
 export async function syncTestEvidenceIndex(
   options: SyncTestEvidenceIndexOptions
@@ -149,7 +155,7 @@ export async function syncTestEvidenceIndex(
   );
 }
 
-export async function syncTestEvidenceIndexFromSource(
+async function syncTestEvidenceIndexFromSource(
   options: SyncTestEvidenceIndexOptions,
   source: Source
 ) {
@@ -194,7 +200,7 @@ export async function syncTestEvidenceIndexFromSource(
 }
 function sourceFailure(
   diagnostics: readonly TestEvidenceDiagnostic[],
-  sourceRevision: Awaited<ReturnType<typeof readCases>>["revision"]
+  sourceRevision: Source["revision"]
 ) {
   return {
     schemaVersion: testEvidenceSchemaVersion,

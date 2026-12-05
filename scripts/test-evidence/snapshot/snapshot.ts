@@ -25,7 +25,8 @@ import { collectRegistration } from "./snapshot-junit.ts";
 import {
   assertSupportedRegistrationShape,
   registrationClosures,
-  registrationDefinitions
+  registrationDefinitions,
+  type RegistrationDefinitionsByCommand
 } from "./snapshot-registrations.ts";
 import {
   excludedSnapshotOutput,
@@ -91,7 +92,7 @@ function addRegisteredTests(
 async function collectRepositoryEntities(
   workspaceRoot: string,
   commands: readonly TestCommand[],
-  definitions: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>,
+  definitionsByCommand: RegistrationDefinitionsByCommand,
   reportDirectory: string
 ): Promise<RepositoryTestSnapshot["entities"]> {
   const entities = new Map<string, { locators: Set<string>; name: string }>();
@@ -100,15 +101,21 @@ async function collectRepositoryEntities(
     // Keep each command isolated. Wait for its batch before removing reports,
     // and report failures in command order.
     const registrations = await Promise.allSettled(
-      batch.map(async (command, offset) => ({
-        command,
-        tests: await collectRegistration(
+      batch.map(async (command, offset) => {
+        const definitions = definitionsByCommand.get(commandKey(command));
+        if (definitions === undefined) {
+          throw snapshotFailure(
+            `missing static registration definitions for ${command.scriptName} (${selector(command)})`
+          );
+        }
+        const tests = await collectRegistration(
           workspaceRoot,
           command,
           path.join(reportDirectory, `${index + offset}.xml`),
-          definitions.get(commandKey(command)) ?? new Map()
-        )
-      }))
+          definitions
+        );
+        return { command, tests };
+      })
     );
     for (const registration of registrations) {
       if (registration.status === "rejected") throw registration.reason;
@@ -116,13 +123,11 @@ async function collectRepositoryEntities(
       addRegisteredTests(entities, command, tests);
     }
   }
-  return [...entities.entries()]
-    .map(([id, entity]) => ({
-      id,
-      locators: [...entity.locators].sort(),
-      name: entity.name
-    }))
-    .sort((left, right) => left.id.localeCompare(right.id));
+  return Array.from(entities, ([id, entity]) => ({
+    id,
+    locators: [...entity.locators].sort(),
+    name: entity.name
+  }));
 }
 
 function assertUnchangedSource(
@@ -140,7 +145,8 @@ function assertUnchangedSource(
   }
 }
 
-// The caller verifies this inventory's source before publishing it.
+// The caller supplies a pre-enumeration fingerprint and independently
+// checks it after collection, before publishing the snapshot or its cache.
 export async function collectRepositoryTestInventory(
   workspaceRoot: string,
   source: RepositoryTestSource
@@ -153,11 +159,7 @@ export async function collectRepositoryTestInventory(
     closures,
     modules
   );
-  const definitions = await registrationDefinitions(
-    workspaceRoot,
-    closures,
-    matches
-  );
+  const definitions = registrationDefinitions(workspaceRoot, closures, matches);
   const reportDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "skills-test-evidence-")
   );

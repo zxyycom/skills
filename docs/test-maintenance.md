@@ -1,10 +1,10 @@
 # 测试与测试证据维护
 
-本文承接工具测试边界与项目测试证据覆盖；验证范围见[项目验证模型](validation-model.md)，测试设计和账本格式分别由 [Test Design](../skills/test-design/SKILL.md) 与 [Test Evidence Review](../skills/test-evidence-review/SKILL.md) 承接。
+本文说明工具测试边界、本仓库的测试证据覆盖和快照维护。相关流程见[测试设计](../skills/test-design/SKILL.md)、[Case 审查与维护](../skills/test-evidence-review/SKILL.md)及 [Gate 执行](gate-execution.md)。
 
 ## 工具 CLI 与 Git fixture 测试边界
 
-`test:<tool>` 是工具行为与分发边界的稳定重跑入口；日常验证使用 quick 加本任务相关能力 scope，影响不明或需要全工作区变更验收时才用 `bun run check:changed`，release 使用 `bun run check --tag release`。精确原生测试节点用于定向验证与诊断，不替代这些稳定聚合入口的责任说明。
+`bun run test:<tool>` 是工具行为与分发边界的稳定重跑入口。精确原生测试节点用于定向验证与诊断。日常验收按任务选择 [Gate 范围](gate-execution.md#权威-vibe-门禁)。
 
 按待证明契约选择最小充分边界：规则矩阵使用领域/API，来源读取、文件系统身份、Git 历史/index/worktree 和恢复使用必要真实状态，命令接线使用 CLI，分发消费使用生成物。每个上层测试应说明降层后会丢失的不可替代观察；边界数量与执行成本分别报告，不以标签或数量代替证明。fixture-only、Git 与 CLI 支持按职责分离，顶层 import 也是实际输入；收窄 Gate 订阅前须核对完整加载闭包。
 
@@ -15,24 +15,29 @@
 
 ## 测试证据账本
 
-本仓库使用固定的 `docs/test-evidence/` 根目录、其中的 `cases/` 单 Case 文件和固定派生索引维护测试账本。账本覆盖 `test:*` 稳定入口保留的全部最小原生测试入口；每个 Case 按同一测试意图承接一个或多个可独立选择、单独报告的最小原生测试节点。框架不限：普通 JavaScript/TypeScript 测试沿用 `node:test` API 并通过 `bun test` 执行，依赖原生 Node 的测试（如 Agent Memory 的 SQLite 行为与 Task Graph 的原生 lock）及候选交付测试使用 Node.js `--test`；Record Rust 候选使用 Cargo 原生测试节点。测试文件、package script 和完整检查仍只是聚合容器。
+本仓库的账本覆盖 `test:*` 稳定入口中的全部最小原生测试节点，每个节点可独立选择、单独报告。一个 Case 可以承接同一测试意图下的多个节点。Case 正文与派生索引位于 `docs/test-evidence/`，结构、字段和查询语义见 [Case 账本契约](../skills/test-evidence-review/references/catalog-contract.md)。
 
-Cargo 快照针对 `test:record-rust` 的固定命令，以 metadata 核对 target，再通过各测试二进制 `--list` 枚举原生节点（含 ignored），以 target 和完整测试名区分实体；doc test 不作为该入口的账本实体。缺失 target、空集合或采集失败须失败，平台条件节点只代表本机枚举结果，不代表另一平台的覆盖。
+### 按任务选择入口
 
-Case 使用 Tests、可选 tags、Contract 与 Proves，由测试改动显式维护。工具不扫描源码、自动登记 Case 或执行测试；核心 `check`、查询和 `sync-index` 只读取 Case 与索引。
+| 任务 | 入口与结论 |
+| --- | --- |
+| 验证被测行为 | 按受影响行为运行 `bun run test:<tool>` 或选择对应 Gate scope。只改被测实现时，按该领域行为验收。 |
+| 查询、校验或更新账本 | 使用 `bun run test-evidence -- <command>`，其中 `check` 校验 Case 与索引。编辑 Case 后用 `bun run sync:test-evidence-catalog` 重建派生索引。 |
+| 核对全库测试实体与 Case 的覆盖 | 新增、删除、改名或移动原生测试节点，或改动 Case 引用、平台声明时，运行 `bun run check:test-evidence-catalog`。`test-evidence`、`repository-material` scope 和完整 Gate 均包含此项。 |
+| 验证项目快照、引用检查或迁移实现 | `bun run test:test-evidence-project` 运行项目夹具测试。`test-evidence-project` scope 选择这些行为检查，需要核对实际全库覆盖时再运行目录检查。 |
+| 交接本机实体快照 | `bun run snapshot:test-evidence -- --output <new-file>` 在起止来源复核后写入新文件。 |
 
-项目快照与校验按以下边界衔接：
+### 项目快照与覆盖检查
 
-1. `snapshot:test-evidence` 产生 schema v2 实体快照；引用检查必须同时接收独立的 expected source。
-2. `check:test-evidence-catalog` 先检验 Case/index，再从工作树测试输入、当前平台与工具链计算本机快照 revision。输入包括平台声明和 Cargo 源目录中被 Git 忽略的文件；额外的 Cargo 采集排除根 `target/` 和 `delivery/`。
-3. `.log/vibe-check/cache/test-evidence-snapshots-v1/<revision>.json` 只缓存机器枚举的实体集合。快照必须结构有效、完整且与独立来源一致才能复用，否则重新枚举。是否命中不影响 Case 引用、平台声明、实体覆盖和结束来源漂移的当次判断；外平台引用和其他 Case 结果都不会写入缓存。
-4. Case 正文变化后运行 `sync:test-evidence-catalog`；完整检查中的 `check:test-evidence-catalog` 不写回版本管理文件。
+项目按 `package.json` 的稳定测试入口采集节点。JavaScript/TypeScript 实体来自 Bun 的注册结果，行为测试使用入口声明的 Bun 或原生 Node。Cargo 针对 `test:record-rust` 的固定命令核对 metadata 中的 target，再用测试程序 `--list` 枚举（含 ignored 节点，以 target 与完整名称区分，范围限于测试程序）。缺失 target、空集合或采集失败会阻断。快照格式和独立的 `expectedSource` 契约见[实体快照与集成接口](../skills/test-evidence-review/references/snapshot-and-api.md#实体快照与引用检查)。
 
-仅修改 Rust 或插件实现时，选择对应产品 scope 运行行为测试。新增、删除、改名或移动原生测试节点，修改 Case 引用或平台声明时，再运行 `bun run check:test-evidence-catalog` 核对全库覆盖。Gate 的 `test-evidence`、`repository-material` 及完整模式包含这项核对。
+1. `check:test-evidence-catalog` 先校验 Case 与索引，索引校验时独立复读 Case 来源。再从本机平台、工具链及工作树的测试输入计算快照 revision。输入包括平台声明和 Cargo 源目录中被 Git 忽略的文件。额外的 Cargo 采集排除该目录下的 `target/` 与 `delivery/`。
+2. 目录检查可以从 `.log/vibe-check/cache/test-evidence-snapshots-v1/<revision>.json` 读取实体集合。只有结构有效、完整且与独立来源一致的快照可以复用，否则重新枚举。
+3. 命中和重建均在读取平台声明和取得实体清单后复核来源 revision。两次指纹一致时，依据已验证的 Case 和实体清单检查双向覆盖及平台声明。重建结果通过来源复核和覆盖检查后才尝试发布本地实体缓存。
 
-`check:test-evidence-catalog` 成功时报告实体快照的缓存分支、起止两次来源指纹用时，以及重建时单独采集实体的 `enumeration` 用时。目录检查在覆盖核对和结束指纹通过后发布新缓存。独立导出快照时，由导出入口完成起止核对。
+### 目录检查计时
 
-需要交接本机实体快照时，用 `bun run snapshot:test-evidence -- --output <new-file>`。已有旧格式账本需要升级时，按[账本迁移契约](../skills/test-evidence-review/references/catalog-contract.md#迁移)另行预演和验证；日常查询与同步使用现行 Case。
+成功输出的 `cache` 为 `hit` 或 `rebuild`。`fingerprint-before` 和 `fingerprint-after` 分别计量实体缓存读取或重建前、最后一次测试输入读取后的来源指纹耗时。`enumeration` 只计量重建时的实体采集，命中时输出 `skipped`。目录命令的总耗时还包含 Case、索引、覆盖判断和缓存操作。门禁内定位该命令的输出见 [Gate 运行结果与诊断](gate-runtime.md)。
 
 ### 平台限定节点
 

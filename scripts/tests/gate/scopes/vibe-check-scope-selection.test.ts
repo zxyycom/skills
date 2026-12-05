@@ -82,6 +82,10 @@ test("selected scopes execute only the necessary set subscriptions and dependenc
       hasCode: true
     },
     {
+      scopes: ["repository-material"],
+      additional: ["script:check:test-evidence-catalog"]
+    },
+    {
       scopes: ["decision-collection"],
       additional: ["script:check:decisions"]
     },

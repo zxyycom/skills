@@ -17,6 +17,7 @@ import {
   testEvidenceIndexPath,
   testEvidenceSchemaVersion,
   type ExpectedSource,
+  type TestEvidenceDiagnostic,
   type TestEvidenceSnapshot
 } from "./core-schemas.ts";
 import { definition } from "./core-index.ts";
@@ -29,36 +30,32 @@ export async function validateTestEvidenceReferences(options: {
   expectedSource: ExpectedSource;
   caseIds?: readonly string[];
 }) {
+  const base = referenceBase(options.expectedSource);
   const source = await readCases(options.workspaceRoot);
   if (source.revision === null)
-    return referenceFailure(
-      referenceBase(options.expectedSource),
-      "case-invalid",
-      source.diagnostics
-    );
+    return referenceFailure(base, "case-invalid", source.diagnostics);
   const selected = selectCases(source.cases, options.caseIds);
-  if (selected === null)
-    return invalidCaseSelection(referenceBase(options.expectedSource));
-  const snapshot = v.safeParse(snapshotSchema, options.snapshot);
-  return validateSnapshotReferences(
-    selected,
-    snapshot.success ? snapshot.output : null,
-    options.expectedSource
-  );
+  if (selected === null) return invalidCaseSelection(base);
+  return checkSelectedReferences(base, selected, options.snapshot);
 }
 
-export function validateSnapshotReferences(
-  cases: Source["cases"],
-  snapshot: TestEvidenceSnapshot | null,
-  expectedSource: ExpectedSource
+function checkSelectedReferences(
+  base: ReferenceBase,
+  selected: Source["cases"],
+  input: unknown
 ) {
-  const base = referenceBase(expectedSource);
-  if (snapshot === null) return invalidSnapshot(base);
-  const common = observedReferenceBase(base, snapshot, cases);
-  if (!matchesExpectedSource(expectedSource, snapshot.source))
+  const parsed = v.safeParse(snapshotSchema, input);
+  if (!parsed.success) return invalidSnapshot(base);
+  const snapshot = parsed.output;
+  const common = observedReferenceBase(base, snapshot, selected);
+  const expected = v.safeParse(expectedSourceSchema, base.expectedSource);
+  if (
+    !expected.success ||
+    !sameSnapshotSource(expected.output, snapshot.source)
+  )
     return sourceMismatch(common);
   if (snapshot.completeness !== "complete") return incompleteSnapshot(common);
-  return checkedReferences(common, cases, snapshot.entities);
+  return checkedReferences(common, selected, snapshot.entities);
 }
 type ReferenceBase = Readonly<{
   checkedCaseIds: string[];
@@ -110,8 +107,8 @@ function invalidSnapshot(base: ReferenceBase) {
 }
 function observedReferenceBase(
   base: ReferenceBase,
-  snapshot: v.InferOutput<typeof snapshotSchema>,
-  selected: Awaited<ReturnType<typeof readCases>>["cases"]
+  snapshot: TestEvidenceSnapshot,
+  selected: Source["cases"]
 ): ReferenceBase {
   return {
     ...base,
@@ -120,16 +117,14 @@ function observedReferenceBase(
     checkedCaseIds: selected.map((entry) => entry.case.id)
   };
 }
-function matchesExpectedSource(
-  expectedSource: ExpectedSource,
-  observedSource: ExpectedSource
+export function sameSnapshotSource(
+  left: ExpectedSource,
+  right: ExpectedSource
 ): boolean {
-  const expected = v.safeParse(expectedSourceSchema, expectedSource);
   return (
-    expected.success &&
-    Object.entries(expected.output).every(
-      ([key, value]) => observedSource[key as keyof ExpectedSource] === value
-    )
+    left.projectId === right.projectId &&
+    left.scopeId === right.scopeId &&
+    left.revision === right.revision
   );
 }
 function sourceMismatch(base: ReferenceBase) {
@@ -152,10 +147,13 @@ function incompleteSnapshot(base: ReferenceBase) {
 }
 function checkedReferences(
   base: ReferenceBase,
-  selected: Awaited<ReturnType<typeof readCases>>["cases"],
-  entities: readonly v.InferOutput<typeof snapshotSchema>["entities"][number][]
+  selected: Source["cases"],
+  entities: TestEvidenceSnapshot["entities"]
 ) {
-  const missing = missingReferences(selected, entities);
+  const missing = missingCaseReferences(
+    selected,
+    new Set(entities.map(({ id }) => id))
+  );
   if (missing.length > 0)
     return referenceFailure(base, "references-invalid", missing);
   return {
@@ -169,26 +167,26 @@ function checkedReferences(
     diagnostics: []
   };
 }
-function missingReferences(
-  selected: Awaited<ReturnType<typeof readCases>>["cases"],
-  entities: readonly v.InferOutput<typeof snapshotSchema>["entities"][number][]
-) {
-  const known = new Set(entities.map((entity) => entity.id));
+export function missingCaseReferences(
+  selected: Source["cases"],
+  known: ReadonlySet<string>
+): readonly (TestEvidenceDiagnostic & { testId: string })[] {
   return selected.flatMap((entry) =>
     entry.case.testIds
       .filter((id) => !known.has(id))
-      .map((testId) =>
-        diagnostic(
-          "reference",
-          "reference.entity-missing",
-          `${entry.case.id} references missing entity ${testId}`,
-          { caseId: entry.case.id, testId, path: entry.case.sourcePath }
-        )
-      )
+      .map((testId) => ({
+        blocking: true,
+        category: "reference" as const,
+        code: "reference.entity-missing",
+        message: `${entry.case.id} references missing entity ${testId}`,
+        caseId: entry.case.id,
+        testId,
+        path: entry.case.sourcePath
+      }))
   );
 }
 function selectCases(
-  cases: Awaited<ReturnType<typeof readCases>>["cases"],
+  cases: Source["cases"],
   ids: readonly string[] | undefined
 ) {
   if (ids === undefined) return cases;

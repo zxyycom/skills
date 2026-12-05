@@ -7,7 +7,6 @@ import path from "node:path";
 import test from "node:test";
 import {
   astGrepPatternsJson,
-  parseAstGrepMatches,
   SnapshotModuleScan
 } from "./snapshot-ast-scan.ts";
 import { probeAstGrep } from "./snapshot-files.ts";
@@ -40,7 +39,8 @@ test("project snapshot ast-grep preserves multiline rules and Unicode source pat
     path.join(os.tmpdir(), "snapshot native 中文 ")
   );
   try {
-    const source = path.join(directory, "source 中文 with spaces.test.tsx");
+    const sourceName = "source 中文 with spaces.test.tsx";
+    const source = path.join(directory, sourceName);
     await fs.writeFile(
       source,
       `${fixtureTest}const element = <span title="// ast-grep-ignore" />;\n`
@@ -56,7 +56,7 @@ test("project snapshot ast-grep preserves multiline rules and Unicode source pat
     );
     assert.deepEqual(matches.get(pattern), [
       {
-        sourcePath: "source 中文 with spaces.test.tsx",
+        sourcePath: sourceName,
         variables: { NAME: '"fixture registration"' }
       }
     ]);
@@ -65,8 +65,24 @@ test("project snapshot ast-grep preserves multiline rules and Unicode source pat
   }
 });
 
-test("ast-grep matches preserve optional and captured single variables", () => {
-  const file = "tests/fixture.test.ts";
+const outputFixturePath = "tests/fixture.test.ts";
+const outputFixturePattern = "test($NAME, $$$)";
+const outputFixtureRuleId = "registration-ts-0";
+
+async function scanFixtureOutput(root: string, output: unknown) {
+  const matches = await astGrepPatternsJson(
+    process.execPath,
+    root,
+    [outputFixturePattern],
+    [path.join(root, outputFixturePath)],
+    new SnapshotModuleScan(root),
+    async () => ({ exitCode: 0, stderr: "", stdout: JSON.stringify(output) })
+  );
+  return matches.get(outputFixturePattern);
+}
+
+test("ast-grep matches preserve optional and captured single variables", async () => {
+  const file = outputFixturePath;
   const matches = [
     { file },
     { file, metaVariables: {} },
@@ -77,20 +93,20 @@ test("ast-grep matches preserve optional and captured single variables", () => {
         single: { NAME: { text: '"fixture registration"' } }
       }
     }
-  ];
-  assert.deepEqual(
-    parseAstGrepMatches(matches, process.cwd(), new Set([file])),
-    [
+  ].map((match) => ({ ...match, ruleId: outputFixtureRuleId }));
+  await withTestCommandFixture({}, { [file]: fixtureTest }, async (root) => {
+    assert.deepEqual(await scanFixtureOutput(root, matches), [
       { sourcePath: file, variables: {} },
       { sourcePath: file, variables: {} },
       { sourcePath: file, variables: {} },
       { sourcePath: file, variables: { NAME: '"fixture registration"' } }
-    ]
-  );
+    ]);
+  });
 });
 
-test("ast-grep decoding rejects invalid match and capture shapes", () => {
-  const file = "tests/fixture.test.ts";
+test("ast-grep decoding rejects invalid match and capture shapes", async () => {
+  const file = outputFixturePath;
+  const knownMatch = { file, ruleId: outputFixtureRuleId };
   const inputs = [
     { value: {}, error: /result is not an array/u },
     { value: [null], error: /non-object match/u },
@@ -100,24 +116,25 @@ test("ast-grep decoding rejects invalid match and capture shapes", () => {
       error: /unexpected source file/u
     },
     {
-      value: [{ file, metaVariables: [] }],
+      value: [{ ...knownMatch, metaVariables: [] }],
       error: /invalid meta variables/u
     },
     {
-      value: [{ file, metaVariables: { single: null } }],
+      value: [{ ...knownMatch, metaVariables: { single: null } }],
       error: /invalid single variables/u
     },
     {
-      value: [{ file, metaVariables: { single: { NAME: { text: 1 } } } }],
+      value: [
+        { ...knownMatch, metaVariables: { single: { NAME: { text: 1 } } } }
+      ],
       error: /invalid NAME variable/u
     }
   ];
-  for (const { value, error } of inputs) {
-    assert.throws(
-      () => parseAstGrepMatches(value, process.cwd(), new Set([file])),
-      error
-    );
-  }
+  await withTestCommandFixture({}, { [file]: fixtureTest }, async (root) => {
+    for (const { value, error } of inputs) {
+      await assert.rejects(scanFixtureOutput(root, value), error);
+    }
+  });
 });
 
 test("repository test commands use the restricted Bun and Node forms", async () => {
@@ -231,7 +248,7 @@ test("registration scan preserves suppressed TypeScript and MTS declarations", a
       "scripts/suppressed.tsx": [
         'import test from "node:test";',
         "const element = <span />;",
-        "/* ast-grep-ignore: registration-tsx-5 */",
+        "/* ast-grep-ignore */",
         'test("suppressed registration", () => {});'
       ].join("\n")
     },
@@ -254,7 +271,7 @@ async function readFixtureDefinitions(root: string) {
     closures,
     modules
   );
-  const definitions = await registrationDefinitions(root, closures, matches);
+  const definitions = registrationDefinitions(root, closures, matches);
   assert.equal(definitions.size, 1);
   return [...(definitions.values().next().value ?? [])].sort(
     ([left], [right]) => left.localeCompare(right)
@@ -302,20 +319,12 @@ test("producer rejects unidentified multi-rule matches and failed scan commands"
   );
 });
 
-test("producer rejects unsupported commands and preserves exclusive outputs", async () => {
-  await withSnapshotFixture(
-    {
-      "test:fixture": "bun test ./tests/fixture.test.ts",
-      "test:unsupported": "bun test --watch ./tests/fixture.test.ts"
-    },
-    { "tests/fixture.test.ts": fixtureTest },
+test("producer preserves an existing exclusive output", async () => {
+  await withTestCommandFixture(
+    {},
+    { "snapshot.json": "existing\n" },
     async (root) => {
-      await assert.rejects(
-        createRepositoryTestEvidenceSnapshot({ workspaceRoot: root }),
-        /unsupported|explicit project-relative/u
-      );
       const output = path.join(root, "snapshot.json");
-      await fs.writeFile(output, "existing\n", "utf8");
       await assert.rejects(
         writeRepositoryTestEvidenceSnapshot(root, output),
         /exclusive snapshot output/u

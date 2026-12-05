@@ -1,8 +1,10 @@
 import path from "node:path";
 import type { AstGrepMatch, TestCommand } from "./snapshot-types.ts";
-import type { SnapshotModuleScan } from "./snapshot-ast-scan.ts";
 import { commandKey } from "./snapshot-commands.ts";
-import { astGrepPatternsJson } from "./snapshot-ast-scan.ts";
+import {
+  astGrepPatternsJson,
+  type SnapshotModuleScan
+} from "./snapshot-ast-scan.ts";
 import {
   posixRelative,
   probeAstGrep,
@@ -19,6 +21,12 @@ const unsupportedPatterns = [
 const staticPattern = "test($NAME, $$$)";
 const parameterizedPattern =
   "for (const $VALUE of $VALUES) { $$$ test($NAME, $$$) $$$ }";
+
+type DefinitionsByName = ReadonlyMap<string, readonly string[]>;
+export type RegistrationDefinitionsByCommand = ReadonlyMap<
+  string,
+  DefinitionsByName
+>;
 
 export async function assertSupportedRegistrationShape(
   workspaceRoot: string,
@@ -122,42 +130,39 @@ function parameterizedTestNames(match: AstGrepMatch): readonly string[] {
   return matrix.map((value) => body.replace(marker, String(value)));
 }
 
-export async function registrationDefinitions(
+export function registrationDefinitions(
   workspaceRoot: string,
   closures: ReadonlyMap<string, readonly string[]>,
   matches: ReadonlyMap<string, readonly AstGrepMatch[]>
-): Promise<ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>> {
-  const definitionsByName = new Map<string, Set<string>>();
+): RegistrationDefinitionsByCommand {
+  const declarationsByFile = new Map<string, Set<string>>();
   const addDefinitions = (
     sourcePath: string,
     names: readonly string[]
   ): void => {
-    for (const name of names) {
-      const paths = definitionsByName.get(name) ?? new Set<string>();
-      paths.add(sourcePath);
-      definitionsByName.set(name, paths);
-    }
+    if (names.length === 0) return;
+    const declarations =
+      declarationsByFile.get(sourcePath) ?? new Set<string>();
+    for (const name of names) declarations.add(name);
+    declarationsByFile.set(sourcePath, declarations);
   };
-  const staticMatches = matches.get(staticPattern) ?? [];
-  for (const match of staticMatches) {
+  for (const match of matches.get(staticPattern) ?? []) {
     const name = testNameFromAstMatch(match);
     if (name !== null) addDefinitions(match.sourcePath, [name]);
   }
-  const parameterizedMatches = matches.get(parameterizedPattern) ?? [];
-  for (const match of parameterizedMatches) {
+  for (const match of matches.get(parameterizedPattern) ?? []) {
     addDefinitions(match.sourcePath, parameterizedTestNames(match));
   }
-  const scoped = new Map<string, ReadonlyMap<string, readonly string[]>>();
+  const scoped = new Map<string, DefinitionsByName>();
   for (const [key, closure] of closures) {
-    const allowed = new Set(
-      closure.map((file) => posixRelative(workspaceRoot, file))
-    );
-    const byName = new Map<string, readonly string[]>();
-    for (const [name, candidates] of definitionsByName) {
-      const paths = [...candidates].filter((candidate) =>
-        allowed.has(candidate)
-      );
-      if (paths.length > 0) byName.set(name, paths);
+    const byName = new Map<string, string[]>();
+    for (const file of closure) {
+      const sourcePath = posixRelative(workspaceRoot, file);
+      for (const name of declarationsByFile.get(sourcePath) ?? []) {
+        const paths = byName.get(name) ?? [];
+        paths.push(sourcePath);
+        byName.set(name, paths);
+      }
     }
     scoped.set(key, byName);
   }
