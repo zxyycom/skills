@@ -140,26 +140,19 @@ function assertUnchangedSource(
   }
 }
 
-export async function createRepositoryTestEvidenceSnapshot(
-  options: SnapshotOptions
+// The caller verifies this inventory's source before publishing it.
+export async function collectRepositoryTestInventory(
+  workspaceRoot: string,
+  source: RepositoryTestSource
 ): Promise<RepositoryTestSnapshot> {
-  const workspaceRoot = path.resolve(options.workspaceRoot);
-  validateExpectedSource(options.expectedSource);
-  const excludedSourcePaths = excludedSnapshotOutput(
-    workspaceRoot,
-    options.outputPath
-  );
-  const before =
-    options.expectedSource ??
-    (await sourceFingerprint(workspaceRoot, excludedSourcePaths));
   const commands = await parseRepositoryTestCommands(workspaceRoot);
   const modules = new SnapshotModuleScan(workspaceRoot);
+  const closures = await registrationClosures(workspaceRoot, commands, modules);
   const matches = await assertSupportedRegistrationShape(
     workspaceRoot,
-    commands,
+    closures,
     modules
   );
-  const closures = await registrationClosures(workspaceRoot, commands, modules);
   const definitions = await registrationDefinitions(
     workspaceRoot,
     closures,
@@ -179,19 +172,28 @@ export async function createRepositoryTestEvidenceSnapshot(
     ];
     entities.push(...(await collectCargoEntities(workspaceRoot)));
     entities.sort((left, right) => left.id.localeCompare(right.id));
-    assertUnchangedSource(
-      before,
-      await sourceFingerprint(workspaceRoot, excludedSourcePaths)
-    );
     return {
       completeness: "complete",
       entities,
       schemaVersion: 2,
-      source: before
+      source
     };
   } finally {
     await fs.rm(reportDirectory, { force: true, recursive: true });
   }
+}
+
+export async function createRepositoryTestEvidenceSnapshot(
+  options: SnapshotOptions
+): Promise<RepositoryTestSnapshot> {
+  const root = path.resolve(options.workspaceRoot);
+  validateExpectedSource(options.expectedSource);
+  const excluded = excludedSnapshotOutput(root, options.outputPath);
+  const before =
+    options.expectedSource ?? (await sourceFingerprint(root, excluded));
+  const snapshot = await collectRepositoryTestInventory(root, before);
+  assertUnchangedSource(before, await sourceFingerprint(root, excluded));
+  return snapshot;
 }
 
 export async function writeRepositoryTestEvidenceSnapshot(

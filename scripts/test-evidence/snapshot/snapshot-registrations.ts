@@ -22,14 +22,11 @@ const parameterizedPattern =
 
 export async function assertSupportedRegistrationShape(
   workspaceRoot: string,
-  commands: readonly TestCommand[],
+  closures: ReadonlyMap<string, readonly string[]>,
   modules: SnapshotModuleScan
 ): Promise<ReadonlyMap<string, readonly AstGrepMatch[]>> {
   const { executable } = await probeAstGrep(workspaceRoot);
-  const entries = commands.flatMap(({ files }) =>
-    files.map((file) => path.resolve(workspaceRoot, file))
-  );
-  const closure = await modules.closure([...new Set(entries)]);
+  const closure = [...new Set([...closures.values()].flat())].sort();
   const matches = await astGrepPatternsJson(
     executable,
     workspaceRoot,

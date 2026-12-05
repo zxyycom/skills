@@ -112,10 +112,10 @@ export async function validateTestEvidence(options: { workspaceRoot: string }) {
   if (source.revision !== null)
     diagnostics.push(
       ...(
-        await syncTestEvidenceIndex({
-          workspaceRoot: options.workspaceRoot,
-          mode: "check"
-        })
+        await syncTestEvidenceIndexFromSource(
+          { workspaceRoot: options.workspaceRoot, mode: "check" },
+          source
+        )
       ).diagnostics
     );
   return {
@@ -134,12 +134,25 @@ export async function validateTestEvidence(options: { workspaceRoot: string }) {
     }
   };
 }
-export async function syncTestEvidenceIndex(options: {
+type SyncTestEvidenceIndexOptions = {
   workspaceRoot: string;
   mode: "check" | "write";
   selectedCaseIds?: readonly string[];
-}) {
-  const source = await readCases(options.workspaceRoot);
+};
+
+export async function syncTestEvidenceIndex(
+  options: SyncTestEvidenceIndexOptions
+) {
+  return await syncTestEvidenceIndexFromSource(
+    options,
+    await readCases(options.workspaceRoot)
+  );
+}
+
+export async function syncTestEvidenceIndexFromSource(
+  options: SyncTestEvidenceIndexOptions,
+  source: Source
+) {
   if (source.revision === null) return sourceFailure(source.diagnostics, null);
   const selected = options.selectedCaseIds;
   if (

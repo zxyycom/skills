@@ -11,6 +11,7 @@ import {
 
 const astGrepFileArgumentByteBudget = 20_000;
 const astGrepLanguages = ["ts", "js", "tsx"] as const;
+const suppressionMarker = "ast-grep-ignore";
 type AstGrepLanguage = (typeof astGrepLanguages)[number];
 
 function importSpecifiers(source: string): readonly string[] {
@@ -153,12 +154,14 @@ function astGrepFileBatches(
 export function parseAstGrepMatches(
   value: unknown,
   workspaceRoot: string,
-  expectedSourcePaths: ReadonlySet<string>
+  expectedSourcePaths: ReadonlySet<string>,
+  matchText?: string
 ): readonly AstGrepMatch[] {
   if (!Array.isArray(value)) {
     throw snapshotFailure("ast-grep result is not an array");
   }
-  return value.map((candidate) => {
+  const matches: AstGrepMatch[] = [];
+  for (const candidate of value) {
     if (!isRecord(candidate)) {
       throw snapshotFailure("ast-grep result contains a non-object match");
     }
@@ -177,8 +180,15 @@ export function parseAstGrepMatches(
       candidate.metaVariables,
       sourcePath
     );
-    return { sourcePath, variables };
-  });
+    if (matchText !== undefined) {
+      if (typeof candidate.text !== "string") {
+        throw snapshotFailure("ast-grep run match has invalid text");
+      }
+      if (!candidate.text.includes(matchText)) continue;
+    }
+    matches.push({ sourcePath, variables });
+  }
+  return matches;
 }
 
 function parseAstGrepVariables(
@@ -282,25 +292,13 @@ export async function astGrepPatternsJson(
   modules: SnapshotModuleScan,
   runCommand = runSnapshotCommand
 ): Promise<ReadonlyMap<string, readonly AstGrepMatch[]>> {
-  const combined: string[] = [];
-  const suppressed: Record<AstGrepLanguage, string[]> = {
-    ts: [],
-    js: [],
-    tsx: []
-  };
-  for (const filePath of filePaths) {
-    // scan honors suppressions; registration discovery must include suppressed calls.
-    if (!(await modules.source(filePath)).includes("ast-grep-ignore")) {
-      combined.push(filePath);
-      continue;
-    }
-    const language = filePath.endsWith(".tsx")
-      ? "tsx"
-      : /\.(?:[cm]?js|jsx)$/u.test(filePath)
-        ? "js"
-        : "ts";
-    suppressed[language].push(filePath);
-  }
+  const { combined, suppressed } = await partitionSuppressedFiles(
+    executable,
+    workspaceRoot,
+    filePaths,
+    modules,
+    runCommand
+  );
   const { byPattern, byRule, inlineRules } = buildAstGrepRules(patterns);
   for (const batch of astGrepFileBatches(workspaceRoot, combined)) {
     const result = await runCommand(
@@ -321,15 +319,13 @@ export async function astGrepPatternsJson(
       byRule
     );
   }
-  for (const language of astGrepLanguages) {
-    const files = suppressed[language];
-    if (files.length === 0) continue;
+  for (const [language, files] of suppressed) {
     for (const [pattern, matches] of byPattern) {
       matches.push(
         ...(await astGrepJson(
           executable,
           workspaceRoot,
-          pattern,
+          ["--pattern", pattern],
           files,
           language,
           runCommand
@@ -340,17 +336,67 @@ export async function astGrepPatternsJson(
   return byPattern;
 }
 
+async function partitionSuppressedFiles(
+  executable: string,
+  workspaceRoot: string,
+  filePaths: readonly string[],
+  modules: SnapshotModuleScan,
+  runCommand: typeof runSnapshotCommand
+) {
+  const combined: string[] = [];
+  const marked: Record<AstGrepLanguage, string[]> = { ts: [], js: [], tsx: [] };
+  for (const filePath of filePaths) {
+    if (!(await modules.source(filePath)).includes(suppressionMarker)) {
+      combined.push(filePath);
+      continue;
+    }
+    const language = filePath.endsWith(".tsx")
+      ? "tsx"
+      : /\.(?:[cm]?js|jsx)$/u.test(filePath)
+        ? "js"
+        : "ts";
+    marked[language].push(filePath);
+  }
+  const suppressed = new Map<AstGrepLanguage, string[]>();
+  for (const language of astGrepLanguages) {
+    const files = marked[language];
+    if (files.length === 0) continue;
+    // Only comments can suppress scan matches. One native query per language
+    // lets strings containing the directive stay in the combined scan.
+    const comments = await astGrepJson(
+      executable,
+      workspaceRoot,
+      ["--kind", "comment"],
+      files,
+      language,
+      runCommand,
+      suppressionMarker
+    );
+    const suppressedPaths = new Set(
+      comments.map(({ sourcePath }) => sourcePath)
+    );
+    const needsRun: string[] = [];
+    for (const file of files) {
+      if (suppressedPaths.has(posixRelative(workspaceRoot, file))) {
+        needsRun.push(file);
+      } else {
+        combined.push(file);
+      }
+    }
+    if (needsRun.length > 0) suppressed.set(language, needsRun);
+  }
+  return { combined, suppressed };
+}
+
 async function astGrepJson(
   executable: string,
   workspaceRoot: string,
-  pattern: string,
+  query: readonly ["--kind" | "--pattern", string],
   filePaths: readonly string[],
   language: AstGrepLanguage,
-  runCommand: typeof runSnapshotCommand
+  runCommand: typeof runSnapshotCommand,
+  matchText?: string
 ): Promise<readonly AstGrepMatch[]> {
-  const expectedSourcePaths = new Set(
-    filePaths.map((filePath) => posixRelative(workspaceRoot, filePath))
-  );
   const matches: AstGrepMatch[] = [];
   const batches = astGrepFileBatches(workspaceRoot, filePaths);
   if (batches.length === 0) {
@@ -359,15 +405,7 @@ async function astGrepJson(
   for (const batch of batches) {
     const result = await runCommand(
       executable,
-      [
-        "run",
-        "--pattern",
-        pattern,
-        "--lang",
-        language,
-        ...batch,
-        "--json=compact"
-      ],
+      ["run", ...query, "--lang", language, ...batch, "--json=compact"],
       workspaceRoot
     );
     if (result.exitCode !== 0 && result.exitCode !== 1) {
@@ -379,7 +417,8 @@ async function astGrepJson(
       ...parseAstGrepMatches(
         parseAstGrepOutput(result.stdout, batch.length),
         workspaceRoot,
-        expectedSourcePaths
+        new Set(batch),
+        matchText
       )
     );
   }

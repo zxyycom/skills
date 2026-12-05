@@ -2,14 +2,19 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
+import { syncTestEvidenceIndexFromSource } from "../../tools/test-evidence/src/core-index.ts";
+import { validateSnapshotReferences } from "../../tools/test-evidence/src/core-references.ts";
 import {
-  queryTestEvidence,
-  validateTestEvidence,
-  validateTestEvidenceReferences
-} from "../../tools/test-evidence/src/cli.ts";
-import { snapshotSchema } from "../../tools/test-evidence/src/core-schemas.ts";
+  snapshotSchema,
+  type TestEvidenceDiagnostic,
+  type TestEvidenceSnapshot
+} from "../../tools/test-evidence/src/core-schemas.ts";
 import {
-  createRepositoryTestEvidenceSnapshot,
+  readCases,
+  type Source
+} from "../../tools/test-evidence/src/core-source.ts";
+import {
+  collectRepositoryTestInventory,
   repositoryTestEvidenceSource,
   type RepositoryTestSnapshot
 } from "./snapshot/snapshot.ts";
@@ -59,7 +64,7 @@ function snapshotCachePath(workspaceRoot: string, revision: string): string {
 async function readCachedSnapshot(
   workspaceRoot: string,
   revision: string
-): Promise<RepositoryTestSnapshot | null> {
+): Promise<(TestEvidenceSnapshot & { completeness: "complete" }) | null> {
   try {
     const cached = v.parse(
       snapshotSchema,
@@ -74,7 +79,7 @@ async function readCachedSnapshot(
 }
 
 function hasUsableInventory(
-  references: Awaited<ReturnType<typeof validateTestEvidenceReferences>>
+  references: ReturnType<typeof validateSnapshotReferences>
 ): boolean {
   // Both states mean the snapshot passed shape, source and completeness checks.
   // Missing Case references do not invalidate the inventory itself.
@@ -106,62 +111,35 @@ async function publishCachedSnapshot(
 
 async function resolveInventory(
   workspaceRoot: string,
-  expectedSource: Awaited<ReturnType<typeof repositoryTestEvidenceSource>>
+  expectedSource: Awaited<ReturnType<typeof repositoryTestEvidenceSource>>,
+  cases: Source["cases"]
 ) {
   const cached = await readCachedSnapshot(
     workspaceRoot,
     expectedSource.revision
   );
   if (cached !== null) {
-    const references = await validateTestEvidenceReferences({
-      workspaceRoot,
-      snapshot: cached,
+    const references = validateSnapshotReferences(
+      cases,
+      cached,
       expectedSource
-    });
+    );
     if (hasUsableInventory(references))
       return { snapshot: cached, references, enumerationMs: null };
   }
   const started = performance.now();
-  const snapshot = await createRepositoryTestEvidenceSnapshot({
+  const snapshot = await collectRepositoryTestInventory(
     workspaceRoot,
     expectedSource
-  });
+  );
   const enumerationMs = performance.now() - started;
-  const references = await validateTestEvidenceReferences({
-    workspaceRoot,
-    snapshot,
+  const parsed = v.safeParse(snapshotSchema, snapshot);
+  const references = validateSnapshotReferences(
+    cases,
+    parsed.success ? parsed.output : null,
     expectedSource
-  });
-  if (hasUsableInventory(references))
-    await publishCachedSnapshot(workspaceRoot, snapshot);
+  );
   return { snapshot, references, enumerationMs };
-}
-
-async function allReferencedTestIds(
-  workspaceRoot: string
-): Promise<Set<string>> {
-  const testIds = new Set<string>();
-  let offset = 0;
-  while (true) {
-    const page = await queryTestEvidence({
-      workspaceRoot,
-      limit: 1000,
-      offset
-    });
-    if (page.diagnostics.some((diagnostic) => diagnostic.blocking)) {
-      throw new Error(
-        page.diagnostics.map((diagnostic) => diagnostic.message).join("; ")
-      );
-    }
-    for (const entry of page.cases) {
-      for (const testId of entry.testIds) testIds.add(testId);
-    }
-    offset += page.cases.length;
-    if (offset >= page.total) return testIds;
-    if (page.cases.length === 0) {
-      throw new Error("Case query stopped before its declared total");
-    }
-  }
 }
 
 export type RepositoryTestEvidenceCheckResult = Readonly<{
@@ -177,24 +155,144 @@ type InventoryTiming = Readonly<{
   enumerationMs: number | null;
 }>;
 
+function caseOrIndexFailure(
+  diagnostics: readonly TestEvidenceDiagnostic[]
+): RepositoryTestEvidenceCheckResult {
+  return {
+    diagnostics: [
+      projectDiagnostic(
+        "project.case-or-index-invalid",
+        diagnostics.map((diagnostic) => diagnostic.message).join("; ")
+      )
+    ],
+    entityCount: 0,
+    status: "error"
+  };
+}
+
+function classifiedReferenceDiagnostics(
+  references: readonly TestEvidenceDiagnostic[],
+  classified: ReturnType<typeof classifyPlatformReferences>
+): CheckDiagnostic[] {
+  const diagnostics: CheckDiagnostic[] = [];
+  if (classified.invalid.length) {
+    diagnostics.push(
+      projectDiagnostic(
+        "project.references-references-invalid",
+        references
+          .filter(
+            (diagnostic) =>
+              !classified.unavailable.includes(diagnostic.testId ?? "")
+          )
+          .map((diagnostic) => diagnostic.message)
+          .join("; ")
+      )
+    );
+  }
+  if (classified.stale.length || classified.unexpected.length) {
+    diagnostics.push(
+      projectDiagnostic(
+        "project.platform-declaration-invalid",
+        [
+          ...classified.unexpected.map(
+            ({ locator }) =>
+              `foreign platform entity unexpectedly present: ${locator}`
+          ),
+          ...classified.stale.map(
+            ({ locator }) =>
+              `declared local platform entity missing: ${locator}`
+          )
+        ].join("; ")
+      )
+    );
+  }
+  return diagnostics;
+}
+
+function checkInventoryCoverage({
+  snapshot,
+  references,
+  cases,
+  platformEntities,
+  platform
+}: Readonly<{
+  snapshot: RepositoryTestSnapshot;
+  references: ReturnType<typeof validateSnapshotReferences>;
+  cases: Source["cases"];
+  platformEntities: Awaited<ReturnType<typeof readPlatformEntities>>;
+  platform: NodeJS.Platform;
+}>): RepositoryTestEvidenceCheckResult {
+  const entityCount = snapshot.entities.length;
+  if (!hasUsableInventory(references)) {
+    return {
+      diagnostics: [
+        projectDiagnostic(
+          `project.references-${references.state}`,
+          references.diagnostics
+            .map((diagnostic) => diagnostic.message)
+            .join("; ")
+        )
+      ],
+      entityCount,
+      status: "error"
+    };
+  }
+  const missing =
+    references.state === "references-invalid"
+      ? references.diagnostics.map((diagnostic) => diagnostic.testId ?? "")
+      : [];
+  const classified = classifyPlatformReferences(
+    platformEntities,
+    platform,
+    new Set(snapshot.entities.map((entity) => entity.id)),
+    missing
+  );
+  const diagnostics = classifiedReferenceDiagnostics(
+    references.diagnostics,
+    classified
+  );
+  if (diagnostics.length) return { diagnostics, entityCount, status: "error" };
+
+  const referenced = new Set(cases.flatMap((entry) => entry.case.testIds));
+  const uncovered = snapshot.entities
+    .map((entity) => entity.id)
+    .filter((id) => !referenced.has(id));
+  if (uncovered.length > 0) {
+    return {
+      diagnostics: [
+        projectDiagnostic(
+          "project.entity-without-case",
+          `repository test entities require a Case: ${uncovered.join(", ")}`
+        )
+      ],
+      entityCount,
+      status: "error"
+    };
+  }
+  return {
+    diagnostics: [],
+    entityCount,
+    ...(classified.unavailable.length
+      ? { unavailableTestIds: classified.unavailable }
+      : {}),
+    status: "ok"
+  };
+}
+
 export async function checkRepositoryTestEvidence(
   workspaceRoot: string = process.cwd(),
   reportTiming?: (timing: InventoryTiming) => void
 ): Promise<RepositoryTestEvidenceCheckResult> {
   const root = path.resolve(workspaceRoot);
-  const catalog = await validateTestEvidence({ workspaceRoot: root });
-  if (catalog.diagnostics.some((diagnostic) => diagnostic.blocking)) {
-    return {
-      diagnostics: [
-        projectDiagnostic(
-          "project.case-or-index-invalid",
-          catalog.diagnostics.map((diagnostic) => diagnostic.message).join("; ")
-        )
-      ],
-      entityCount: 0,
-      status: "error"
-    };
-  }
+  const source = await readCases(root);
+  if (source.revision === null) return caseOrIndexFailure(source.diagnostics);
+  // The index check independently confirms the Case revision before coverage uses it.
+  const index = await syncTestEvidenceIndexFromSource(
+    { workspaceRoot: root, mode: "check" },
+    source
+  );
+  if (index.diagnostics.some((diagnostic) => diagnostic.blocking))
+    return caseOrIndexFailure(index.diagnostics);
 
   try {
     const fingerprintStarted = performance.now();
@@ -203,88 +301,19 @@ export async function checkRepositoryTestEvidence(
     const platformEntities = await readPlatformEntities(root);
     const { snapshot, references, enumerationMs } = await resolveInventory(
       root,
-      expectedBefore
+      expectedBefore,
+      source.cases
     );
-    const entityCount = snapshot.entities.length;
-    if (!hasUsableInventory(references)) {
-      return {
-        diagnostics: [
-          projectDiagnostic(
-            `project.references-${references.state}`,
-            references.diagnostics
-              .map((diagnostic) => diagnostic.message)
-              .join("; ")
-          )
-        ],
-        entityCount,
-        status: "error"
-      };
-    }
-    const missing =
-      references.state === "references-invalid"
-        ? references.diagnostics.map((diagnostic) => diagnostic.testId ?? "")
-        : [];
-    const classified = classifyPlatformReferences(
+    const coverage = checkInventoryCoverage({
+      snapshot,
+      references,
+      cases: source.cases,
       platformEntities,
-      process.platform,
-      new Set(snapshot.entities.map((entity) => entity.id)),
-      missing
-    );
-    const diagnostics: CheckDiagnostic[] = [];
-    if (classified.invalid.length) {
-      diagnostics.push(
-        projectDiagnostic(
-          "project.references-references-invalid",
-          references.diagnostics
-            .filter(
-              (diagnostic) =>
-                !classified.unavailable.includes(diagnostic.testId ?? "")
-            )
-            .map((diagnostic) => diagnostic.message)
-            .join("; ")
-        )
-      );
-    }
-    if (classified.stale.length || classified.unexpected.length) {
-      diagnostics.push(
-        projectDiagnostic(
-          "project.platform-declaration-invalid",
-          [
-            ...classified.unexpected.map(
-              ({ locator }) =>
-                `foreign platform entity unexpectedly present: ${locator}`
-            ),
-            ...classified.stale.map(
-              ({ locator }) =>
-                `declared local platform entity missing: ${locator}`
-            )
-          ].join("; ")
-        )
-      );
-    }
-    if (diagnostics.length) {
-      return {
-        diagnostics,
-        entityCount,
-        status: "error"
-      };
-    }
-    const referenced = await allReferencedTestIds(root);
-    const uncovered = snapshot.entities
-      .map((entity) => entity.id)
-      .filter((id) => !referenced.has(id));
-    if (uncovered.length > 0) {
-      return {
-        diagnostics: [
-          projectDiagnostic(
-            "project.entity-without-case",
-            `repository test entities require a Case: ${uncovered.join(", ")}`
-          )
-        ],
-        entityCount,
-        status: "error"
-      };
-    }
+      platform: process.platform
+    });
+    if (enumerationMs === null && coverage.status === "error") return coverage;
+
+    // Recheck even a failed rebuild before trusting diagnostics about its results.
     const recheckStarted = performance.now();
     const expectedAfterCheck = await repositoryTestEvidenceSource(root);
     const fingerprintAfterMs = performance.now() - recheckStarted;
@@ -296,19 +325,14 @@ export async function checkRepositoryTestEvidence(
             "repository source inputs changed while checking Case coverage"
           )
         ],
-        entityCount,
+        entityCount: coverage.entityCount,
         status: "error"
       };
     }
+    if (coverage.status === "error") return coverage;
+    if (enumerationMs !== null) await publishCachedSnapshot(root, snapshot);
     reportTiming?.({ fingerprintBeforeMs, fingerprintAfterMs, enumerationMs });
-    return {
-      diagnostics: [],
-      entityCount,
-      ...(classified.unavailable.length
-        ? { unavailableTestIds: classified.unavailable }
-        : {}),
-      status: "ok"
-    };
+    return coverage;
   } catch (error) {
     return {
       diagnostics: [

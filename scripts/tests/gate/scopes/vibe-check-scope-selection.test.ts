@@ -46,7 +46,6 @@ test("selected scopes execute only the necessary set subscriptions and dependenc
       additional: [
         "script:check:decisions",
         "script:check:investigations",
-        "script:check:test-evidence-catalog",
         "test:record-rust:delivery",
         "test:record-rust:contracts",
         "test:record-rust:runtime",

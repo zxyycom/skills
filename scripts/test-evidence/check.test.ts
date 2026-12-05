@@ -18,6 +18,9 @@ async function writeFixtureReferences(root: string, ids: readonly string[]) {
     path.join(cases, "fixture.md"),
     `### Case PROJECT-INVENTORY-FIXTURE-001: test node references\n\nTests:\n${tests}\n\nContract:\n- Each local test needs a Case.\n\nProves:\n- The project check compares the current references with its inventory.\n`
   );
+}
+
+async function syncFixtureIndex(root: string) {
   const synced = await syncTestEvidenceIndex({
     mode: "write",
     workspaceRoot: root
@@ -54,6 +57,7 @@ test(
       },
       async (root) => {
         await writeFixtureReferences(root, [local, foreign]);
+        await syncFixtureIndex(root);
         assert.deepEqual(await checkRepositoryTestEvidence(root), {
           diagnostics: [],
           entityCount: 1,
@@ -63,6 +67,17 @@ test(
         const trace = path.join(root, "registration-trace.txt");
         const cold = await fs.readFile(trace, "utf8");
         assert.match(cold, /registered/u);
+        await writeFixtureReferences(root, [local]);
+        const stale = await checkRepositoryTestEvidence(root);
+        assert.equal(stale.status, "error");
+        assert.equal(
+          stale.diagnostics[0]?.code,
+          "project.case-or-index-invalid"
+        );
+        assert.match(
+          stale.diagnostics[0]?.message ?? "",
+          /does not match the current state projection/u
+        );
         for (const [references, diagnostic] of [
           [
             [local, `test:${"f".repeat(64)}`],
@@ -71,6 +86,7 @@ test(
           [[foreign], "project.entity-without-case"]
         ] as const) {
           await writeFixtureReferences(root, references);
+          await syncFixtureIndex(root);
           const result = await checkRepositoryTestEvidence(root);
           assert.equal(result.status, "error", diagnostic);
           assert.deepEqual(

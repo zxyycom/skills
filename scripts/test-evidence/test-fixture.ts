@@ -41,22 +41,26 @@ export async function provisionFixtureAstGrep(
     "node_modules",
     ...(windows ? ["@ast-grep", "cli", "ast-grep.exe"] : [".bin", "ast-grep"])
   );
-  await fs.mkdir(path.dirname(executable), { recursive: true });
+  const directory = path.dirname(executable);
+  if (windows && mode === "installed") {
+    // Fixtures only execute the installed tool. A junction also works across volumes.
+    const installed = requireAstGrepExecutable(process.cwd());
+    await fs.mkdir(path.dirname(directory), { recursive: true });
+    await fs.symlink(path.dirname(installed), directory, "junction");
+    return;
+  }
+  await fs.mkdir(directory, { recursive: true });
   if (mode === "version-only") {
     // The source fingerprint uses an injected version probe, but still requires a regular file.
     await fs.writeFile(executable, "fixture version probe\n");
     return;
   }
   const installed = requireAstGrepExecutable(process.cwd());
-  if (windows) {
-    await fs.copyFile(installed, executable);
-  } else {
-    await fs.writeFile(
-      executable,
-      `#!/bin/sh\nexec "${installed.replace(/["`$\\]/gu, "\\$&")}" "$@"\n`,
-      { mode: 0o755 }
-    );
-  }
+  await fs.writeFile(
+    executable,
+    `#!/bin/sh\nexec "${installed.replace(/["`$\\]/gu, "\\$&")}" "$@"\n`,
+    { mode: 0o755 }
+  );
 }
 
 export async function withSnapshotFixture<T>(

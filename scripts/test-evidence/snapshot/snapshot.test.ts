@@ -41,7 +41,10 @@ test("project snapshot ast-grep preserves multiline rules and Unicode source pat
   );
   try {
     const source = path.join(directory, "source 中文 with spaces.test.tsx");
-    await fs.writeFile(source, `${fixtureTest}const element = <span />;\n`);
+    await fs.writeFile(
+      source,
+      `${fixtureTest}const element = <span title="// ast-grep-ignore" />;\n`
+    );
     const { executable } = await probeAstGrep(process.cwd());
     const pattern = "test($NAME, $$$)";
     const matches = await astGrepPatternsJson(
@@ -228,7 +231,7 @@ test("registration scan preserves suppressed TypeScript and MTS declarations", a
       "scripts/suppressed.tsx": [
         'import test from "node:test";',
         "const element = <span />;",
-        "// ast-grep-ignore",
+        "/* ast-grep-ignore: registration-tsx-5 */",
         'test("suppressed registration", () => {});'
       ].join("\n")
     },
@@ -245,12 +248,12 @@ async function readFixtureDefinitions(root: string) {
   await provisionFixtureAstGrep(root);
   const commands = await parseRepositoryTestCommands(root);
   const modules = new SnapshotModuleScan(root);
+  const closures = await registrationClosures(root, commands, modules);
   const matches = await assertSupportedRegistrationShape(
     root,
-    commands,
+    closures,
     modules
   );
-  const closures = await registrationClosures(root, commands, modules);
   const definitions = await registrationDefinitions(root, closures, matches);
   assert.equal(definitions.size, 1);
   return [...(definitions.values().next().value ?? [])].sort(

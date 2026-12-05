@@ -16,11 +16,12 @@ import {
   testEvidenceCaseIdSchema,
   testEvidenceIndexPath,
   testEvidenceSchemaVersion,
-  type ExpectedSource
+  type ExpectedSource,
+  type TestEvidenceSnapshot
 } from "./core-schemas.ts";
 import { definition } from "./core-index.ts";
 import { diagnostic, fingerprint } from "./core-support.ts";
-import { readCases } from "./core-source.ts";
+import { readCases, type Source } from "./core-source.ts";
 
 export async function validateTestEvidenceReferences(options: {
   workspaceRoot: string;
@@ -29,19 +30,35 @@ export async function validateTestEvidenceReferences(options: {
   caseIds?: readonly string[];
 }) {
   const source = await readCases(options.workspaceRoot);
-  const base = referenceBase(options.expectedSource);
   if (source.revision === null)
-    return referenceFailure(base, "case-invalid", source.diagnostics);
+    return referenceFailure(
+      referenceBase(options.expectedSource),
+      "case-invalid",
+      source.diagnostics
+    );
   const selected = selectCases(source.cases, options.caseIds);
-  if (selected === null) return invalidCaseSelection(base);
+  if (selected === null)
+    return invalidCaseSelection(referenceBase(options.expectedSource));
   const snapshot = v.safeParse(snapshotSchema, options.snapshot);
-  if (!snapshot.success) return invalidSnapshot(base);
-  const common = observedReferenceBase(base, snapshot.output, selected);
-  if (!matchesExpectedSource(options.expectedSource, snapshot.output.source))
+  return validateSnapshotReferences(
+    selected,
+    snapshot.success ? snapshot.output : null,
+    options.expectedSource
+  );
+}
+
+export function validateSnapshotReferences(
+  cases: Source["cases"],
+  snapshot: TestEvidenceSnapshot | null,
+  expectedSource: ExpectedSource
+) {
+  const base = referenceBase(expectedSource);
+  if (snapshot === null) return invalidSnapshot(base);
+  const common = observedReferenceBase(base, snapshot, cases);
+  if (!matchesExpectedSource(expectedSource, snapshot.source))
     return sourceMismatch(common);
-  if (snapshot.output.completeness !== "complete")
-    return incompleteSnapshot(common);
-  return checkedReferences(common, selected, snapshot.output.entities);
+  if (snapshot.completeness !== "complete") return incompleteSnapshot(common);
+  return checkedReferences(common, cases, snapshot.entities);
 }
 type ReferenceBase = Readonly<{
   checkedCaseIds: string[];

@@ -61,7 +61,7 @@ export const packageScriptToolSubscriptions = {
   validate: ["repository-validation", "skill-validator"],
   "check:investigations": ["record-rust", "investigation-collection"],
   "check:decisions": ["record-rust", "decision-collection"],
-  "check:test-evidence-catalog": ["repository-material", "record-rust"],
+  "check:test-evidence-catalog": ["repository-material", "test-evidence"],
   "check:skill-updaters": ["generated-artifacts"],
   "test:generated-file": ["generated-file"],
   "format:check": ["repository-code"],
