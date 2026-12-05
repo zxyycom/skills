@@ -40,8 +40,8 @@ test("project snapshot ast-grep preserves multiline rules and Unicode source pat
     path.join(os.tmpdir(), "snapshot native 中文 ")
   );
   try {
-    const source = path.join(directory, "source 中文 with spaces.test.ts");
-    await fs.writeFile(source, fixtureTest, "utf8");
+    const source = path.join(directory, "source 中文 with spaces.test.tsx");
+    await fs.writeFile(source, `${fixtureTest}const element = <span />;\n`);
     const { executable } = await probeAstGrep(process.cwd());
     const pattern = "test($NAME, $$$)";
     const matches = await astGrepPatternsJson(
@@ -53,7 +53,7 @@ test("project snapshot ast-grep preserves multiline rules and Unicode source pat
     );
     assert.deepEqual(matches.get(pattern), [
       {
-        sourcePath: "source 中文 with spaces.test.ts",
+        sourcePath: "source 中文 with spaces.test.tsx",
         variables: { NAME: '"fixture registration"' }
       }
     ]);
@@ -217,21 +217,25 @@ test("registration scan preserves suppressed TypeScript and MTS declarations", a
   await withTestCommandFixture(
     { "test:fixture": "bun test ./tests/fixture.test.ts" },
     {
-      "tests/fixture.test.ts":
-        'import "../scripts/shared.mts";\nimport "../scripts/suppressed.ts";\n',
+      "tests/fixture.test.ts": [
+        'import "../scripts/shared.mts";',
+        'import "../scripts/suppressed";'
+      ].join("\n"),
       "scripts/shared.mts": fixtureTest.replace(
         "fixture registration",
         "MTS registration"
       ),
-      "scripts/suppressed.ts": fixtureTest.replace(
-        'test("fixture registration"',
-        '// ast-grep-ignore\ntest("suppressed registration"'
-      )
+      "scripts/suppressed.tsx": [
+        'import test from "node:test";',
+        "const element = <span />;",
+        "// ast-grep-ignore",
+        'test("suppressed registration", () => {});'
+      ].join("\n")
     },
     async (root) => {
       assert.deepEqual(await readFixtureDefinitions(root), [
         ["MTS registration", ["scripts/shared.mts"]],
-        ["suppressed registration", ["scripts/suppressed.ts"]]
+        ["suppressed registration", ["scripts/suppressed.tsx"]]
       ]);
     }
   );
@@ -296,7 +300,7 @@ test("producer rejects unidentified multi-rule matches and failed scan commands"
 });
 
 test("producer rejects unsupported commands and preserves exclusive outputs", async () => {
-  await withTestCommandFixture(
+  await withSnapshotFixture(
     {
       "test:fixture": "bun test ./tests/fixture.test.ts",
       "test:unsupported": "bun test --watch ./tests/fixture.test.ts"
@@ -349,7 +353,10 @@ test("producer keeps command-local registrations across shared cyclic imports", 
       "tests/first.test.ts": [
         'import "../scripts/shared";',
         'import test from "node:test";',
-        'test("command-local registration", () => {});'
+        'test("command-local registration", () => {});',
+        'if (process.argv.includes("--ordinary-test-run")) {',
+        '  test("unregistered declaration", () => {});',
+        "}"
       ].join("\n"),
       "tests/second.test.ts": [
         'import "../scripts/shared";',
@@ -392,10 +399,11 @@ test("producer keeps command-local registrations across shared cyclic imports", 
 
 test("registration scan rejects suppressed nested tests", async () => {
   await withTestCommandFixture(
-    { "test:nested": "bun test ./tests/nested.test.ts" },
+    { "test:nested": "bun test ./tests/nested.test.jsx" },
     {
-      "tests/nested.test.ts": [
+      "tests/nested.test.jsx": [
         'import test from "node:test";',
+        "const sample = <span />;",
         "// ast-grep-ignore",
         'test("parent", () => { test("child", () => {}); });',
         ""

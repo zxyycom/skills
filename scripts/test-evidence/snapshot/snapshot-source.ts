@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
@@ -76,6 +77,43 @@ async function listGitSourceFiles(
   return result.stdout.split("\0").filter(Boolean);
 }
 
+const cargoOutputDirectories = [
+  "tools/record-cli/target",
+  "tools/record-cli/delivery"
+];
+
+async function ignoredCargoSourceFiles(
+  workspaceRoot: string,
+  environment: NodeJS.ProcessEnv,
+  runCommand: typeof runSnapshotCommand
+): Promise<readonly string[]> {
+  const scope = [
+    "--",
+    "tools/record-cli",
+    ...cargoOutputDirectories.map((directory) => `:(exclude)${directory}`)
+  ];
+  const candidates = await listGitSourceFiles(
+    workspaceRoot,
+    ["--others", "--ignored", "--directory", ...scope],
+    environment,
+    runCommand
+  );
+  // An ignored subtree may be reported as a single slash-terminated path.
+  // Only the two wholly excluded output trees can be dropped at that granularity.
+  if (
+    candidates.every((candidate) =>
+      cargoOutputDirectories.some((directory) => candidate === `${directory}/`)
+    )
+  )
+    return [];
+  return await listGitSourceFiles(
+    workspaceRoot,
+    ["--others", "--ignored", ...scope],
+    environment,
+    runCommand
+  );
+}
+
 async function repositorySourceFiles(
   workspaceRoot: string,
   excludedSourcePaths: ReadonlySet<string>,
@@ -91,25 +129,13 @@ async function repositorySourceFiles(
     ),
     // Cargo can use source ignored by Git. Build output and delivery tooling
     // are not part of this extra Cargo-only source projection.
-    listGitSourceFiles(
-      workspaceRoot,
-      [
-        "--others",
-        "--ignored",
-        "--",
-        "tools/record-cli",
-        ":(exclude)tools/record-cli/target",
-        ":(exclude)tools/record-cli/delivery"
-      ],
-      environment,
-      runCommand
-    )
+    ignoredCargoSourceFiles(workspaceRoot, environment, runCommand)
   ]);
   return [
     ...visible.filter(
       (entry) =>
         entry.startsWith("tools/record-cli/") ||
-        /\.(?:[cm]?[jt]s|json|rs|toml|lock)$/u.test(entry)
+        /\.(?:[cm]?[jt]s|[jt]sx|json|rs|toml|lock)$/u.test(entry)
     ),
     ...ignoredCargo
   ].filter((entry) => !excludedSourcePaths.has(entry.replaceAll("\\", "/")));
@@ -126,27 +152,34 @@ function outputSourcePath(
     : null;
 }
 
-async function digestSourceFile(
+function digestSourceFile(
   digest: ReturnType<typeof createHash>,
   workspaceRoot: string,
   relativePath: string,
   fixedInputs: ReadonlySet<string>
-): Promise<void> {
+): void {
   digest.update(relativePath.replaceAll("\\", "/"));
   digest.update("\0");
   try {
-    const filePath = await requireRegularProjectFile(
+    const filePath = requireRegularProjectFile(
       workspaceRoot,
       relativePath,
       "source fingerprint input"
     );
-    digest.update(await fs.readFile(filePath));
+    digest.update(readFileSync(filePath));
   } catch (error) {
     if (fixedInputs.has(relativePath)) throw error;
     const candidate = path.resolve(workspaceRoot, relativePath);
     try {
-      await fs.lstat(candidate);
-    } catch {
+      lstatSync(candidate);
+    } catch (statError) {
+      if (
+        !(statError instanceof Error) ||
+        !("code" in statError) ||
+        (statError.code !== "ENOENT" && statError.code !== "ENOTDIR")
+      ) {
+        throw error;
+      }
       digest.update("<missing-from-worktree>");
       digest.update("\0");
       return;
@@ -198,8 +231,9 @@ export async function sourceFingerprint(
     ])
   ].sort();
   const digest = createHash("sha256");
+  // Hash the sorted inputs serially without dispatching a promise per file.
   for (const relativePath of sources) {
-    await digestSourceFile(digest, workspaceRoot, relativePath, fixedInputs);
+    digestSourceFile(digest, workspaceRoot, relativePath, fixedInputs);
   }
   const [{ version: astVersion }, bunVersion, nodeVersion] = await Promise.all([
     probeAstGrep(workspaceRoot, runCommand),

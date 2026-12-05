@@ -104,6 +104,39 @@ async function publishCachedSnapshot(
   }
 }
 
+async function resolveInventory(
+  workspaceRoot: string,
+  expectedSource: Awaited<ReturnType<typeof repositoryTestEvidenceSource>>
+) {
+  const cached = await readCachedSnapshot(
+    workspaceRoot,
+    expectedSource.revision
+  );
+  if (cached !== null) {
+    const references = await validateTestEvidenceReferences({
+      workspaceRoot,
+      snapshot: cached,
+      expectedSource
+    });
+    if (hasUsableInventory(references))
+      return { snapshot: cached, references, enumerationMs: null };
+  }
+  const started = performance.now();
+  const snapshot = await createRepositoryTestEvidenceSnapshot({
+    workspaceRoot,
+    expectedSource
+  });
+  const enumerationMs = performance.now() - started;
+  const references = await validateTestEvidenceReferences({
+    workspaceRoot,
+    snapshot,
+    expectedSource
+  });
+  if (hasUsableInventory(references))
+    await publishCachedSnapshot(workspaceRoot, snapshot);
+  return { snapshot, references, enumerationMs };
+}
+
 async function allReferencedTestIds(
   workspaceRoot: string
 ): Promise<Set<string>> {
@@ -138,8 +171,15 @@ export type RepositoryTestEvidenceCheckResult = Readonly<{
   status: "ok" | "error";
 }>;
 
+type InventoryTiming = Readonly<{
+  fingerprintBeforeMs: number;
+  fingerprintAfterMs: number;
+  enumerationMs: number | null;
+}>;
+
 export async function checkRepositoryTestEvidence(
-  workspaceRoot: string = process.cwd()
+  workspaceRoot: string = process.cwd(),
+  reportTiming?: (timing: InventoryTiming) => void
 ): Promise<RepositoryTestEvidenceCheckResult> {
   const root = path.resolve(workspaceRoot);
   const catalog = await validateTestEvidence({ workspaceRoot: root });
@@ -157,35 +197,14 @@ export async function checkRepositoryTestEvidence(
   }
 
   try {
+    const fingerprintStarted = performance.now();
     const expectedBefore = await repositoryTestEvidenceSource(root);
+    const fingerprintBeforeMs = performance.now() - fingerprintStarted;
     const platformEntities = await readPlatformEntities(root);
-    let snapshot = await readCachedSnapshot(root, expectedBefore.revision);
-    let references =
-      snapshot === null
-        ? null
-        : await validateTestEvidenceReferences({
-            workspaceRoot: root,
-            snapshot,
-            expectedSource: expectedBefore
-          });
-    if (
-      snapshot === null ||
-      references === null ||
-      !hasUsableInventory(references)
-    ) {
-      snapshot = await createRepositoryTestEvidenceSnapshot({
-        workspaceRoot: root,
-        expectedSource: expectedBefore
-      });
-      references = await validateTestEvidenceReferences({
-        workspaceRoot: root,
-        snapshot,
-        expectedSource: expectedBefore
-      });
-      if (hasUsableInventory(references)) {
-        await publishCachedSnapshot(root, snapshot);
-      }
-    }
+    const { snapshot, references, enumerationMs } = await resolveInventory(
+      root,
+      expectedBefore
+    );
     const entityCount = snapshot.entities.length;
     if (!hasUsableInventory(references)) {
       return {
@@ -266,7 +285,9 @@ export async function checkRepositoryTestEvidence(
         status: "error"
       };
     }
+    const recheckStarted = performance.now();
     const expectedAfterCheck = await repositoryTestEvidenceSource(root);
+    const fingerprintAfterMs = performance.now() - recheckStarted;
     if (expectedBefore.revision !== expectedAfterCheck.revision) {
       return {
         diagnostics: [
@@ -279,6 +300,7 @@ export async function checkRepositoryTestEvidence(
         status: "error"
       };
     }
+    reportTiming?.({ fingerprintBeforeMs, fingerprintAfterMs, enumerationMs });
     return {
       diagnostics: [],
       entityCount,
@@ -301,8 +323,18 @@ export async function checkRepositoryTestEvidence(
   }
 }
 
+function printInventoryTiming(timing: InventoryTiming): void {
+  const { fingerprintBeforeMs, fingerprintAfterMs, enumerationMs } = timing;
+  const status = enumerationMs === null ? "hit" : "rebuild";
+  const enumeration =
+    enumerationMs === null ? "skipped" : `${Math.round(enumerationMs)}ms`;
+  process.stdout.write(
+    `test evidence inventory cache=${status} fingerprint-before=${Math.round(fingerprintBeforeMs)}ms fingerprint-after=${Math.round(fingerprintAfterMs)}ms enumeration=${enumeration}\n`
+  );
+}
+
 if (import.meta.main) {
-  void checkRepositoryTestEvidence()
+  void checkRepositoryTestEvidence(process.cwd(), printInventoryTiming)
     .then((result) => {
       if (result.status === "ok") {
         process.stdout.write(

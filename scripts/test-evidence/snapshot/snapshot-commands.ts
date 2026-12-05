@@ -82,7 +82,7 @@ function parseTestSegment(
 export async function parseRepositoryTestCommands(
   workspaceRoot: string
 ): Promise<readonly TestCommand[]> {
-  const manifestPath = await requireRegularProjectFile(
+  const manifestPath = requireRegularProjectFile(
     workspaceRoot,
     "package.json",
     "package manifest"
@@ -114,9 +114,7 @@ export async function parseRepositoryTestCommands(
     if (typeof original !== "string") {
       throw snapshotFailure(`test script ${scriptName} must be a string`);
     }
-    commands.push(
-      ...(await parseScriptCommands(workspaceRoot, scriptName, original))
-    );
+    commands.push(...parseScriptCommands(workspaceRoot, scriptName, original));
   }
   if (commands.length === 0) {
     throw snapshotFailure("package manifest defines no test:* scripts");
@@ -124,11 +122,11 @@ export async function parseRepositoryTestCommands(
   return commands;
 }
 
-async function parseScriptCommands(
+function parseScriptCommands(
   workspaceRoot: string,
   scriptName: string,
   original: string
-): Promise<TestCommand[]> {
+): TestCommand[] {
   const commands: TestCommand[] = [];
   const segments = original.split("&&").map((segment) => segment.trim());
   if (
@@ -153,7 +151,7 @@ async function parseScriptCommands(
       throw snapshotFailure(`test script ${scriptName} repeats a file target`);
     }
     for (const file of parsed.files) {
-      await requireRegularProjectFile(
+      requireRegularProjectFile(
         workspaceRoot,
         file,
         `test script ${scriptName} target`

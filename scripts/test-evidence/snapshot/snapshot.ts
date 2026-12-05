@@ -41,6 +41,8 @@ export { parseRepositoryTestCommands } from "./snapshot-commands.ts";
 export { parseSkippedJUnit } from "./snapshot-junit.ts";
 export { repositoryTestEvidenceSource } from "./snapshot-source.ts";
 
+const registrationBatchSize = 2;
+
 function validateExpectedSource(
   expectedSource: RepositoryTestSource | undefined
 ): void {
@@ -93,14 +95,26 @@ async function collectRepositoryEntities(
   reportDirectory: string
 ): Promise<RepositoryTestSnapshot["entities"]> {
   const entities = new Map<string, { locators: Set<string>; name: string }>();
-  for (const [index, command] of commands.entries()) {
-    const tests = await collectRegistration(
-      workspaceRoot,
-      command,
-      path.join(reportDirectory, `${index}.xml`),
-      definitions.get(commandKey(command)) ?? new Map()
+  for (let index = 0; index < commands.length; index += registrationBatchSize) {
+    const batch = commands.slice(index, index + registrationBatchSize);
+    // Keep each command isolated. Wait for its batch before removing reports,
+    // and report failures in command order.
+    const registrations = await Promise.allSettled(
+      batch.map(async (command, offset) => ({
+        command,
+        tests: await collectRegistration(
+          workspaceRoot,
+          command,
+          path.join(reportDirectory, `${index + offset}.xml`),
+          definitions.get(commandKey(command)) ?? new Map()
+        )
+      }))
     );
-    addRegisteredTests(entities, command, tests);
+    for (const registration of registrations) {
+      if (registration.status === "rejected") throw registration.reason;
+      const { command, tests } = registration.value;
+      addRegisteredTests(entities, command, tests);
+    }
   }
   return [...entities.entries()]
     .map(([id, entity]) => ({
@@ -135,6 +149,9 @@ export async function createRepositoryTestEvidenceSnapshot(
     workspaceRoot,
     options.outputPath
   );
+  const before =
+    options.expectedSource ??
+    (await sourceFingerprint(workspaceRoot, excludedSourcePaths));
   const commands = await parseRepositoryTestCommands(workspaceRoot);
   const modules = new SnapshotModuleScan(workspaceRoot);
   const matches = await assertSupportedRegistrationShape(
@@ -148,9 +165,6 @@ export async function createRepositoryTestEvidenceSnapshot(
     closures,
     matches
   );
-  const before =
-    options.expectedSource ??
-    (await sourceFingerprint(workspaceRoot, excludedSourcePaths));
   const reportDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "skills-test-evidence-")
   );

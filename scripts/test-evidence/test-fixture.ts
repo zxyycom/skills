@@ -47,7 +47,7 @@ export async function provisionFixtureAstGrep(
     await fs.writeFile(executable, "fixture version probe\n");
     return;
   }
-  const installed = await requireAstGrepExecutable(process.cwd());
+  const installed = requireAstGrepExecutable(process.cwd());
   if (windows) {
     await fs.copyFile(installed, executable);
   } else {

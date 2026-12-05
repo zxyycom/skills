@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import fs from "node:fs/promises";
+import { lstatSync } from "node:fs";
 import path from "node:path";
 import type { CommandResult } from "./snapshot-types.ts";
 import { repositoryAstGrepVersion } from "./snapshot-types.ts";
@@ -18,11 +18,11 @@ export function isWithin(root: string, candidate: string): boolean {
   );
 }
 
-export async function requireRegularProjectFile(
+export function requireRegularProjectFile(
   workspaceRoot: string,
   relativePath: string,
   description: string
-): Promise<string> {
+): string {
   if (
     relativePath.length === 0 ||
     path.isAbsolute(relativePath) ||
@@ -36,9 +36,9 @@ export async function requireRegularProjectFile(
       `${description} must remain inside the workspace: ${relativePath}`
     );
   }
-  let stat: Awaited<ReturnType<typeof fs.lstat>>;
+  let stat: ReturnType<typeof lstatSync>;
   try {
-    stat = await fs.lstat(resolved);
+    stat = lstatSync(resolved);
   } catch (error) {
     throw snapshotFailure(
       `${description} is unavailable: ${relativePath} (${error instanceof Error ? error.message : String(error)})`
@@ -117,9 +117,7 @@ export function commandDiagnostic(result: CommandResult): string {
   );
 }
 
-export async function requireAstGrepExecutable(
-  workspaceRoot: string
-): Promise<string> {
+export function requireAstGrepExecutable(workspaceRoot: string): string {
   // ast-grep owns this native Windows binary through its package postinstall.
   // A .cmd shim cannot preserve the multiline --inline-rules argument.
   const executable = path.join(
@@ -129,7 +127,7 @@ export async function requireAstGrepExecutable(
       ? ["@ast-grep", "cli", "ast-grep.exe"]
       : [".bin", "ast-grep"])
   );
-  return await requireRegularProjectFile(
+  return requireRegularProjectFile(
     workspaceRoot,
     path.relative(workspaceRoot, executable),
     "project-local ast-grep executable"
@@ -140,7 +138,7 @@ export async function probeAstGrep(
   workspaceRoot: string,
   runCommand = runSnapshotCommand
 ): Promise<{ executable: string; version: string }> {
-  const executable = await requireAstGrepExecutable(workspaceRoot);
+  const executable = requireAstGrepExecutable(workspaceRoot);
   const result = await runCommand(executable, ["--version"], workspaceRoot);
   const version = result.stdout.trim();
   if (

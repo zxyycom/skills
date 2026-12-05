@@ -92,14 +92,33 @@ test(
 );
 
 test("source fingerprint tracks the native Rust fixture but not unrelated Markdown", async () => {
-  const fixture = "tools/record-cli/tests/fixtures/investigation-same.md";
+  const fixture =
+    "tools/record-cli/tests/fixtures/ignored/investigation-same.md";
+  const nested = "tools/record-cli/tests/fixtures/ignored/nested/extra.md";
   const unrelated = "tools/other/tests/fixtures/unrelated.md";
+  const importedSources = [
+    "scripts/views/example.tsx",
+    "scripts/views/example.jsx"
+  ];
+  const build = "tools/record-cli/target/debug/output.json";
+  const delivery = "tools/record-cli/delivery/output.json";
   await withSnapshotFixture(
     {},
     {
-      ".gitignore": `${fixture}\n`,
-      [fixture]: "first\n",
-      [unrelated]: "other\n"
+      ".gitignore": [
+        "/tools/record-cli/tests/fixtures/ignored/",
+        "/tools/record-cli/target/",
+        "/tools/record-cli/delivery/"
+      ].join("\n"),
+      [unrelated]: "other\n",
+      ...Object.fromEntries(
+        importedSources.map((file) => [
+          file,
+          "export const view = <div>initial</div>;\n"
+        ])
+      ),
+      [build]: "{}\n",
+      [delivery]: "{}\n"
     },
     async (root) => {
       const gitEnvironment = isolatedGitFixtureEnvironment();
@@ -114,12 +133,30 @@ test("source fingerprint tracks the native Rust fixture but not unrelated Markdo
           return { exitCode: 0, stderr: "", stdout: version };
         });
       const first = await fingerprint();
-      await fs.writeFile(path.join(root, unrelated), "changed unrelated\n");
+      for (const file of [unrelated, build, delivery]) {
+        await fs.writeFile(path.join(root, file), "changed unrelated\n");
+      }
       const afterUnrelated = await fingerprint();
       assert.equal(afterUnrelated.revision, first.revision);
-      await fs.writeFile(path.join(root, fixture), "changed fixture\n");
+      await fs.mkdir(path.dirname(path.join(root, nested)), {
+        recursive: true
+      });
+      await fs.writeFile(path.join(root, fixture), "new fixture\n");
+      await fs.writeFile(path.join(root, nested), "new nested fixture\n");
       const afterFixture = await fingerprint();
       assert.notEqual(afterFixture.revision, first.revision);
+      await fs.writeFile(path.join(root, nested), "changed nested fixture\n");
+      let observed = await fingerprint();
+      assert.notEqual(observed.revision, afterFixture.revision);
+      for (const file of importedSources) {
+        await fs.writeFile(
+          path.join(root, file),
+          "export const view = <div>changed</div>;\n"
+        );
+        const changed = await fingerprint();
+        assert.notEqual(changed.revision, observed.revision, file);
+        observed = changed;
+      }
     },
     "version-only"
   );

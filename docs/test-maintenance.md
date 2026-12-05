@@ -28,6 +28,8 @@ Case 使用 Tests、可选 tags、Contract 与 Proves，由测试改动显式维
 3. `.log/vibe-check/cache/test-evidence-snapshots-v1/<revision>.json` 只缓存机器枚举的实体集合。快照必须结构有效、完整且与独立来源一致才能复用，否则重新枚举。是否命中不影响 Case 引用、平台声明、实体覆盖和结束来源漂移的当次判断；外平台引用和其他 Case 结果都不会写入缓存。
 4. Case 正文变化后运行 `sync:test-evidence-catalog`；完整检查中的 `check:test-evidence-catalog` 不写回版本管理文件。
 
+`check:test-evidence-catalog` 成功时报告实体快照的缓存分支和两次来源指纹用时。冷分支的 `enumeration` 包含生成快照及生产者内部的来源漂移复核。
+
 需要交接本机实体快照时，用 `bun run snapshot:test-evidence -- --output <new-file>`。已有旧格式账本需要升级时，按[账本迁移契约](../skills/test-evidence-review/references/catalog-contract.md#迁移)另行预演和验证；日常查询与同步使用现行 Case。
 
 ### 平台限定节点

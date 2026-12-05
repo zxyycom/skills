@@ -10,6 +10,8 @@ import {
 } from "./snapshot-files.ts";
 
 const astGrepFileArgumentByteBudget = 20_000;
+const astGrepLanguages = ["ts", "js", "tsx"] as const;
+type AstGrepLanguage = (typeof astGrepLanguages)[number];
 
 function importSpecifiers(source: string): readonly string[] {
   const specifiers: string[] = [];
@@ -248,6 +250,30 @@ function appendRuleMatches(
   }
 }
 
+function buildAstGrepRules(patterns: readonly string[]) {
+  const byPattern = new Map<string, AstGrepMatch[]>();
+  const byRule = new Map<string, AstGrepMatch[]>();
+  const rules: string[] = [];
+  for (const [index, pattern] of patterns.entries()) {
+    const matches: AstGrepMatch[] = [];
+    byPattern.set(pattern, matches);
+    for (const language of astGrepLanguages) {
+      const id = `registration-${language}-${index}`;
+      byRule.set(id, matches);
+      rules.push(
+        [
+          `id: ${id}`,
+          `language: ${language}`,
+          "severity: info",
+          "rule:",
+          `  pattern: ${JSON.stringify(pattern)}`
+        ].join("\n")
+      );
+    }
+  }
+  return { byPattern, byRule, inlineRules: rules.join("\n---\n") };
+}
+
 export async function astGrepPatternsJson(
   executable: string,
   workspaceRoot: string,
@@ -257,43 +283,29 @@ export async function astGrepPatternsJson(
   runCommand = runSnapshotCommand
 ): Promise<ReadonlyMap<string, readonly AstGrepMatch[]>> {
   const combined: string[] = [];
-  const compatible: Record<"js" | "ts", string[]> = { js: [], ts: [] };
+  const suppressed: Record<AstGrepLanguage, string[]> = {
+    ts: [],
+    js: [],
+    tsx: []
+  };
   for (const filePath of filePaths) {
     // scan honors suppressions; registration discovery must include suppressed calls.
-    if (
-      filePath.endsWith(".ts") &&
-      !(await modules.source(filePath)).includes("ast-grep-ignore")
-    ) {
+    if (!(await modules.source(filePath)).includes("ast-grep-ignore")) {
       combined.push(filePath);
-    } else {
-      // ast-grep filters even explicit file arguments by the selected language.
-      compatible[/\.[cm]?js$/u.test(filePath) ? "js" : "ts"].push(filePath);
+      continue;
     }
+    const language = filePath.endsWith(".tsx")
+      ? "tsx"
+      : /\.(?:[cm]?js|jsx)$/u.test(filePath)
+        ? "js"
+        : "ts";
+    suppressed[language].push(filePath);
   }
-  const byPattern = new Map(
-    patterns.map((pattern) => [pattern, [] as AstGrepMatch[]])
-  );
-  const byRule = new Map(
-    patterns.map((pattern, index) => [
-      `registration-${index}`,
-      byPattern.get(pattern) ?? []
-    ])
-  );
-  const rules = patterns
-    .map((pattern, index) =>
-      [
-        `id: registration-${index}`,
-        "language: TypeScript",
-        "severity: info",
-        "rule:",
-        `  pattern: ${JSON.stringify(pattern)}`
-      ].join("\n")
-    )
-    .join("\n---\n");
+  const { byPattern, byRule, inlineRules } = buildAstGrepRules(patterns);
   for (const batch of astGrepFileBatches(workspaceRoot, combined)) {
     const result = await runCommand(
       executable,
-      ["scan", "--inline-rules", rules, ...batch, "--json=compact"],
+      ["scan", "--inline-rules", inlineRules, ...batch, "--json=compact"],
       workspaceRoot
     );
     // info 规则命中也应为 0；任何非零状态都是扫描失败。
@@ -309,8 +321,8 @@ export async function astGrepPatternsJson(
       byRule
     );
   }
-  for (const language of ["js", "ts"] as const) {
-    const files = compatible[language];
+  for (const language of astGrepLanguages) {
+    const files = suppressed[language];
     if (files.length === 0) continue;
     for (const [pattern, matches] of byPattern) {
       matches.push(
@@ -333,7 +345,7 @@ async function astGrepJson(
   workspaceRoot: string,
   pattern: string,
   filePaths: readonly string[],
-  language: "js" | "ts",
+  language: AstGrepLanguage,
   runCommand: typeof runSnapshotCommand
 ): Promise<readonly AstGrepMatch[]> {
   const expectedSourcePaths = new Set(
